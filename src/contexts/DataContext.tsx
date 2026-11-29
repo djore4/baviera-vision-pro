@@ -3,11 +3,14 @@ import type { AppData, PeriodFilter, ControlRecord } from '@/types/data';
 import { getDeliveryMonth } from '@/lib/viaturas';
 import { supabase } from '@/integrations/supabase/client';
 import { loadObjetivos } from '@/lib/objetivos';
+import { fetchAll } from '@/lib/paginar';
 
 interface DataContextValue {
   data: AppData | null;
   loading: boolean;
   error: string | null;
+  /** Quando os dados foram lidos pela última vez com sucesso. */
+  lastLoadedAt: Date | null;
   refresh: () => Promise<void>;
   filter: PeriodFilter;
   setFilter: React.Dispatch<React.SetStateAction<PeriodFilter>>;
@@ -67,17 +70,18 @@ function mapDbRow(r: DbControlRow): ControlRecord {
   };
 }
 
-/** Carrega todos os registos de control a partir da tabela control_records. */
+/** Carrega todos os registos de control (paginado: o servidor corta a 1000 linhas). Lança em caso de erro. */
 async function loadControlFromDb(): Promise<ControlRecord[]> {
-  const { data: rows, error } = await supabase.from('control_records').select('*');
-  if (error || !rows) return [];
-  return (rows as unknown as DbControlRow[]).map(mapDbRow);
+  const rows = await fetchAll<DbControlRow>((from, to) =>
+    supabase.from('control_records').select('*').order('id').range(from, to) as unknown as PromiseLike<{ data: DbControlRow[] | null; error: { message: string } | null }>);
+  return rows.map(mapDbRow);
 }
 
 export function DataProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<AppData | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [lastLoadedAt, setLastLoadedAt] = useState<Date | null>(null);
   const [filter, setFilter] = useState<PeriodFilter>(() => {
     const now = new Date();
     const year = now.getFullYear();
@@ -105,8 +109,13 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           lastUpdated: new Date().toLocaleString('pt-PT'),
         });
       }
-    } catch {
-      // Sem dados ainda — o utilizador tem de inserir primeiro.
+      setError(null);
+      setLastLoadedAt(new Date());
+    } catch (e) {
+      // Mantém os últimos dados bons (se os há) e avisa: um ecrã vazio sem explicação
+      // é indistinguível de "ainda não há dados".
+      const motivo = e instanceof Error && e.message ? ` (${e.message})` : '';
+      setError(`Não foi possível carregar os dados${motivo}. Os números que vês podem estar desatualizados.`);
     } finally {
       setLoading(false);
     }
@@ -165,7 +174,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   }, [data, filter]);
 
   return (
-    <DataContext.Provider value={{ data, loading, error, refresh, filter, setFilter, filteredControl, availablePeriods }}>
+    <DataContext.Provider value={{ data, loading, error, lastLoadedAt, refresh, filter, setFilter, filteredControl, availablePeriods }}>
       {children}
     </DataContext.Provider>
   );

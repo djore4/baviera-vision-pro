@@ -6,8 +6,10 @@ import { QualityManager } from '@/components/QualityManager';
 import { FaturasControl } from '@/components/FaturasControl';
 import { loadControlVuFromDb } from '@/lib/control-records-vu';
 import { exportControlVuExcel } from '@/lib/control-export';
-import { parseVuAngariacao, replaceAngariacoesVu } from '@/lib/angariacao-vu';
-import { parseEotFile, importEotContracts } from '@/lib/eot';
+import { parseVuAngariacao, replaceAngariacoesVu, type Angariacao } from '@/lib/angariacao-vu';
+import { parseEotFile, importEotContracts, type EotImportRow } from '@/lib/eot';
+import { analisarSnapshot, analisarUpsert, contarLinhas, contratosEotExistentes, type AnaliseSnapshot, type AnaliseUpsert } from '@/lib/importacao';
+import { ResumoImportacao } from '@/components/ResumoImportacao';
 
 export default function DadosPage() {
   const { loading } = useData();
@@ -28,27 +30,46 @@ export default function DadosPage() {
   const [importingEot, setImportingEot] = useState(false);
   const [importErrorEot, setImportErrorEot] = useState<string | null>(null);
   const [importCountEot, setImportCountEot] = useState<number | null>(null);
+  // Ficheiro já lido e comparado com a base de dados, à espera de confirmação.
+  const [linhasEot, setLinhasEot] = useState<EotImportRow[] | null>(null);
+  const [analiseEot, setAnaliseEot] = useState<AnaliseUpsert | null>(null);
+  const [linhasAng, setLinhasAng] = useState<Angariacao[] | null>(null);
+  const [analiseAng, setAnaliseAng] = useState<AnaliseSnapshot | null>(null);
+  const [aCalcular, setACalcular] = useState(false);
+  const [confirmoQueda, setConfirmoQueda] = useState(false);
 
-  const handleChangeEot = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const fecharEot = () => { setPendingFileEot(null); setLinhasEot(null); setAnaliseEot(null); };
+  const fecharAng = () => { setPendingFileVu(null); setLinhasAng(null); setAnaliseAng(null); setConfirmoQueda(false); };
+
+  const handleChangeEot = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (inputRefEot.current) inputRefEot.current.value = '';
     if (!file) return;
     setImportErrorEot(null);
     setImportCountEot(null);
-    setPendingFileEot(file);
+    setACalcular(true);
+    try {
+      const rows = parseEotFile(await file.arrayBuffer());
+      const existentes = await contratosEotExistentes();
+      setLinhasEot(rows);
+      setAnaliseEot(analisarUpsert(existentes, rows, r => r.contrato));
+      setPendingFileEot(file);
+    } catch (err) {
+      setImportErrorEot(err instanceof Error ? err.message : 'Erro ao ler o mapa de terminações');
+    } finally {
+      setACalcular(false);
+    }
   };
 
   const confirmImportEot = async () => {
-    if (!pendingFileEot) return;
-    const file = pendingFileEot;
-    setPendingFileEot(null);
+    const rows = linhasEot;
+    if (!pendingFileEot || !rows) return;
+    fecharEot();
     setImportingEot(true);
     setImportErrorEot(null);
     setImportCountEot(null);
     try {
-      const rows = parseEotFile(await file.arrayBuffer());
-      const n = await importEotContracts(rows);
-      setImportCountEot(n);
+      setImportCountEot(await importEotContracts(rows));
     } catch (err) {
       setImportErrorEot(err instanceof Error ? err.message : 'Erro ao importar terminações');
     } finally {
@@ -56,25 +77,36 @@ export default function DadosPage() {
     }
   };
 
-  const handleChangeVu = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleChangeVu = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (inputRefVu.current) inputRefVu.current.value = '';
     if (!file) return;
     setImportErrorVu(null);
     setImportCountAng(null);
-    setPendingFileVu(file);
+    setConfirmoQueda(false);
+    setACalcular(true);
+    try {
+      const angariacoes = parseVuAngariacao(await file.arrayBuffer());
+      if (!angariacoes) throw new Error('O ficheiro não tem a sheet ANGARIAÇÃO — importação cancelada.');
+      const atuais = await contarLinhas('angariacoes_vu');
+      setLinhasAng(angariacoes);
+      setAnaliseAng(analisarSnapshot(atuais, angariacoes, a => (a.mat && a.dtAng ? `${a.mat.toUpperCase()} ${a.dtAng.toLocaleDateString('pt-PT')}` : '')));
+      setPendingFileVu(file);
+    } catch (err) {
+      setImportErrorVu(err instanceof Error ? err.message : 'Erro ao ler as angariações VU');
+    } finally {
+      setACalcular(false);
+    }
   };
 
   const confirmImportVu = async () => {
-    if (!pendingFileVu) return;
-    const file = pendingFileVu;
-    setPendingFileVu(null);
+    const angariacoes = linhasAng;
+    if (!pendingFileVu || !angariacoes) return;
+    fecharAng();
     setImportingVu(true);
     setImportErrorVu(null);
     setImportCountAng(null);
     try {
-      const angariacoes = parseVuAngariacao(await file.arrayBuffer());
-      if (!angariacoes) throw new Error('O ficheiro não tem a sheet ANGARIAÇÃO — importação cancelada.');
       setImportCountAng(await replaceAngariacoesVu(angariacoes));
     } catch (err) {
       setImportErrorVu(err instanceof Error ? err.message : 'Erro ao importar angariações VU');
@@ -117,7 +149,7 @@ export default function DadosPage() {
             no <strong>Funil</strong> da secção VU. Aqui carrega-se apenas a sheet <strong>ANGARIAÇÃO</strong> do ficheiro de Viaturas Usadas,
             gravando por cima das angariações atuais — alimenta o tab <strong>Angariação</strong>.
           </p>
-          <Button size="lg" className="w-full gap-2" onClick={() => inputRefVu.current?.click()} disabled={loading || importingVu}>
+          <Button size="lg" className="w-full gap-2" onClick={() => inputRefVu.current?.click()} disabled={loading || importingVu || aCalcular}>
             {importingVu ? <Loader2 className="h-5 w-5 animate-spin" /> : <Upload className="h-5 w-5" />}
             {importingVu ? 'A importar...' : 'Carregar angariações VU'}
           </Button>
@@ -151,7 +183,7 @@ export default function DadosPage() {
             Carrega o <strong>Mapa de Contratos a Terminar</strong> (BMW FS). Importa a sheet <strong>EOT</strong> por
             número de contrato, <strong>sem apagar</strong> o acompanhamento já feito. Alimenta o tab <strong>End-of-Term</strong>.
           </p>
-          <Button size="lg" className="w-full gap-2" onClick={() => inputRefEot.current?.click()} disabled={loading || importingEot}>
+          <Button size="lg" className="w-full gap-2" onClick={() => inputRefEot.current?.click()} disabled={loading || importingEot || aCalcular}>
             {importingEot ? <Loader2 className="h-5 w-5 animate-spin" /> : <Upload className="h-5 w-5" />}
             {importingEot ? 'A importar...' : 'Carregar Mapa EoT'}
           </Button>
@@ -193,9 +225,18 @@ export default function DadosPage() {
                 </p>
               </div>
             </div>
+            {analiseAng && <ResumoImportacao analise={analiseAng} />}
+            {analiseAng && (analiseAng.quedaSuspeita || (analiseAng.vazio && analiseAng.atuais > 0)) && (
+              <label className="flex items-start gap-2 text-xs text-foreground">
+                <input type="checkbox" className="mt-0.5" checked={confirmoQueda} onChange={e => setConfirmoQueda(e.target.checked)} />
+                Percebo que vou perder linhas e confirmo que este é o ficheiro certo.
+              </label>
+            )}
             <div className="flex justify-end gap-2">
-              <button onClick={() => setPendingFileVu(null)} className="px-4 py-1.5 text-xs border border-border rounded hover:bg-muted transition-colors">Cancelar</button>
-              <button onClick={confirmImportVu} className="px-4 py-1.5 text-xs bg-amber-500 text-black font-semibold rounded hover:bg-amber-400 transition-colors">Importar e substituir</button>
+              <button onClick={fecharAng} className="px-4 py-1.5 text-xs border border-border rounded hover:bg-muted transition-colors">Cancelar</button>
+              <button onClick={confirmImportVu}
+                disabled={!!analiseAng && (analiseAng.quedaSuspeita || (analiseAng.vazio && analiseAng.atuais > 0)) && !confirmoQueda}
+                className="px-4 py-1.5 text-xs bg-amber-500 text-black font-semibold rounded hover:bg-amber-400 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">Importar e substituir</button>
             </div>
           </div>
         </div>
@@ -216,9 +257,10 @@ export default function DadosPage() {
                 </p>
               </div>
             </div>
+            {analiseEot && <ResumoImportacao analise={analiseEot} />}
             <div className="flex justify-end gap-2">
-              <button onClick={() => setPendingFileEot(null)} className="px-4 py-1.5 text-xs border border-border rounded hover:bg-muted transition-colors">Cancelar</button>
-              <button onClick={confirmImportEot} className="px-4 py-1.5 text-xs bg-amber-500 text-black font-semibold rounded hover:bg-amber-400 transition-colors">Importar</button>
+              <button onClick={fecharEot} className="px-4 py-1.5 text-xs border border-border rounded hover:bg-muted transition-colors">Cancelar</button>
+              <button onClick={confirmImportEot} disabled={!analiseEot || analiseEot.vazio} className="px-4 py-1.5 text-xs bg-amber-500 text-black font-semibold rounded hover:bg-amber-400 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">Importar</button>
             </div>
           </div>
         </div>

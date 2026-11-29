@@ -3,6 +3,9 @@ import type { ControlRecord } from '@/types/data';
 import { isRetailType } from '@/lib/viaturas';
 import { chassisKey, type EntradasParque } from '@/lib/lead-time-entrega';
 import { isNotificationVisible, type Notification } from '@/lib/notifications';
+import { alertas as alertasSeguros, hojeIso, fmtDia, type Seguro, type ViaturaVendida } from '@/lib/seguros';
+import { actTipoLabel, isFechada, type AgendaItem, type EotContract } from '@/lib/eot';
+import { isAtiva, prioridadeDef, type Ocorrencia } from '@/lib/instalacoes';
 
 /* ── Painel do vendedor ──────────────────────────────────────────────────────
  * Ecrã inicial: o que está pendente e o que merece atenção HOJE. Tudo aqui é
@@ -29,6 +32,16 @@ export const PRAZOS = {
   fimMesDias: 7,
   /** Entrega em atraso há mais de N dias (desde o fim do mês previsto) é urgente. */
   atrasoUrgenteDias: 30,
+  /** Contrato End-of-Term ainda sem acompanhamento (fase pendente) a terminar em N dias ou menos. */
+  eotDias: 30,
+  /** …e a partir de quantos dias do fim passa a urgente. */
+  eotUrgenteDias: 7,
+  /** Viatura de stock VU parada há N dias ou mais (aging 121+). */
+  stockVuDias: 120,
+  stockVuUrgenteDias: 180,
+  /** Ocorrência de instalações por resolver há N dias ou mais. */
+  instalacaoDias: 14,
+  instalacaoUrgenteDias: 30,
 } as const;
 
 /** Mesmos critérios do tab Pendentes (BIZAGI): só negócios de 2026 em diante e sem o resp 'JD'. */
@@ -44,7 +57,14 @@ export type RegraId =
   | 'entrega-atrasada'
   | 'entrega-fim-mes'
   | 'reducao-preco'
-  | 'premio-venda';
+  | 'premio-venda'
+  | 'seguro-expirado'
+  | 'seguro-a-expirar'
+  | 'seguro-vendida'
+  | 'eot-a-terminar'
+  | 'eot-atividade-atrasada'
+  | 'stock-vu-aging'
+  | 'instalacao-parada';
 
 export type Severidade = 'alta' | 'media' | 'info';
 
@@ -104,12 +124,50 @@ export const REGRAS: Record<RegraId, RegraDef> = {
     titulo: 'Prémios de venda novos',
     acao: `Prémio de venda acrescentado nos últimos ${PRAZOS.premioDias} dias.`,
   },
+  'seguro-expirado': {
+    id: 'seguro-expirado', base: 'alta', para: 'Seguros',
+    titulo: 'Seguro expirado por arquivar',
+    acao: 'O seguro terminou e continua por arquivar: a viatura pode estar a circular sem cobertura. Renovar ou arquivar.',
+  },
+  'seguro-a-expirar': {
+    id: 'seguro-a-expirar', base: 'media', para: 'Seguros',
+    titulo: 'Seguro a expirar',
+    acao: 'Termina nos próximos 30 dias: renovar ou arquivar.',
+  },
+  'seguro-vendida': {
+    id: 'seguro-vendida', base: 'media', para: 'Seguros',
+    titulo: 'Seguro de viatura já vendida',
+    acao: 'A matrícula já está nas viaturas vendidas e o seguro continua ativo: pedir o cancelamento.',
+  },
+  'eot-a-terminar': {
+    id: 'eot-a-terminar', base: 'media', para: 'Vendedor · End-of-Term',
+    titulo: 'Contrato a terminar sem acompanhamento',
+    acao: `Termina em ${PRAZOS.eotDias} dias ou menos e ainda está em "Pendente": contactar o cliente.`,
+  },
+  'eot-atividade-atrasada': {
+    id: 'eot-atividade-atrasada', base: 'media', para: 'Vendedor · End-of-Term',
+    titulo: 'Follow-up End-of-Term em atraso',
+    acao: 'Atividade agendada cujo prazo já passou e ainda não foi concluída.',
+  },
+  'stock-vu-aging': {
+    id: 'stock-vu-aging', base: 'media', para: 'Vendas VU',
+    titulo: 'Stock VU parado',
+    acao: `Em stock há mais de ${PRAZOS.stockVuDias} dias: rever o preço, a publicação ou o destino.`,
+  },
+  'instalacao-parada': {
+    id: 'instalacao-parada', base: 'media', para: 'Instalações',
+    titulo: 'Ocorrência de instalações por resolver',
+    acao: `Aberta ou em curso há ${PRAZOS.instalacaoDias} dias ou mais.`,
+  },
 };
 
 /** Ordem de apresentação dos grupos (o que exige ação primeiro, as notas informativas no fim). */
 export const ORDEM_REGRAS: RegraId[] = [
   'parque-sem-matricula', 'matriculado-sem-certificado', 'sem-bizagi', 'bev-lead-cme',
   'entrega-atrasada', 'entrega-fim-mes',
+  'seguro-expirado', 'seguro-vendida', 'seguro-a-expirar',
+  'eot-a-terminar', 'eot-atividade-atrasada',
+  'stock-vu-aging', 'instalacao-parada',
   'financiamento-bmw', 'reducao-preco', 'premio-venda',
 ];
 
@@ -174,8 +232,26 @@ const maisAntigoPrimeiro = (a: AlertaItem, b: AlertaItem) => {
   return b.dias - a.dias;
 };
 
+/** Retoma em stock VU (só o que o painel precisa). */
+export interface StockVuPainel {
+  id: string; marca: string; modelo: string; matricula: string | null;
+  data_entrada_stock: string | null; arquivada: boolean;
+}
+
+/** Dados de outros tabs que também geram avisos. Cada um só vem preenchido se a pessoa tem acesso a esse tab. */
+export interface ExtrasPainel {
+  seguros?: Seguro[];
+  vendidas?: Pick<ViaturaVendida, 'matricula'>[];
+  eot?: EotContract[];
+  agenda?: AgendaItem[];
+  stock?: StockVuPainel[];
+  instalacoes?: Ocorrencia[];
+}
+
 export interface ContextoPainel {
   hoje: Date;
+  /** Avisos que vêm de outros tabs (Seguros, End-of-Term, Stock VU, Instalações). */
+  extras?: ExtrasPainel;
   /** Datas de entrada em parque; null = migração por aplicar. */
   entradas: EntradasParque | null;
   /** Eventos de preço/prémio; vazio se a migração ainda não foi aplicada. */
@@ -202,6 +278,8 @@ export function calcAlertas(control: ControlRecord[], ctx: ContextoPainel): Aler
     'parque-sem-matricula': [], 'matriculado-sem-certificado': [], 'financiamento-bmw': [],
     'sem-bizagi': [], 'bev-lead-cme': [], 'entrega-atrasada': [], 'entrega-fim-mes': [],
     'reducao-preco': [], 'premio-venda': [],
+    'seguro-expirado': [], 'seguro-a-expirar': [], 'seguro-vendida': [],
+    'eot-a-terminar': [], 'eot-atividade-atrasada': [], 'stock-vu-aging': [], 'instalacao-parada': [],
   };
   const baixado = (regra: RegraId, r: ControlRecord) => !!r.id && !!ctx.baixas?.has(chaveBaixa(regra, r.id));
   const entradaDe = (r: ControlRecord) => entradas?.get(chassisKey(r.chas)) ?? null;
@@ -320,13 +398,114 @@ export function calcAlertas(control: ControlRecord[], ctx: ContextoPainel): Aler
     }
   }
 
+  if (ctx.extras) {
+    const extra = calcAlertasExtra(ctx.extras, hoje);
+    for (const id of Object.keys(extra) as RegraId[]) out[id].push(...(extra[id] ?? []));
+  }
+
   return ORDEM_REGRAS.map(id => {
     const itens = out[id].sort(
       id === 'reducao-preco' || id === 'premio-venda' ? (a, b) => (a.dias ?? 0) - (b.dias ?? 0)   // eventos: o mais recente primeiro
-      : id === 'entrega-fim-mes' ? (a, b) => (a.restam ?? 0) - (b.restam ?? 0)                    // o prazo mais curto primeiro
+      : id === 'entrega-fim-mes' || id === 'seguro-a-expirar' || id === 'eot-a-terminar' ? (a, b) => (a.restam ?? 0) - (b.restam ?? 0) // o prazo mais curto primeiro
       : maisAntigoPrimeiro);
     return { regra: REGRAS[id], itens, urgentes: itens.filter(i => i.severidade === 'alta').length };
   });
+}
+
+/* ── Avisos de outros tabs ─────────────────────────────────────────────────────
+ * Seguros, End-of-Term, Stock VU e Instalações já têm os dados e as regras de
+ * "isto está mal"; aqui só os trazemos para o ecrã onde as pessoas abrem a app.
+ * Não têm dono de negócio (resp = null), por isso aparecem em qualquer escopo
+ * ("Os meus" incluído): a visibilidade é a do tab de origem (acesso + RLS).
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+const isoParaData = (iso: string | null | undefined): Date | null => {
+  if (!iso) return null;
+  const d = new Date(iso.length <= 10 ? `${iso}T00:00:00` : iso);
+  return isNaN(d.getTime()) ? null : d;
+};
+
+export function calcAlertasExtra(x: ExtrasPainel, hoje: Date): Partial<Record<RegraId, AlertaItem[]>> {
+  const out: Partial<Record<RegraId, AlertaItem[]>> = {};
+  const add = (regra: RegraId, item: Omit<AlertaItem, 'regra' | 'resp'> & { resp?: string | null }) => {
+    (out[regra] ??= []).push({ resp: null, ...item, regra });
+  };
+
+  // Seguros: a mesma lógica do tab (lib/seguros.alertas), sem duplicar critérios.
+  if (x.seguros) {
+    const a = alertasSeguros(x.seguros, x.vendidas ?? [], hojeIso(hoje));
+    const nome = (s: Seguro) => s.viatura?.trim() || s.matricula;
+    for (const s of a.expirados) add('seguro-expirado', {
+      id: `seg-exp:${s.id}`, severidade: 'alta', titulo: nome(s),
+      detalhe: `${s.matricula} · terminou a ${fmtDia(s.fim)}`, dias: diasDesde(isoParaData(s.fim), hoje),
+    });
+    for (const s of a.aExpirar) {
+      const restam = Math.max(0, Math.round((inicioDoDia(isoParaData(s.fim) ?? hoje).getTime() - inicioDoDia(hoje).getTime()) / DAY));
+      add('seguro-a-expirar', {
+        id: `seg-fim:${s.id}`, severidade: restam <= 7 ? 'alta' : 'media', titulo: nome(s),
+        detalhe: `${s.matricula} · termina a ${fmtDia(s.fim)}`, dias: null, restam,
+        chip: restam === 0 ? 'último dia' : `faltam ${restam} d`,
+      });
+    }
+    for (const s of a.vendidosAtivos) add('seguro-vendida', {
+      id: `seg-vend:${s.id}`, severidade: 'media', titulo: nome(s),
+      detalhe: `${s.matricula} · viatura já vendida`, dias: null,
+      nota: s.premio != null ? eur(s.premio) : undefined,
+    });
+  }
+
+  // End-of-Term: contratos por acompanhar e follow-ups em atraso.
+  for (const c of x.eot ?? []) {
+    if (isFechada(c.fase) || c.fase !== 'pendente') continue;
+    const fimC = isoParaData(c.data_fim);
+    const d = fimC ? Math.round((inicioDoDia(fimC).getTime() - inicioDoDia(hoje).getTime()) / DAY) : null;
+    if (d === null || d < 0 || d > PRAZOS.eotDias) continue;
+    add('eot-a-terminar', {
+      id: `eot-fim:${c.contrato}`, severidade: d <= PRAZOS.eotUrgenteDias ? 'alta' : 'media',
+      titulo: c.cliente?.trim() || `Contrato ${c.contrato}`,
+      detalhe: [c.marca, c.modelo].filter(Boolean).join(' ') || `contrato ${c.contrato}`,
+      dias: null, restam: d, chip: d === 0 ? 'termina hoje' : `faltam ${d} d`,
+      resp: c.owner_nome?.trim() || c.vendedor?.trim() || null,
+    });
+  }
+  for (const a of x.agenda ?? []) {
+    const prazo = isoParaData(a.due_at);
+    if (a.done || !prazo || inicioDoDia(prazo) >= inicioDoDia(hoje)) continue;
+    const dias = diasDesde(prazo, hoje);
+    add('eot-atividade-atrasada', {
+      id: `eot-act:${a.id}`, severidade: dias !== null && dias >= 7 ? 'alta' : 'media',
+      titulo: `${actTipoLabel(a.tipo)} · ${a.cliente?.trim() || `contrato ${a.contrato}`}`,
+      detalhe: a.descricao?.trim() || `contrato ${a.contrato}`, dias,
+      resp: a.vendedor?.trim() || null,
+    });
+  }
+
+  // Stock VU parado (aging).
+  for (const r of x.stock ?? []) {
+    if (r.arquivada) continue;
+    const dias = diasDesde(isoParaData(r.data_entrada_stock), hoje);
+    if (dias === null || dias < PRAZOS.stockVuDias) continue;
+    add('stock-vu-aging', {
+      id: `stock:${r.id}`, severidade: dias >= PRAZOS.stockVuUrgenteDias ? 'alta' : 'media',
+      titulo: [r.marca, r.modelo].filter(s => s?.trim()).join(' ') || 'Viatura',
+      detalhe: r.matricula?.trim() || 'sem matrícula', dias,
+    });
+  }
+
+  // Instalações: ocorrências ativas há muito tempo (ou de prioridade alta).
+  for (const o of x.instalacoes ?? []) {
+    if (!isAtiva(o)) continue;
+    const dias = diasDesde(isoParaData(o.data_ocorrencia), hoje);
+    if (dias === null || dias < PRAZOS.instalacaoDias) continue;
+    const prio = prioridadeDef(o.prioridade);
+    add('instalacao-parada', {
+      id: `inst:${o.id}`, severidade: prio.rank >= 2 || dias >= PRAZOS.instalacaoUrgenteDias ? 'alta' : 'media',
+      titulo: o.titulo, detalhe: [o.zona, o.intervencao].filter(Boolean).join(' · ') || o.piso, dias,
+      nota: prio.rank >= 2 ? prio.label : undefined,
+    });
+  }
+
+  return out;
 }
 
 const eur = (n: number) => `${Math.round(n).toLocaleString('pt-PT')} €`;

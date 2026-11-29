@@ -298,3 +298,89 @@ describe('detalhe do dia', () => {
     expect(d.negocios.every(x => x.type !== 'VP')).toBe(true);
   });
 });
+
+/* ── Avisos de outros tabs (Seguros, End-of-Term, Stock VU, Instalações) ───── */
+import { calcAlertasExtra } from '@/lib/painel';
+import type { Seguro } from '@/lib/seguros';
+import type { EotContract, AgendaItem } from '@/lib/eot';
+import type { Ocorrencia } from '@/lib/instalacoes';
+
+const iso = (atras: number) => { const d = dia(atras); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const seguro = (o: Partial<Seguro> = {}): Seguro => ({
+  id: 's1', matricula: '12-AB-34', matricula_norm: '12AB34', chassis: null, viatura: 'BMW X1', area: 'bmw_vn', solicitante: 'JD',
+  responsavel_info: null, cancelamento_pedido_em: null, dp_desde: null, cliente: null, data_pedido: iso(100), inicio: iso(100),
+  fim: iso(-100), cobertura: 'terceiros', capital_seguro: null, premio: 480, seguradora: null, apolice: null, obs: null,
+  arquivado: false, arquivado_em: null, motivo_arquivo: null, criado_por: null, created_at: '', updated_at: '', ...o,
+});
+const eot = (o: Partial<EotContract> = {}): EotContract => ({
+  contrato: 'C1', cliente: 'Cliente EoT', vendedor: 'JD', marca: 'BMW', modelo: 'X3', data_fim: iso(-10), fase: 'pendente', owner_nome: null,
+  ...o,
+} as EotContract);
+
+describe('avisos de outros tabs', () => {
+  const extra = (e: Parameters<typeof calcAlertasExtra>[0]) => calcAlertasExtra(e, HOJE);
+
+  it('sem dados dos outros tabs não há avisos (tab sem acesso = nada)', () => {
+    expect(extra({})).toEqual({});
+    expect(grupo(calc([]), 'seguro-expirado').itens).toHaveLength(0);
+  });
+  it('seguro expirado é urgente e conta os dias desde o fim', () => {
+    const r = extra({ seguros: [seguro({ fim: iso(5) })] });
+    expect(r['seguro-expirado']).toHaveLength(1);
+    expect(r['seguro-expirado']![0]).toMatchObject({ severidade: 'alta', dias: 5 });
+  });
+  it('seguro a expirar: o prazo mais curto é urgente e mostra quantos dias faltam', () => {
+    const r = extra({ seguros: [seguro({ id: 'a', fim: iso(-3) }), seguro({ id: 'b', fim: iso(-20) })] });
+    const a = r['seguro-a-expirar']!;
+    expect(a.find(i => i.id === 'seg-fim:a')).toMatchObject({ severidade: 'alta', restam: 3, chip: 'faltam 3 d' });
+    expect(a.find(i => i.id === 'seg-fim:b')).toMatchObject({ severidade: 'media', restam: 20 });
+  });
+  it('seguro ativo de uma matrícula já vendida', () => {
+    const r = extra({ seguros: [seguro()], vendidas: [{ matricula: '12 ab 34' }] });
+    expect(r['seguro-vendida']).toHaveLength(1);
+  });
+  it('seguros arquivados não geram avisos', () => {
+    expect(extra({ seguros: [seguro({ arquivado: true, fim: iso(5) })] })).toEqual({});
+  });
+  it('EoT: só contratos pendentes a terminar dentro do prazo', () => {
+    const r = extra({ eot: [
+      eot({ contrato: 'a', data_fim: iso(-5) }),                       // urgente
+      eot({ contrato: 'b', data_fim: iso(-25) }),                      // dentro do prazo
+      eot({ contrato: 'c', data_fim: iso(-45) }),                      // longe demais
+      eot({ contrato: 'd', data_fim: iso(2) }),                        // já terminou
+      eot({ contrato: 'e', data_fim: iso(-5), fase: 'contactado' }),   // já em acompanhamento
+      eot({ contrato: 'f', data_fim: iso(-5), fase: 'renovado' }),     // fechado
+      eot({ contrato: 'g', data_fim: null }),
+    ] });
+    const ids = r['eot-a-terminar']!.map(i => i.id).sort();
+    expect(ids).toEqual(['eot-fim:a', 'eot-fim:b']);
+    expect(r['eot-a-terminar']!.find(i => i.id === 'eot-fim:a')!.severidade).toBe('alta');
+  });
+  it('EoT: follow-up em atraso (o de hoje ainda não está atrasado)', () => {
+    const act = (id: string, due: Date, done = false) => ({ id, contrato: 'C1', tipo: 'ligacao', descricao: null, due_at: due.toISOString(), done, cliente: 'Cliente', vendedor: 'JD' } as unknown as AgendaItem);
+    const r = extra({ agenda: [act('a', dia(3)), act('b', HOJE), act('c', dia(10)), act('d', dia(3), true)] });
+    expect(r['eot-atividade-atrasada']!.map(i => i.id).sort()).toEqual(['eot-act:a', 'eot-act:c']);
+    expect(r['eot-atividade-atrasada']!.find(i => i.id === 'eot-act:c')!.severidade).toBe('alta');
+  });
+  it('stock VU: a partir de 120 dias; urgente a partir de 180; arquivadas e sem data ignoradas', () => {
+    const st = (id: string, atras: number | null, arquivada = false) => ({ id, marca: 'BMW', modelo: '320d', matricula: null, data_entrada_stock: atras === null ? null : iso(atras), arquivada });
+    const r = extra({ stock: [st('a', 119), st('b', 120), st('c', 200), st('d', 300, true), st('e', null)] });
+    expect(r['stock-vu-aging']!.map(i => [i.id, i.severidade])).toEqual([['stock:b', 'media'], ['stock:c', 'alta']]);
+  });
+  it('instalações: só ativas há 14+ dias; prioridade alta ou 30+ dias é urgente', () => {
+    const oc = (id: string, atras: number, o: Partial<Ocorrencia> = {}) => ({ id, titulo: `T${id}`, piso: 'piso-0', zona: null, intervencao: 'Pintar', estado: 'aberta', prioridade: 'normal', data_ocorrencia: iso(atras), ...o } as Ocorrencia);
+    const r = extra({ instalacoes: [oc('a', 13), oc('b', 14), oc('c', 31), oc('d', 14, { prioridade: 'urgente' }), oc('e', 40, { estado: 'resolvida' })] });
+    expect(r['instalacao-parada']!.map(i => [i.id, i.severidade])).toEqual([['inst:b', 'media'], ['inst:c', 'alta'], ['inst:d', 'alta']]);
+  });
+  it('integra-se em calcAlertas (grupos novos preenchidos e ordenados) sem tocar nas regras antigas', () => {
+    const gs = calc([], { extras: { seguros: [seguro({ fim: iso(5) })], eot: [eot({ data_fim: iso(-3) })] } });
+    expect(grupo(gs, 'seguro-expirado').itens).toHaveLength(1);
+    expect(grupo(gs, 'seguro-expirado').urgentes).toBe(1);
+    expect(grupo(gs, 'eot-a-terminar').itens).toHaveLength(1);
+    expect(principaisTarefas(gs).map(t => t.regra)).toContain('seguro-expirado');
+  });
+  it('o escopo "os meus" não esconde os avisos de outros tabs', () => {
+    const gs = calc([], { resp: 'AB', extras: { seguros: [seguro({ fim: iso(5) })] } });
+    expect(grupo(gs, 'seguro-expirado').itens).toHaveLength(1);
+  });
+});

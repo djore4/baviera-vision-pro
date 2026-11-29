@@ -16,8 +16,10 @@ import { isRetiredMember } from '@/lib/team';
 import { cn } from '@/lib/utils';
 import {
   calcAlertas, calcDetalheDia, calcResumoDia, carregarBaixas, carregarEventosPainel, chaveBaixa, mensagensDoPainel, meuResp, nomeCurto,
-  principaisTarefas, REGRAS, type AlertaItem, type Baixa, type EventoPainel, type RegraId, type TileKey,
+  principaisTarefas, REGRAS, type AlertaItem, type Baixa, type EventoPainel, type ExtrasPainel, type RegraId, type TileKey,
 } from '@/lib/painel';
+import { carregarExtrasPainel } from '@/lib/painel-extras';
+import { eotIsDirector, eotIsLocalLead } from '@/lib/eot-access';
 
 /* ── Painel ──────────────────────────────────────────────────────────────────
  * Ecrã de abertura: resume o dia, indica as principais tarefas, mostra as
@@ -40,6 +42,13 @@ const DESTINO: Record<RegraId, { tab: string; path: string; label: string }> = {
   'entrega-fim-mes': { tab: 'carteira', path: '/carteira', label: 'Carteira' },
   'reducao-preco': { tab: 'demos', path: '/demos', label: 'Demos' },
   'premio-venda': { tab: 'demos', path: '/demos', label: 'Demos' },
+  'seguro-expirado': { tab: 'seguros', path: '/seguros', label: 'Seguros' },
+  'seguro-a-expirar': { tab: 'seguros', path: '/seguros', label: 'Seguros' },
+  'seguro-vendida': { tab: 'seguros', path: '/seguros', label: 'Seguros' },
+  'eot-a-terminar': { tab: 'end-of-term', path: '/end-of-term', label: 'End-of-Term' },
+  'eot-atividade-atrasada': { tab: 'end-of-term', path: '/end-of-term', label: 'End-of-Term' },
+  'stock-vu-aging': { tab: 'stock', path: '/stock', label: 'Stock VU' },
+  'instalacao-parada': { tab: 'instalacoes', path: '/instalacoes', label: 'Instalações' },
 };
 
 const saudacao = (h: number) => (h < 12 ? 'Bom dia' : h < 20 ? 'Boa tarde' : 'Boa noite');
@@ -54,7 +63,7 @@ type Escopo = 'equipa' | 'meus' | string;
 export default function PainelPage() {
   const { session } = useAuth();
   const { data, refresh } = useData();
-  const { isAdmin, canView, canEdit, me, effectiveEmail } = usePermissions();
+  const { isAdmin, canView, canEdit, me, effectiveEmail, roleName, capabilities } = usePermissions();
   const { openEditor } = useRecordEditor();
   const email = effectiveEmail ?? session?.user.email ?? null;
   const nome = nomeCurto(me?.nome, email) || email;
@@ -72,19 +81,33 @@ export default function PainelPage() {
   const [entradas, setEntradas] = useState<EntradasParque | null>(null);
   const [eventos, setEventos] = useState<EventoPainel[]>([]);
   const [baixas, setBaixas] = useState<Baixa[]>([]);
+  const [extras, setExtras] = useState<ExtrasPainel>({});
   const [notificacoes, setNotificacoes] = useState<Notification[]>([]);
   const [dispensadas, setDispensadas] = useState<Set<string>>(lerDispensadas);
   // "Hoje" refresca com os dados (a página pode ficar aberta de um dia para o outro).
   const [hoje, setHoje] = useState(() => new Date());
 
+  // As permissões mudam de identidade a cada render: ficam num ref para `carregar` (e o seu
+  // temporizador) não se recriar nem recarregar tudo sem necessidade.
+  const permRef = useRef({ isAdmin, roleName, capabilities, canView, email });
+  permRef.current = { isAdmin, roleName, capabilities, canView, email };
+
   const carregar = useCallback(async () => {
-    const [ent, ev, notif, bx] = await Promise.all([
+    const p = permRef.current;
+    // O escopo do End-of-Term só se calcula se a pessoa vê esse tab.
+    const eotScope = () => ({
+      isDirector: eotIsDirector({ isAdmin: p.isAdmin, roleName: p.roleName, capabilities: p.capabilities, canView: p.canView }),
+      isLocalLead: eotIsLocalLead({ isAdmin: p.isAdmin, roleName: p.roleName, capabilities: p.capabilities, canView: p.canView }),
+      email: p.email,
+    });
+    const [ent, ev, notif, bx, ext] = await Promise.all([
       carregarEntradasParque().catch(() => null),
       carregarEventosPainel().catch(() => [] as EventoPainel[]),
       listNotifications(60).catch(() => [] as Notification[]),
       carregarBaixas().catch(() => [] as Baixa[]),
+      carregarExtrasPainel(p.canView, eotScope).catch(() => ({} as ExtrasPainel)),
     ]);
-    setEntradas(ent); setEventos(ev); setNotificacoes(notif); setBaixas(bx); setHoje(new Date());
+    setEntradas(ent); setEventos(ev); setNotificacoes(notif); setBaixas(bx); setExtras(ext); setHoje(new Date());
   }, []);
 
   useEffect(() => {
@@ -109,8 +132,8 @@ export default function PainelPage() {
 
   const chavesBaixa = useMemo(() => new Set(baixas.map(b => chaveBaixa(b.regra, b.chave))), [baixas]);
   const grupos = useMemo(
-    () => calcAlertas(control, { hoje, entradas, eventos, baixas: chavesBaixa, resp: respFiltro }),
-    [control, hoje, entradas, eventos, chavesBaixa, respFiltro]);
+    () => calcAlertas(control, { hoje, entradas, eventos, extras, baixas: chavesBaixa, resp: respFiltro }),
+    [control, hoje, entradas, eventos, extras, chavesBaixa, respFiltro]);
   const resumo = useMemo(() => calcResumoDia(control, hoje, respFiltro), [control, hoje, respFiltro]);
   const detalheDia = useMemo(() => calcDetalheDia(control, hoje, respFiltro), [control, hoje, respFiltro]);
   const principais = useMemo(() => principaisTarefas(grupos), [grupos]);

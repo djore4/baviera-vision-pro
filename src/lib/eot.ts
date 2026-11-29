@@ -1,3 +1,4 @@
+import { fetchAll } from '@/lib/paginar';
 import * as XLSX from 'xlsx';
 import { supabase } from '@/integrations/supabase/client';
 import { toLocalIsoDay } from '@/lib/utils';
@@ -306,14 +307,17 @@ export interface EotFilter {
 }
 
 export async function listEotContracts(scope: Scope, filter?: EotFilter): Promise<EotContract[]> {
-  let q = supabase.from(TABLE).select('*');
-  if (ownOnly(scope)) q = q.eq('owner_email', scope.email!);
-  if (filter?.vendedor) q = q.eq('vendedor', filter.vendedor);
-  if (filter?.fase) q = q.eq('fase', filter.fase);
-  const { data, error } = await q
-    .order('data_fim', { ascending: true, nullsFirst: false });
-  if (error) return [];
-  let list = (data ?? []) as EotContract[];
+  // Paginado (o servidor corta a 1000 linhas); `contrato` desempata a ordenação para as páginas serem estáveis.
+  let list: EotContract[];
+  try {
+    list = await fetchAll<EotContract>((from, to) => {
+      let q = supabase.from(TABLE).select('*');
+      if (ownOnly(scope)) q = q.eq('owner_email', scope.email!);
+      if (filter?.vendedor) q = q.eq('vendedor', filter.vendedor);
+      if (filter?.fase) q = q.eq('fase', filter.fase);
+      return q.order('data_fim', { ascending: true, nullsFirst: false }).order('contrato').range(from, to) as unknown as PromiseLike<{ data: EotContract[] | null; error: { message: string } | null }>;
+    });
+  } catch { return []; }
   if (filter?.hideClosed) list = list.filter(c => !isFechada(c.fase));
   if (filter?.untilDays != null) {
     const limit = new Date(); limit.setHours(23, 59, 59, 999);

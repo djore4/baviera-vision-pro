@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { supabase } from '@/integrations/supabase/client';
 import { replaceTableRows } from '@/lib/replace-rows';
+import { fetchAll } from '@/lib/paginar';
 
 /* ── Angariações · Viaturas Usadas ─────────────────────────────────────────────
  * O ficheiro VU tem uma sheet própria "ANGARIAÇÃO" (uma linha por viatura
@@ -114,9 +115,12 @@ const isoDate = (d: Date | null) =>
   d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : null;
 
 export async function loadAngariacoesVu(): Promise<Angariacao[]> {
-  const { data, error } = await supabase.from(TABLE).select('*');
-  if (error || !data) return [];
-  return (data as unknown as DbRow[]).map(r => ({
+  let data: DbRow[];
+  try {
+    data = await fetchAll<DbRow>((from, to) =>
+      supabase.from(TABLE).select('*').order('id').range(from, to) as unknown as PromiseLike<{ data: DbRow[] | null; error: { message: string } | null }>);
+  } catch { return []; }
+  return data.map(r => ({
     id: r.id,
     dtAng: r.dt_ang ? new Date(`${r.dt_ang}T00:00:00`) : null,
     resp: r.resp ?? '',

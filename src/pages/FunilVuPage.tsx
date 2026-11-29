@@ -1,3 +1,4 @@
+import { toast } from 'sonner';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { FunilBoard, type FunilRow, type FunilStatus } from '@/components/funil/FunilBoard';
@@ -25,7 +26,7 @@ export default function FunilVuPage() {
     let alive = true;
     loadControlVuFromDb()
       .then(recs => { if (alive) setRecords(recs); })
-      .catch(() => { if (alive) setRecords([]); });
+      .catch(() => { if (alive) { setRecords([]); toast.error('Não foi possível carregar os negócios VU.'); } });
     return () => { alive = false; };
   }, []);
 

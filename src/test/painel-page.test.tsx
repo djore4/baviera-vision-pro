@@ -30,6 +30,7 @@ vi.mock('@/contexts/PermissionsContext', () => ({
   }),
 }));
 vi.mock('@/components/RecordEditor', () => ({ useRecordEditor: () => ({ openEditor }) }));
+vi.mock('@/lib/painel-extras', () => ({ carregarExtrasPainel: vi.fn(async () => ({})) }));
 vi.mock('@/lib/lead-time-entrega', async (orig) => ({
   ...(await orig<typeof import('@/lib/lead-time-entrega')>()),
   carregarEntradasParque: vi.fn(async () => new Map()),

@@ -1,5 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
 import { toLocalIsoDay } from '@/lib/utils';
+import { fetchAll } from '@/lib/paginar';
 
 /* ── Registos de control das Viaturas Usadas ───────────────────────────────────
  * Layout próprio (diferente do VN): STATUS = RETAIL/FATURA | CARTEIRA (WIP) ou
@@ -89,11 +90,11 @@ function mapDbRow(r: DbRow): VuRecord {
   };
 }
 
-/** Carrega todos os registos VU (a tabela só tem usados, VU/VD: sem filtro por tipo). */
+/** Carrega todos os registos VU (a tabela só tem usados, VU/VD: sem filtro por tipo). Paginado; lança em caso de erro. */
 export async function loadControlVuFromDb(): Promise<VuRecord[]> {
-  const { data, error } = await supabase.from(TABLE).select('*');
-  if (error || !data) return [];
-  return (data as unknown as DbRow[]).map(mapDbRow);
+  const data = await fetchAll<DbRow>((from, to) =>
+    supabase.from(TABLE).select('*').order('id').range(from, to) as unknown as PromiseLike<{ data: DbRow[] | null; error: { message: string } | null }>);
+  return data.map(mapDbRow);
 }
 
 /* ── Gestão direta na plataforma ───────────────────────────────────────────────

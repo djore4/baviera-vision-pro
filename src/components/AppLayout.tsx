@@ -12,6 +12,7 @@ import { UserMenu } from '@/components/UserMenu';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { seasonalFlags } from '@/lib/seasonal';
 import { NotificationBell } from '@/components/NotificationBell';
+import { PesquisaGlobal } from '@/components/PesquisaGlobal';
 import { CartaoGoReminder } from '@/components/CartaoGoReminder';
 import { client } from '@/clients';
 
@@ -59,7 +60,7 @@ const ARCHIVED = new Set(ARCHIVED_TAB_KEYS);
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
-  const { error } = useData();
+  const { error, refresh } = useData();
   const { canView } = usePermissions();
   const { overdue: prospecOverdue } = useProspec();
   const isMobile = useIsMobile();
@@ -215,14 +216,18 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </span>
           </div>
 <div className="flex items-center gap-2.5">
+            <PesquisaGlobal />
             <NotificationBell />
             <UserMenu />
           </div>
         </header>
 
         {error && (
-          <div className="mx-3 sm:mx-4 mt-2 px-3 py-2 bg-destructive/10 text-destructive text-xs rounded border border-destructive/20">
-            {error}
+          <div role="alert" className="mx-3 sm:mx-4 mt-2 px-3 py-2 bg-destructive/10 text-destructive text-xs rounded border border-destructive/20 flex items-center justify-between gap-3">
+            <span>{error}</span>
+            <button type="button" onClick={() => { void refresh(); }} className="shrink-0 font-semibold underline underline-offset-2 hover:no-underline">
+              Tentar de novo
+            </button>
           </div>
         )}
 

@@ -13,6 +13,8 @@ vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     from: () => ({
       select: () => Object.assign(Promise.resolve({ data: rows, error: null }), {
+        // Leitura paginada: .order('id').range(a, b) devolve a fatia pedida.
+        order: () => ({ range: (a: number, b: number) => Promise.resolve({ data: rows.slice(a, b + 1), error: null }) }),
         eq: (_c: string, id: string) => ({ single: () => Promise.resolve({ data: rows.find(r => r.id === id) ?? null, error: null }) }),
       }),
       insert: (...a: unknown[]) => insert(...a),

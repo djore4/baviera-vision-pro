@@ -1,3 +1,4 @@
+import { toast } from 'sonner';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, Database, Filter, ArrowUp, ArrowDown, ArrowUpDown, Plus } from 'lucide-react';
 import {
@@ -161,7 +162,7 @@ export default function WipPage() {
         setRecords(recs.filter(r => isVuWipStatus(r.status)));
         setObjMap(Object.fromEntries(objs.map(o => [o.mes, o])));
       })
-      .catch(() => { if (alive) setRecords([]); });
+      .catch(() => { if (alive) { setRecords([]); toast.error('Não foi possível carregar os negócios VU.'); } });
     return () => { alive = false; };
   }, []);
 

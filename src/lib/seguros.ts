@@ -1,3 +1,4 @@
+import { fetchAll } from '@/lib/paginar';
 import { supabase as typedClient } from '@/integrations/supabase/client';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { saudacao } from '@/lib/matricula';
@@ -403,9 +404,12 @@ const toRow = (v: SeguroFormValues) => ({
 /* ── Acesso a dados ──────────────────────────────────────────────────────────── */
 
 export async function listSeguros(): Promise<Seguro[]> {
-  const { data, error } = await supabase.from(TABLE).select('*').order('fim', { ascending: true });
-  if (error) throw new Error(`Não foi possível ler os seguros: ${error.message}`);
-  return (data ?? []) as Seguro[];
+  try {
+    return await fetchAll<Seguro>((from, to) =>
+      supabase.from(TABLE).select('*').order('fim', { ascending: true }).order('id').range(from, to) as unknown as PromiseLike<{ data: Seguro[] | null; error: { message: string } | null }>);
+  } catch (e) {
+    throw new Error(`Não foi possível ler os seguros: ${e instanceof Error ? e.message : 'erro desconhecido'}`);
+  }
 }
 
 export async function createSeguro(v: SeguroFormValues): Promise<Seguro> {
