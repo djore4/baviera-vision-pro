@@ -1,0 +1,165 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, within, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import type { ControlRecord } from '@/types/data';
+import type { Notification } from '@/lib/notifications';
+
+const hoje = new Date();
+const dia = (atras: number) => new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - atras);
+const rec = (over: Partial<ControlRecord>): ControlRecord => ({
+  id: `id-${Math.random().toString(36).slice(2)}`, status: 'Carteira', neg: dia(1), mes1: '2027/01', resp: 'JD',
+  cliente: 'Cliente', type: 'VN', biz: 'B1', enc: '', chas: 'WBA0001', mat: '', model: 'X1', version: '20e',
+  gar: '', qor: 0, xev: 0, bev: 0, mPerf: 0, csc: 0, ret: 0, fin: 'FS', week198: '', dmat: null, date298: null,
+  dfat: null, obs: '', matPedidaEm: null, ...over,
+});
+
+let CONTROL: ControlRecord[] = [];
+let NOTIFS: Notification[] = [];
+let ADMIN = false;
+const openEditor = vi.fn();
+const createNotification = vi.fn(async () => ({}));
+const darBaixa = vi.fn(async () => {});
+const registarBizagi = vi.fn(async () => {});
+
+vi.mock('@/App', () => ({ useAuth: () => ({ session: { user: { email: 'ana@x.pt' } } }) }));
+vi.mock('@/contexts/DataContext', () => ({ useData: () => ({ data: { control: CONTROL }, refresh: async () => {} }) }));
+vi.mock('@/contexts/PermissionsContext', () => ({
+  usePermissions: () => ({
+    isAdmin: ADMIN, canView: () => true, canEdit: () => true,
+    me: { nome: 'Ana Maria Costa' }, effectiveEmail: 'ana@x.pt',
+  }),
+}));
+vi.mock('@/components/RecordEditor', () => ({ useRecordEditor: () => ({ openEditor }) }));
+vi.mock('@/lib/lead-time-entrega', async (orig) => ({
+  ...(await orig<typeof import('@/lib/lead-time-entrega')>()),
+  carregarEntradasParque: vi.fn(async () => new Map()),
+}));
+vi.mock('@/lib/painel', async (orig) => ({
+  ...(await orig<typeof import('@/lib/painel')>()),
+  carregarEventosPainel: vi.fn(async () => []),
+  carregarBaixas: vi.fn(async () => []),
+  darBaixa: (...a: unknown[]) => darBaixa(...(a as [])),
+  registarBizagi: (...a: unknown[]) => registarBizagi(...(a as [])),
+}));
+vi.mock('@/lib/notifications', async (orig) => ({
+  ...(await orig<typeof import('@/lib/notifications')>()),
+  listNotifications: vi.fn(async () => NOTIFS),
+  createNotification: (...a: unknown[]) => createNotification(...(a as [])),
+  deleteNotification: vi.fn(async () => {}),
+}));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+import PainelPage from '@/pages/PainelPage';
+
+const montar = () => render(<MemoryRouter><PainelPage /></MemoryRouter>);
+
+beforeEach(() => {
+  openEditor.mockReset(); createNotification.mockClear(); darBaixa.mockClear(); registarBizagi.mockClear();
+  ADMIN = false; NOTIFS = [];
+  localStorage.clear();
+  CONTROL = [
+    rec({ resp: 'AC', week198: '12P', model: 'iX1', cliente: 'Maria', chas: 'PARK1' }),       // parque sem matrícula
+    rec({ resp: 'AC', fin: 'PP', model: 'X3' }),                                              // financiamento
+    rec({ resp: 'ZZ', biz: '', neg: dia(30), model: 'Série 5' }),                             // bizagi (de outro comercial)
+    rec({ resp: 'AC', bev: 1, chas: '', neg: dia(40), model: 'iX3', cliente: 'Luís' }),       // BEV sem chassis
+    rec({ resp: 'AC', biz: '', neg: dia(20), model: 'X7', cliente: 'Rui' }),                  // bizagi (meu)
+  ];
+});
+
+describe('Painel', () => {
+  it('cumprimenta, resume e mostra por omissão só os negócios do próprio comercial (iniciais AC)', async () => {
+    montar();
+    // Primeiro e último nome (não o email nem o nome do meio).
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(/Ana Costa$/);
+    // "Os meus (AC)": parque + financiamento; o Bizagi é do ZZ e não aparece.
+    expect(screen.getByTestId('alerta-parque-sem-matricula')).toBeInTheDocument();
+    expect(screen.getByTestId('alerta-financiamento-bmw')).toBeInTheDocument();
+    // O Bizagi do ZZ (Série 5) não aparece; só o meu (X7).
+    expect(screen.getByTestId('alerta-sem-bizagi')).toHaveTextContent('X7');
+    expect(screen.getByTestId('alerta-sem-bizagi')).not.toHaveTextContent('Série 5');
+  });
+
+  it('"Toda a equipa" mostra também os de outros comerciais', async () => {
+    montar();
+    await screen.findByTestId('painel');
+    fireEvent.change(screen.getByLabelText('Ver'), { target: { value: 'equipa' } });
+    expect(screen.getByTestId('alerta-sem-bizagi')).toHaveTextContent('Série 5');
+  });
+
+  it('os quadrados do resumo deslocam a página, no próprio Painel, para a lista respetiva', async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    montar();
+    await screen.findByTestId('painel');
+    expect(screen.queryByTestId('painel-detalhe')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('tile-parque'));
+    const det = await screen.findByTestId('painel-detalhe');
+    expect(det).toHaveTextContent('Viaturas em parque');
+    expect(det).toHaveTextContent('iX1');                        // a viatura em parque do AC
+    await waitFor(() => expect(scroll).toHaveBeenCalled());
+    // Outro quadrado troca a lista; o mesmo quadrado fecha-a.
+    fireEvent.click(screen.getByTestId('tile-carteira'));
+    expect(screen.getByTestId('painel-detalhe')).toHaveTextContent('Carteira por entregar');
+    fireEvent.click(screen.getByTestId('tile-carteira'));
+    expect(screen.queryByTestId('painel-detalhe')).not.toBeInTheDocument();
+  });
+
+  it('numa viatura em parque sem matrícula, o passo seguinte é pedi-la por email (sem precisar do editor)', async () => {
+    montar();
+    const cartao = await screen.findByTestId('alerta-parque-sem-matricula');
+    fireEvent.click(within(cartao).getByRole('button', { name: /iX1/ }));
+    const link = await screen.findByRole('link', { name: /Pedir matrícula por email/ });
+    expect(link.getAttribute('href')).toMatch(/^mailto:.+subject=Pedido%20de%20matr/);
+    expect(openEditor).not.toHaveBeenCalled();
+    // Depois de enviar, pode dar baixa do aviso.
+    fireEvent.click(link);
+    fireEvent.click(await screen.findByRole('button', { name: /dar baixa do aviso/ }));
+    await waitFor(() => expect(darBaixa).toHaveBeenCalledWith(expect.objectContaining({ regra: 'parque-sem-matricula', motivo: 'pedido-enviado', email: 'ana@x.pt' })));
+  });
+
+  it('BEV sem chassis: dar baixa da Lead CME aberta', async () => {
+    montar();
+    const cartao = await screen.findByTestId('alerta-bev-lead-cme');
+    fireEvent.click(within(cartao).getByRole('button', { name: /iX3/ }));
+    fireEvent.change(await screen.findByLabelText('Nota (opcional)'), { target: { value: 'Lead 123' } });
+    fireEvent.click(screen.getByRole('button', { name: /Lead CME aberta — dar baixa/ }));
+    await waitFor(() => expect(darBaixa).toHaveBeenCalledWith(expect.objectContaining({ regra: 'bev-lead-cme', motivo: 'lead-aberta', nota: 'Lead 123' })));
+  });
+
+  it('sem Bizagi: regista o número no próprio painel', async () => {
+    montar();
+    const cartao = await screen.findByTestId('alerta-sem-bizagi');
+    fireEvent.click(within(cartao).getByRole('button', { name: /X7/ }));
+    fireEvent.change(await screen.findByLabelText('Nº Bizagi'), { target: { value: 'BZ-77' } });
+    fireEvent.click(screen.getByRole('button', { name: /Guardar nº Bizagi/ }));
+    await waitFor(() => expect(registarBizagi).toHaveBeenCalledWith(CONTROL.find(r => r.model === 'X7')!.id, 'BZ-77'));
+  });
+
+  it('mostra as mensagens da administração marcadas para o Painel e permite dispensá-las', async () => {
+    NOTIFS = [
+      { id: 'm1', title: 'Reunião às 15h', body: 'Sala 2', audience: 'all', created_by: null, created_by_nome: 'Direção', created_at: hoje.toISOString(), painel: true },
+      { id: 'm2', title: 'Só no sino', body: null, audience: 'all', created_by: null, created_by_nome: null, created_at: hoje.toISOString(), painel: false },
+    ];
+    montar();
+    const msgs = await screen.findByTestId('painel-mensagens');
+    expect(msgs).toHaveTextContent('Reunião às 15h');
+    expect(screen.queryByText('Só no sino')).not.toBeInTheDocument();
+    fireEvent.click(within(msgs).getByLabelText('Dispensar mensagem'));
+    await waitFor(() => expect(screen.queryByText('Reunião às 15h')).not.toBeInTheDocument());
+  });
+
+  it('só a administração vê o botão para lançar uma mensagem, e publica-a no Painel', async () => {
+    const { unmount } = montar();
+    await screen.findByTestId('painel');
+    expect(screen.queryByRole('button', { name: /Mensagem/ })).not.toBeInTheDocument();
+    unmount();
+
+    ADMIN = true;
+    montar();
+    fireEvent.click(await screen.findByRole('button', { name: /Mensagem/ }));
+    fireEvent.change(screen.getByLabelText('Título'), { target: { value: 'Atenção' } });
+    fireEvent.click(screen.getByRole('button', { name: /Publicar/ }));
+    await waitFor(() => expect(createNotification).toHaveBeenCalledTimes(1));
+    expect(createNotification).toHaveBeenCalledWith(expect.objectContaining({ title: 'Atenção', painel: true, audience: 'all' }));
+  });
+});

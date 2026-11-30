@@ -1,7 +1,11 @@
 import { useMemo, useState, useCallback, type MouseEvent as ReactMouseEvent } from 'react';
 import { useData } from '@/contexts/DataContext';
-import { formatDate } from '@/lib/excel-parser';
-import { ArrowUpDown, ArrowUp, ArrowDown, Search, Download } from 'lucide-react';
+import { usePermissions } from '@/contexts/PermissionsContext';
+import { useRecordEditor } from '@/components/RecordEditor';
+import { RowDeleteButton } from '@/components/RowDeleteButton';
+import { toLocalIsoDay } from '@/lib/utils';
+import { formatDate, isRetailType } from '@/lib/viaturas';
+import { ArrowUpDown, ArrowUp, ArrowDown, Search, Download, Plus } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend, LabelList,
@@ -9,7 +13,8 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { RetomaFilter } from '@/components/RetomaFilter';
+import ImportarButton from '@/components/ImportarButton';
+import { FiltrosToggle } from '@/components/FiltrosToggle';
 
 const COLORS = ['#1C69D4', '#16A34A', '#DC2626', '#F59E0B', '#8B5CF6', '#EC4899', '#06B6D4', '#F97316', '#84CC16', '#6366F1'];
 const FIN_COLORS: Record<string, string> = { PP: '#1C69D4', FS: '#16A34A', Fext: '#F59E0B', Fint: '#8B5CF6' };
@@ -19,11 +24,19 @@ type SortDir = 'asc' | 'desc';
 
 export default function CarteiraPage() {
   const { data } = useData();
+  const { openEditor, openNew, deleteRecord } = useRecordEditor();
+  // Espelha a política RLS de control_records: escreve quem edita Dados ou Database.
+  const { canEdit } = usePermissions();
+  const canEditRecords = canEdit('dados') || canEdit('database');
+  // Negócio novo entra já em Carteira e datado de hoje, para aparecer aqui e seguir o fluxo.
+  const novoNegocio = () => {
+    const h = new Date();
+    openNew({ status: 'Carteira', type: 'VN', neg: toLocalIsoDay(new Date(h.getFullYear(), h.getMonth(), h.getDate())) });
+  };
   const [selectedFin, setSelectedFin] = useState<string | null>(null);
   const [selectedModel, setSelectedModel] = useState<string | null>(null);
   const [selectedQor, setSelectedQor] = useState<boolean | null>(null);
   const [selectedBev, setSelectedBev] = useState<boolean | null>(null);
-  const [selectedRet, setSelectedRet] = useState<boolean | null>(null);
   const [selectedResps, setSelectedResps] = useState<Set<string>>(new Set());
   const [sortKey, setSortKey] = useState<SortKey>('mes1');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
@@ -32,7 +45,8 @@ export default function CarteiraPage() {
   const baseRecords = useMemo(() =>
     (data?.control ?? []).filter(r =>
       (r.status === 'Carteira' || r.status === 'Matricula') &&
-      (r.type === 'VN' || r.type === 'VD')
+      // VP não gera retail, por isso a fatura é o seu fecho: com DFAT sai da carteira.
+      (isRetailType(r.type) || (r.type === 'VP' && !r.dfat))
     ), [data]);
 
   const filtered = useMemo(() => {
@@ -42,9 +56,8 @@ export default function CarteiraPage() {
     if (selectedModel) result = result.filter(r => r.model === selectedModel);
     if (selectedQor !== null) result = result.filter(r => (r.qor === 1) === selectedQor);
     if (selectedBev !== null) result = result.filter(r => (r.bev === 1) === selectedBev);
-    if (selectedRet !== null) result = result.filter(r => (r.ret === 1) === selectedRet);
     return result;
-  }, [baseRecords, selectedResps, selectedFin, selectedModel, selectedQor, selectedBev, selectedRet]);
+  }, [baseRecords, selectedResps, selectedFin, selectedModel, selectedQor, selectedBev]);
 
   const { respChartData, resps } = useMemo(() => {
     const respSet = new Set(baseRecords.map(r => r.resp).filter(Boolean));
@@ -176,7 +189,9 @@ export default function CarteiraPage() {
     ['week198', '198'],
   ];
 
-  const hasFilters = selectedResps.size > 0 || selectedFin || selectedModel || selectedQor !== null || selectedBev !== null || selectedRet !== null;
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
+  const nFiltros = (selectedResps.size > 0 ? 1 : 0) + (selectedFin ? 1 : 0) + (selectedModel ? 1 : 0) + (selectedQor !== null ? 1 : 0) + (selectedBev !== null ? 1 : 0);
+  const hasFilters = selectedResps.size > 0 || !!selectedFin || !!selectedModel || selectedQor !== null || selectedBev !== null;
 
   const clearFilter = (type: string) => {
     if (type === 'resp') setSelectedResps(new Set());
@@ -184,7 +199,6 @@ export default function CarteiraPage() {
     if (type === 'model') setSelectedModel(null);
     if (type === 'qor') setSelectedQor(null);
     if (type === 'bev') setSelectedBev(null);
-    if (type === 'ret') setSelectedRet(null);
   };
 
   const HorizontalBarList = ({ data: items, colorMap, selected, onClick }: {
@@ -227,11 +241,11 @@ export default function CarteiraPage() {
   return (
     <div className="space-y-3 animate-fade-in">
 
-      {/* Barra de filtros — retoma + filtros ativos */}
-      <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
-        <RetomaFilter value={selectedRet} onChange={setSelectedRet} className="w-40" />
+      <FiltrosToggle open={filtrosAbertos} onToggle={() => setFiltrosAbertos(o => !o)} count={nFiltros} />
 
-        {hasFilters && (
+      {/* Filtros ativos (escolhidos nos gráficos); escondidos por omissão */}
+      {filtrosAbertos && hasFilters && (
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
           <div className="flex items-center gap-2 flex-wrap pb-1">
             <span className="text-[10px] text-muted-foreground font-medium">Filtros ativos:</span>
             {selectedResps.size > 0 && <Badge variant="secondary" className="text-[10px] cursor-pointer" onClick={() => clearFilter('resp')}>{Array.from(selectedResps).join(', ')} x</Badge>}
@@ -239,10 +253,9 @@ export default function CarteiraPage() {
             {selectedModel && <Badge variant="secondary" className="text-[10px] cursor-pointer" onClick={() => clearFilter('model')}>{selectedModel} x</Badge>}
             {selectedQor !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer" onClick={() => clearFilter('qor')}>QoR x</Badge>}
             {selectedBev !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer" onClick={() => clearFilter('bev')}>BEV x</Badge>}
-            {selectedRet !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer" onClick={() => clearFilter('ret')}>Retoma: {selectedRet ? 'Com' : 'Sem'} x</Badge>}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Row 1 — Carteira/Tipologia | Método/Distribuição */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-2">
@@ -259,7 +272,7 @@ export default function CarteiraPage() {
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                 <XAxis dataKey="month" tick={{ fontSize: 9 }} />
                 <YAxis tick={{ fontSize: 10 }} />
-                <Tooltip contentStyle={{ fontSize: 11, background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))' }} />
+                <Tooltip cursor={false} contentStyle={{ fontSize: 11, background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))' }} />
                 <Legend wrapperStyle={{ fontSize: 10, cursor: 'pointer' }} onClick={handleLegendClick}
                   formatter={(value: string) => (
                     <span style={{ opacity: selectedResps.size > 0 && !selectedResps.has(value) ? 0.3 : 1, fontWeight: selectedResps.has(value) ? 'bold' : 'normal', transition: 'opacity 0.2s' }}>{value}</span>
@@ -397,9 +410,15 @@ export default function CarteiraPage() {
               <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground" />
               <Input placeholder="Pesquisar..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="h-7 pl-7 text-[11px]" />
             </div>
+            <ImportarButton />
             <Button variant="outline" size="sm" className="h-7 gap-1 text-[11px]" onClick={exportCSV}>
               <Download className="h-3 w-3" />CSV
             </Button>
+            {canEditRecords && (
+              <Button size="sm" className="h-7 gap-1 text-[11px]" onClick={novoNegocio}>
+                <Plus className="h-3 w-3" />Novo negócio
+              </Button>
+            )}
           </div>
         </div>
         <div className="overflow-auto max-h-[35vh]">
@@ -411,11 +430,13 @@ export default function CarteiraPage() {
                     <span className="inline-flex items-center">{label}<SortIcon col={key} /></span>
                   </th>
                 ))}
+                {canEditRecords && <th className="h-9 w-8 bg-card" aria-label="Ações" />}
               </tr>
             </thead>
             <tbody>
               {tableData.map((r, i) => (
-                <tr key={i} className="text-[11px] border-b border-border transition-colors hover:bg-muted/50">
+                <tr key={i} onClick={() => canEditRecords && r.id && openEditor(r.id)} title={canEditRecords ? 'Clicar para editar' : undefined}
+                  className={`text-[11px] border-b border-border transition-colors hover:bg-muted/50${canEditRecords ? ' cursor-pointer' : ''}`}>
                   <td className="px-3 py-1 font-medium whitespace-nowrap">{r.resp}</td>
                   <td className="px-3 py-1 whitespace-nowrap">{formatDate(r.neg)}</td>
                   <td className="px-3 py-1 whitespace-nowrap">{r.mes1}</td>
@@ -429,6 +450,7 @@ export default function CarteiraPage() {
                   <td className="px-3 py-1 whitespace-nowrap">{r.chas}</td>
                   <td className="px-3 py-1 whitespace-nowrap">{r.mat}</td>
                   <td className="px-3 py-1">{r.week198}</td>
+                  {canEditRecords && <td className="px-2 py-1 text-right">{r.id && <RowDeleteButton onDelete={() => deleteRecord(r.id!)} />}</td>}
                 </tr>
               ))}
             </tbody>

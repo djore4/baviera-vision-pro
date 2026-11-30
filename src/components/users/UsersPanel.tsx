@@ -1,13 +1,18 @@
 import { useMemo, useState } from 'react';
 import {
   UserPlus, Loader2, Trash2, KeyRound, Search, Copy, Check, Eye, EyeOff, Wand2,
-  ArrowUp, ArrowDown, ArrowUpDown, AlertTriangle,
+  ArrowUp, ArrowDown, ArrowUpDown, AlertTriangle, ShieldCheck,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { usePermissions } from '@/contexts/PermissionsContext';
-import { createUser, updateUser, deleteUser, type AppUser } from '@/lib/permissions';
+import { createUser, updateUser, deleteUser, AdminError, nivelDaFuncao, PERMISSION_TABS, type AppRole, type AppUser } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { generatePassword } from '@/lib/password';
+import { locaisDoGrupo, locaisDoPerfil } from '@/lib/locations';
+import { LocaisPicker } from '@/components/users/LocaisPicker';
+import { UserAccessMatrix } from '@/components/users/UserAccessMatrix';
+import { EQUIPAS, equipaDe, equipaDeduzida, isEquipa } from '@/lib/cartao-go';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -34,20 +39,33 @@ const initialsOf = (u: AppUser) => {
 type SortKey = 'nome' | 'perfil';
 
 export function UsersPanel({
-  users, loading, roleNames, onChanged,
+  users, loading, roleNames, roles = [], onChanged,
 }: {
-  users: AppUser[]; loading: boolean; roleNames: string[]; onChanged: () => Promise<void>;
+  users: AppUser[]; loading: boolean; roleNames: string[]; roles?: AppRole[]; onChanged: () => Promise<void>;
 }) {
-  const { me } = usePermissions();
+  const { me, setViewAs } = usePermissions();
+  const navigate = useNavigate();
+  const comLocais = locaisDoGrupo().length > 0;
   const [q, setQ] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>(ALL);
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'nome', dir: 'asc' });
+  const [soSemLocal, setSoSemLocal] = useState(false);
   const [busyId, setBusyId] = useState<string | number | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [pwTarget, setPwTarget] = useState<AppUser | null>(null);
   const [delTarget, setDelTarget] = useState<AppUser | null>(null);
+  const [aberta, setAberta] = useState<AppUser | null>(null);
 
+  // Quem tem local e, nesse(s) local(is), a função só abre o End-of-Term (nenhum outro tab da matriz).
+  const soEot = (u: AppUser) => {
+    const r = roles.find(x => x.name === u.perfil);
+    const locais = locaisDoPerfil(u.local);
+    if (!r || r.is_admin || locais.length === 0) return false;
+    const nivel = (tab: string) => nivelDaFuncao(r, locais, tab, { equipa: u.equipa });
+    return nivel('end-of-term') !== 'none' && !PERMISSION_TABS.some(t => t.key !== 'end-of-term' && nivel(t.key) !== 'none');
+  };
+  const semLocal = (u: AppUser) => locaisDoPerfil(u.local).length === 0;
   const roleOf = (u: AppUser) => (u.perfil && u.perfil.trim()) || SEM_FUNCAO;
 
   const counts = useMemo(() => {
@@ -66,6 +84,7 @@ export function UsersPanel({
     const term = q.trim().toLowerCase();
     const list = users.filter(u => {
       if (roleFilter !== ALL && roleOf(u) !== roleFilter) return false;
+      if (soSemLocal && !semLocal(u)) return false;
       if (term && !`${u.nome ?? ''} ${u.email ?? ''}`.toLowerCase().includes(term)) return false;
       return true;
     });
@@ -78,7 +97,7 @@ export function UsersPanel({
       if (primary !== 0) return primary * mul;
       return nameOf(a).localeCompare(nameOf(b), 'pt', { sensitivity: 'base' });
     });
-  }, [users, q, roleFilter, sort]);
+  }, [users, q, roleFilter, soSemLocal, sort]);
 
   const toggleSort = (key: SortKey) =>
     setSort(prev => prev.key === key ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' });
@@ -88,6 +107,30 @@ export function UsersPanel({
     try {
       await updateUser(u.id, { perfil: newRole });
       toast.success(`${u.nome || u.email} → ${newRole}`);
+      await onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Não foi possível atualizar.');
+    } finally { setBusyId(null); }
+  };
+
+  const handleEquipaChange = async (u: AppUser, v: string) => {
+    setBusyId(u.id);
+    try {
+      await updateUser(u.id, { equipa: isEquipa(v) ? v : null });
+      toast.success(`${u.nome || u.email} → ${isEquipa(v) ? v : 'sem equipa definida'}`);
+      await onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Não foi possível atualizar.');
+    } finally { setBusyId(null); }
+  };
+
+  const handleLocaisChange = async (u: AppUser, locais: string[]) => {
+    // Toda a conta tem de ter pelo menos um local (só se aplica a instalações com locais configurados).
+    if (comLocais && locais.length === 0) { toast.error('Cada conta precisa de pelo menos um local.'); return; }
+    setBusyId(u.id);
+    try {
+      await updateUser(u.id, { local: locais.length ? locais : null });
+      toast.success(`${u.nome || u.email} → ${locais.length ? locais.join(', ') : 'todos os locais'}`);
       await onChanged();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Não foi possível atualizar.');
@@ -109,6 +152,7 @@ export function UsersPanel({
   };
 
   const semFuncao = counts.get(SEM_FUNCAO) ?? 0;
+  const nSemLocal = comLocais ? users.filter(semLocal).length : 0;
 
   return (
     <div className="space-y-3">
@@ -140,6 +184,16 @@ export function UsersPanel({
         </button>
       )}
 
+      {nSemLocal > 0 && (
+        <button
+          type="button" onClick={() => setSoSemLocal(v => !v)} aria-pressed={soSemLocal}
+          className="w-full flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-left text-xs text-amber-800 dark:text-amber-300 hover:bg-amber-500/15"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          {nSemLocal} {nSemLocal === 1 ? 'conta sem local definido' : 'contas sem local definido'} — todas as contas devem ter local. {soSemLocal ? 'Mostrar todas.' : 'Ver.'}
+        </button>
+      )}
+
       {loading ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground py-8 justify-center">
           <Loader2 className="h-4 w-4 animate-spin" /> A carregar…
@@ -147,17 +201,19 @@ export function UsersPanel({
       ) : (
         <div className="rounded-xl border border-border bg-card overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm min-w-[560px]">
+            <table className="w-full text-sm min-w-[720px]">
               <thead>
                 <tr className="border-b border-border bg-muted/40 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
                   <SortTh label="Utilizador" k="nome" sort={sort} onSort={toggleSort} />
                   <SortTh label="Função" k="perfil" sort={sort} onSort={toggleSort} />
+                  {comLocais && <th className="px-3 py-2 font-medium">Locais</th>}
+                  <th className="px-3 py-2 font-medium">Equipa</th>
                   <th className="px-3 py-2 text-right font-medium">Ações</th>
                 </tr>
               </thead>
               <tbody>
                 {visible.length === 0 && (
-                  <tr><td colSpan={3} className="py-10 text-center text-sm text-muted-foreground">Nenhum utilizador corresponde à pesquisa.</td></tr>
+                  <tr><td colSpan={comLocais ? 5 : 4} className="py-10 text-center text-sm text-muted-foreground">Nenhum utilizador corresponde à pesquisa.</td></tr>
                 )}
                 {visible.map(u => {
                   const isMe = !!me?.email && u.email?.toLowerCase() === me.email.toLowerCase();
@@ -166,10 +222,15 @@ export function UsersPanel({
                     <tr key={u.id} className="border-b border-border/60 last:border-0 hover:bg-muted/20">
                       <td className="px-3 py-2">
                         <div className="flex items-center gap-2.5 min-w-0">
+                          <button type="button" onClick={() => setAberta(u)}
+                            aria-label={`Ver os acessos de ${u.nome || u.email}`} title="Ver o que esta conta pode fazer"
+                            className="grid place-items-center h-7 w-7 shrink-0 rounded hover:bg-accent text-muted-foreground">
+                            <ShieldCheck className="h-4 w-4" />
+                          </button>
                           <span className="grid place-items-center h-8 w-8 rounded-full bg-primary/10 text-primary text-[11px] font-bold shrink-0">{initialsOf(u)}</span>
                           <div className="min-w-0">
                             <div className="font-medium truncate">
-                              {u.nome || '—'}{isMe && <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">tu</span>}
+                              {u.nome || '—'}{soEot(u) && <span className="ml-1.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300" title="Nos locais desta conta, a função só dá acesso ao End-of-Term. Ajusta a matriz do local em Funções.">só End-of-Term</span>}{isMe && <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">tu</span>}
                             </div>
                             <div className="text-xs text-muted-foreground truncate">{u.email}</div>
                           </div>
@@ -183,8 +244,30 @@ export function UsersPanel({
                           </SelectContent>
                         </Select>
                       </td>
+                      {comLocais && (
+                        <td className="px-3 py-2">
+                          <LocaisPicker value={locaisDoPerfil(u.local)} onChange={l => handleLocaisChange(u, l)} disabled={busyId === u.id}
+                            className={cn('w-[170px]', semLocal(u) && 'border-amber-500/60')} emptyLabel="Definir local" />
+                        </td>
+                      )}
+                      <td className="px-3 py-2">
+                        <Select value={isEquipa(u.equipa) ? u.equipa : '__auto'} onValueChange={v => handleEquipaChange(u, v === '__auto' ? '' : v)} disabled={busyId === u.id}>
+                          <SelectTrigger className={cn('h-8 w-[140px]', !equipaDe(u) && 'border-amber-500/60')}>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__auto">{equipaDeduzida(u) ? `${equipaDeduzida(u)} (deduzida)` : 'Por definir'}</SelectItem>
+                            {EQUIPAS.map(e => <SelectItem key={e} value={e}>{e}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                      </td>
                       <td className="px-3 py-2">
                         <div className="flex items-center justify-end gap-1">
+                          <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Ver como este utilizador"
+                            title={isMe ? 'Já és tu' : 'Ver como este utilizador'}
+                            onClick={() => { setViewAs(u.email); navigate('/'); }} disabled={busyId === u.id || isMe || !u.email}>
+                            <Eye className="h-4 w-4" />
+                          </Button>
                           <Button variant="ghost" size="icon" className="h-8 w-8" title="Repor password"
                             onClick={() => setPwTarget(u)} disabled={busyId === u.id}>
                             <KeyRound className="h-4 w-4" />
@@ -208,6 +291,15 @@ export function UsersPanel({
 
       <CreateUserDialog open={createOpen} onOpenChange={setCreateOpen} roleNames={roleNames} onCreated={onChanged} />
       <ResetPasswordDialog target={pwTarget} onClose={() => setPwTarget(null)} />
+      <Dialog open={!!aberta} onOpenChange={o => { if (!o) setAberta(null); }}>
+        <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto p-3 sm:p-5">
+          <DialogHeader>
+            <DialogTitle>Acessos de {aberta?.nome || aberta?.email}</DialogTitle>
+            <DialogDescription>O que esta conta pode fazer, tab a tab, e porquê.</DialogDescription>
+          </DialogHeader>
+          {aberta && <UserAccessMatrix user={aberta} roles={roles} />}
+        </DialogContent>
+      </Dialog>
 
       <AlertDialog open={!!delTarget} onOpenChange={o => !o && setDelTarget(null)}>
         <AlertDialogContent>
@@ -275,23 +367,26 @@ function CreateUserDialog({ open, onOpenChange, roleNames, onCreated }: {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [perfil, setPerfil] = useState('');
+  const [locais, setLocais] = useState<string[]>([]);
+  const [equipa, setEquipa] = useState('');
   const [saving, setSaving] = useState(false);
-  const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
+  const [created, setCreated] = useState<{ email: string; password: string; existing: boolean } | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const reset = () => { setNome(''); setEmail(''); setPassword(''); setPerfil(''); setCreated(null); setCopied(false); };
+  const reset = () => { setNome(''); setEmail(''); setPassword(''); setPerfil(''); setLocais([]); setEquipa(''); setCreated(null); setCopied(false); };
   const close = (v: boolean) => { onOpenChange(v); if (!v) reset(); };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !password.trim()) { toast.error('Email e password são obrigatórios.'); return; }
     if (!perfil) { toast.error('Escolhe a função.'); return; }
+    if (locaisDoGrupo().length > 0 && locais.length === 0) { toast.error('Escolhe pelo menos um local.'); return; }
     if (password.length < 6) { toast.error('A password deve ter pelo menos 6 caracteres.'); return; }
     setSaving(true);
     try {
       const mail = email.trim().toLowerCase();
-      await createUser({ nome: nome.trim(), email: mail, password, perfil });
-      setCreated({ email: mail, password });
+      const u = await createUser({ nome: nome.trim(), email: mail, password, perfil, local: locais.length ? locais : null, equipa: isEquipa(equipa) ? equipa : null });
+      setCreated({ email: mail, password, existing: !!u?.existing_login });
       await onCreated();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Não foi possível criar o utilizador.');
@@ -312,7 +407,9 @@ function CreateUserDialog({ open, onOpenChange, roleNames, onCreated }: {
         <DialogHeader>
           <DialogTitle>{created ? 'Utilizador criado' : 'Novo utilizador'}</DialogTitle>
           <DialogDescription>
-            {created ? 'Guarda estas credenciais agora: a password não volta a ser mostrada.' : 'Cria a conta de login e atribui a função.'}
+            {created ? (created.existing
+              ? 'Esta pessoa já tinha login (Caetano Sales Force): mantém a password que já usa. O acesso a esta plataforma é independente.'
+              : 'Guarda estas credenciais agora: a password não volta a ser mostrada.') : 'Cria a conta de login e atribui a função e os locais.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -320,12 +417,12 @@ function CreateUserDialog({ open, onOpenChange, roleNames, onCreated }: {
           <>
             <div className="rounded-md border bg-muted/30 p-3 text-sm font-mono space-y-1">
               <div><span className="text-muted-foreground">Email:</span> {created.email}</div>
-              <div><span className="text-muted-foreground">Password:</span> {created.password}</div>
+              {!created.existing && <div><span className="text-muted-foreground">Password:</span> {created.password}</div>}
             </div>
             <DialogFooter className="gap-2 sm:gap-2">
-              <Button variant="outline" onClick={copyCreds} className="gap-1.5">
+              {!created.existing && <Button variant="outline" onClick={copyCreds} className="gap-1.5">
                 {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />} Copiar credenciais
-              </Button>
+              </Button>}
               <Button onClick={() => close(false)}>Concluir</Button>
             </DialogFooter>
           </>
@@ -344,6 +441,22 @@ function CreateUserDialog({ open, onOpenChange, roleNames, onCreated }: {
               <Select value={perfil} onValueChange={setPerfil}>
                 <SelectTrigger><SelectValue placeholder="Escolher função…" /></SelectTrigger>
                 <SelectContent>{roleNames.map(r => <SelectItem key={r} value={r}>{r}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            {locaisDoGrupo().length > 0 && (
+              <div className="space-y-1.5">
+                <Label>Locais em que opera *</Label>
+                <LocaisPicker value={locais} onChange={setLocais} className="h-10" emptyLabel="Escolher local…" />
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <Label>Equipa (Cartão Caetano Go)</Label>
+              <Select value={equipa || '__auto'} onValueChange={v => setEquipa(v === '__auto' ? '' : v)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__auto">Por definir</SelectItem>
+                  {EQUIPAS.map(e => <SelectItem key={e} value={e}>{e}</SelectItem>)}
+                </SelectContent>
               </Select>
             </div>
             <div className="space-y-1.5">
@@ -367,8 +480,10 @@ function ResetPasswordDialog({ target, onClose }: { target: AppUser | null; onCl
   const [password, setPassword] = useState('');
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
+  // Login partilhado com a Sales Force: a reposição também muda o acesso lá; pede confirmação.
+  const [shared, setShared] = useState(false);
 
-  const close = () => { onClose(); setPassword(''); setDone(false); };
+  const close = () => { onClose(); setPassword(''); setDone(false); setShared(false); };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -376,11 +491,13 @@ function ResetPasswordDialog({ target, onClose }: { target: AppUser | null; onCl
     if (password.length < 6) { toast.error('A password deve ter pelo menos 6 caracteres.'); return; }
     setSaving(true);
     try {
-      await updateUser(target.id, {}, password);
+      await updateUser(target.id, {}, password, shared);   // `shared` só é true depois de confirmado
       setDone(true);
+      setShared(false);
       toast.success('Password reposta.');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Não foi possível repor a password.');
+      if (err instanceof AdminError && err.code === 'shared_login') setShared(true);
+      else toast.error(err instanceof Error ? err.message : 'Não foi possível repor a password.');
     } finally { setSaving(false); }
   };
 
@@ -394,14 +511,24 @@ function ResetPasswordDialog({ target, onClose }: { target: AppUser | null; onCl
         <form onSubmit={submit} className="space-y-3">
           <div className="space-y-1.5">
             <Label htmlFor="r-pass">Nova password</Label>
-            <PasswordField id="r-pass" value={password} onChange={v => { setPassword(v); setDone(false); }} />
+            <PasswordField id="r-pass" value={password} onChange={v => { setPassword(v); setDone(false); setShared(false); }} />
             {done && <p className="text-xs text-emerald-600">Reposta. Copia a password e envia-a à pessoa.</p>}
           </div>
+          {shared && !done && (
+            <div role="alert" className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-100 p-3 text-xs text-amber-950 dark:bg-amber-500/15 dark:text-amber-100">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <p>
+                Este login é <strong>partilhado com a Caetano Sales Force</strong>. Repor a password aqui muda-a
+                <strong> nas duas aplicações</strong>, e a pessoa vai precisar da nova password em ambas.
+              </p>
+            </div>
+          )}
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={close}>{done ? 'Fechar' : 'Cancelar'}</Button>
             {!done && (
               <Button type="submit" disabled={saving || !password} className="gap-1.5">
-                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />} Repor
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
+                {shared ? 'Repor nas duas aplicações' : 'Repor'}
               </Button>
             )}
           </DialogFooter>

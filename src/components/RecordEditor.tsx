@@ -1,8 +1,14 @@
-import { createContext, useCallback, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useData } from '@/contexts/DataContext';
+import { usePermissions } from '@/contexts/PermissionsContext';
+import { chassisKey } from '@/lib/lead-time-entrega';
 import { X, Check, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { vendedorInitials } from '@/lib/team';
+import { modelOptions, versionOptions } from '@/lib/vehicle-options';
+import { FUNIL_ESTADOS, getMinhasIniciais } from '@/lib/funil-escopo';
+import { fetchDemoVehicles, demoLabel, demoToRecordPatch, type DemoVehicle } from '@/lib/demo-vehicles';
 
 /* ── Form shape (colunas de control_records) ── */
 export interface RecordForm {
@@ -10,30 +16,36 @@ export interface RecordForm {
   type: string; biz: string;
   enc: string; chas: string; mat: string; model: string; version: string; gar: string;
   qor: number; xev: number; bev: number; m: number; mpa: number; gkl: number; ret: number;
-  csc: number; cme: number | null;
-  fin: string; week198: string; dmat: string | null; date298: string | null; app: string | null; obs: string;
+  csc: number;
+  fin: string; week198: string; dmat: string | null; date298: string | null; dfat: string | null; obs: string;
 }
 
 const EMPTY: RecordForm = {
   status: '', neg: '', mes1: '', resp: '', id_cliente: '',
   type: '', biz: '', enc: '', chas: '', mat: '',
   model: '', version: '', gar: '', qor: 0, xev: 0, bev: 0, m: 0, mpa: 0, gkl: 0, ret: 0,
-  csc: 0, cme: null, fin: '', week198: '', dmat: '', date298: '', app: '', obs: '',
+  csc: 0, fin: '', week198: '', dmat: '', date298: '', dfat: '', obs: '',
 };
 
 const STATUS_OPTS = ['Frio','Morno','Quente','Carteira','Matricula','Retail','Adiado','Perdido'];
-const TYPE_OPTS   = ['VN','VD','VP'];
+const TYPE_OPTS   = ['VN','VD','RMK','VP'];
 const GAR_OPTS    = ['GAR','nGAR'];
 const FIN_OPTS    = ['PP','FS','Fint','Fext'];
-const CLASS_FLAGS  = ['qor','xev','bev','m','mpa','gkl','ret'] as const;
-const CLASS_LABELS: Record<string, string> = { qor:'QoR', xev:'xEV', bev:'BEV', m:'M', mpa:'MPA', gkl:'GKL', ret:'Retoma' };
+const CLASS_FLAGS  = ['qor','xev','bev','m','mpa','gkl','csc','ret'] as const;
+const CLASS_LABELS: Record<string, string> = { qor:'QoR', xev:'xEV', bev:'BEV', m:'M', mpa:'MPA', gkl:'GKL', csc:'CSC', ret:'Retoma' };
 const MONTHS_PT = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+
+/** Data de hoje (dia local) em AAAA-MM-DD, para os campos de data. */
+export function hojeIso(d: Date = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
 
 /** Evento global emitido após criar/editar/eliminar um registo. */
 export const RECORDS_CHANGED_EVENT = 'control-records-changed';
 
 /* ── Month picker (mês e ano independentemente opcionais) ── */
-function MonthPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function MonthPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const now = new Date();
   const years = Array.from({ length: 6 }, (_, i) => now.getFullYear() - 1 + i);
   let curYear = '', curMonth = '';
@@ -64,10 +76,98 @@ function MonthPicker({ value, onChange }: { value: string; onChange: (v: string)
   );
 }
 
+/* ── Campos do formulário (nível do módulo, com contexto) ──────────────────────
+ * Têm de ficar fora do componente do editor: definidos lá dentro eram recriados a
+ * cada tecla e o input perdia o foco ao primeiro carácter escrito. */
+const FIELD_CLS = 'w-full px-2.5 py-1.5 text-xs bg-background border border-border rounded focus:outline-none focus:ring-1 focus:ring-primary';
+const LABEL_CLS = 'block text-[10px] font-medium text-muted-foreground mb-1';
+
+const FormCtx = createContext<{ form: RecordForm; setField: <K extends keyof RecordForm>(key: K, val: RecordForm[K]) => void } | null>(null);
+function useForm() {
+  const ctx = useContext(FormCtx);
+  if (!ctx) throw new Error('Campo fora do formulário');
+  return ctx;
+}
+
+function SelectField({ k, label, opts }: { k: keyof RecordForm; label: string; opts: string[] }) {
+  const { form, setField } = useForm();
+  return (
+    <div>
+      <label className={LABEL_CLS}>{label}</label>
+      <select value={String(form[k] ?? '')} onChange={e => setField(k, e.target.value as RecordForm[typeof k])} className={FIELD_CLS}>
+        <option value="">— seleccionar —</option>
+        {opts.map(o => <option key={o} value={o}>{o}</option>)}
+      </select>
+    </div>
+  );
+}
+
+function TextField({ k, label, type = 'text' }: { k: keyof RecordForm; label: string; type?: string }) {
+  const { form, setField } = useForm();
+  return (
+    <div>
+      <label className={LABEL_CLS}>{label}</label>
+      <input type={type} value={String(form[k] ?? '')} onChange={e => setField(k, e.target.value as RecordForm[typeof k])} className={FIELD_CLS} />
+    </div>
+  );
+}
+
+/* ── Lista de valores existentes (evita erros de digitação) + "Outro…" para escrever ── */
+const OUTRO = '__outro__';
+export function ChoiceOrTypeField({ label, inputLabel, value, options, onChange, placeholder, maxLength, normalize }: {
+  label: string; inputLabel: string; value: string; options: string[]; onChange: (v: string) => void;
+  placeholder?: string; maxLength?: number; normalize?: (v: string) => string;
+}) {
+  const [typing, setTyping] = useState(false);
+  return (
+    <div>
+      <label className={LABEL_CLS}>{label}</label>
+      <select
+        aria-label={label}
+        value={typing ? OUTRO : value}
+        onChange={e => {
+          if (e.target.value === OUTRO) { setTyping(true); onChange(''); }
+          else { setTyping(false); onChange(e.target.value); }
+        }}
+        className={FIELD_CLS}
+      >
+        <option value="">— seleccionar —</option>
+        {options.map(o => <option key={o} value={o}>{o}</option>)}
+        <option value={OUTRO}>Outro… (escrever)</option>
+      </select>
+      {typing && (
+        <input
+          aria-label={inputLabel}
+          autoFocus
+          maxLength={maxLength}
+          value={value}
+          onChange={e => onChange(normalize ? normalize(e.target.value) : e.target.value)}
+          placeholder={placeholder}
+          className={`${FIELD_CLS} mt-1.5`}
+        />
+      )}
+    </div>
+  );
+}
+
+/* RESP: iniciais em maiúsculas, sem espaços. */
+export function ResponsavelField({ value, options, onChange }: { value: string; options: string[]; onChange: (v: string) => void }) {
+  return (
+    <ChoiceOrTypeField
+      label="RESP — Vendedor" inputLabel="Iniciais do vendedor" placeholder="Iniciais" maxLength={6}
+      value={value} options={options} onChange={onChange}
+      normalize={v => v.toUpperCase().replace(/\s+/g, '')}
+    />
+  );
+}
+
 /* ── Context ── */
 interface RecordEditorValue {
   openEditor: (id: string) => void;
-  openNew: () => void;
+  /** `preset` pré-preenche campos do novo registo (ex.: estado e data de negócio). */
+  openNew: (preset?: Partial<RecordForm>, onCreated?: () => void) => void;
+  /** Elimina um registo (usado pelos botões de eliminar das tabelas). Devolve se correu bem. */
+  deleteRecord: (id: string) => Promise<boolean>;
 }
 const RecordEditorContext = createContext<RecordEditorValue | null>(null);
 
@@ -78,20 +178,62 @@ export function useRecordEditor() {
 }
 
 export function RecordEditorProvider({ children }: { children: React.ReactNode }) {
-  const { refresh } = useData();
+  const { refresh, data } = useData();
   const [open, setOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState<RecordForm>(EMPTY);
   const [saving, setSaving] = useState(false);
   const [loadingRow, setLoadingRow] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Entrada em parque (lead time de entrega): só o administrador a vê e corrige.
+  const { isAdmin, canEdit } = usePermissions();
+  // Vendedor que só edita o Funil: escreve apenas negócios seus (RESP = as suas iniciais) e do funil
+  // (Frio/Morno/Quente). Espelha a RLS de control_records (migração funil_vendedor_escrita).
+  const soOsSeus = !(canEdit('dados') || canEdit('database')) && canEdit('funil');
+  const [minhas, setMinhas] = useState<string[]>([]);
+  useEffect(() => {
+    if (!soOsSeus) return;
+    let alive = true;
+    getMinhasIniciais().then(i => { if (alive) setMinhas(i); }).catch(() => { /* sem iniciais: não grava */ });
+    return () => { alive = false; };
+  }, [soOsSeus]);
+  const [entradaParque, setEntradaParque] = useState('');
+  const [entradaOriginal, setEntradaOriginal] = useState('');
+  // Viaturas demo para pré-preencher um VD (carregam-se na primeira vez que o tipo é VD).
+  const [demos, setDemos] = useState<DemoVehicle[] | null>(null);
+  const [demosError, setDemosError] = useState<string | null>(null);
+  const [demoChassis, setDemoChassis] = useState('');
 
-  const openNew = useCallback(() => {
-    setForm(EMPTY); setEditId(null); setConfirmDelete(false); setOpen(true);
+  // Chamado uma vez, só quando o negócio novo chega a ser gravado (nunca se o editor for fechado sem gravar).
+  const onCreatedRef = useRef<(() => void) | undefined>(undefined);
+
+  const openNew = useCallback((preset?: Partial<RecordForm>, onCreated?: () => void) => {
+    onCreatedRef.current = onCreated;
+    setForm({ ...EMPTY, ...preset }); setEditId(null); setConfirmDelete(false); setDemoChassis(''); setOpen(true);
   }, []);
 
+  useEffect(() => {
+    if (!open || form.type !== 'VD' || demos !== null) return;
+    let alive = true;
+    fetchDemoVehicles()
+      .then(v => { if (alive) { setDemos(v); setDemosError(null); } })
+      .catch(e => { if (alive) setDemosError(e instanceof Error ? e.message : 'Erro ao carregar demos'); });
+    return () => { alive = false; };
+  }, [open, form.type, demos]);
+
+  // Chassis já associados a um negócio, para avisar na lista de demos.
+  const demoEmUso = new Set((data?.control ?? []).filter(r => r.id !== editId && r.chas).map(r => r.chas.trim().toUpperCase()));
+
+  const escolherDemo = (chassis: string) => {
+    setDemoChassis(chassis);
+    const v = demos?.find(d => d.chassis === chassis);
+    if (v) setForm(f => ({ ...f, ...demoToRecordPatch(v) }));
+  };
+
   const openEditor = useCallback(async (id: string) => {
-    setEditId(id); setForm(EMPTY); setConfirmDelete(false); setOpen(true); setLoadingRow(true);
+    onCreatedRef.current = undefined;
+    setEditId(id); setForm(EMPTY); setConfirmDelete(false); setDemoChassis(''); setOpen(true); setLoadingRow(true);
+    setEntradaParque(''); setEntradaOriginal('');
     const { data } = await supabase.from('control_records').select('*').eq('id', id).single();
     if (data) {
       const row = data as Record<string, unknown>;
@@ -100,12 +242,26 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
         if (row[k] !== undefined && row[k] !== null) next[k] = row[k];
       }
       setForm(next as unknown as RecordForm);
+      const k = chassisKey(row.chas as string | null);
+      if (k) {
+        const { data: ent } = await supabase.from('parque_entradas').select('entrada_em').eq('chassis', k).maybeSingle();
+        const v = ent?.entrada_em ?? '';
+        setEntradaParque(v); setEntradaOriginal(v);
+      }
     }
     setLoadingRow(false);
   }, []);
 
+  // Ao passar o estado para Retail, a data 298 (retail / entrega ao cliente) fica por defeito
+  // a data dessa alteração (hoje); continua editável no campo.
+  // Igualmente, a passagem de Carteira para Matricula regista a DMAT (data da matrícula) de hoje.
   const setField = <K extends keyof RecordForm>(key: K, val: RecordForm[K]) =>
-    setForm(f => ({ ...f, [key]: val }));
+    setForm(f => {
+      const next = { ...f, [key]: val };
+      if (key === 'status' && val === 'Retail' && f.status !== 'Retail') next.date298 = hojeIso();
+      if (key === 'status' && val === 'Matricula' && f.status === 'Carteira') next.dmat = hojeIso();
+      return next;
+    });
 
   const notifyChanged = async () => {
     await refresh();
@@ -113,58 +269,50 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
   };
 
   async function save() {
+    if (soOsSeus && minhas.length === 0) { toast.error('Não foi possível identificar o teu responsável (iniciais). Contacta a administração.'); return; }
+    if (soOsSeus && !(FUNIL_ESTADOS as readonly string[]).includes(form.status)) { toast.error('Só podes gravar negócios do funil (Frio, Morno ou Quente).'); return; }
     setSaving(true);
     const payload = {
       ...form,
+      ...(soOsSeus ? { resp: minhas.includes(form.resp.trim().toUpperCase()) ? form.resp.trim().toUpperCase() : minhas[0] } : {}),
       qor: form.qor ? 1 : 0, xev: form.xev ? 1 : 0, bev: form.bev ? 1 : 0,
-      m: form.m ? 1 : 0, mpa: form.mpa ? 1 : 0, gkl: form.gkl ? 1 : 0, ret: form.ret ? 1 : 0,
-      csc: Number(form.csc) || 0,
-      cme: form.cme !== null && String(form.cme) !== '' ? Number(form.cme) : null,
-      neg: form.neg || null, dmat: form.dmat || null, date298: form.date298 || null, app: form.app || null,
+      m: form.m ? 1 : 0, mpa: form.mpa ? 1 : 0, gkl: form.gkl ? 1 : 0, csc: form.csc ? 1 : 0, ret: form.ret ? 1 : 0,
+      neg: form.neg || null, dmat: form.dmat || null, date298: form.date298 || null, dfat: form.dfat || null,
     };
     const { error } = editId
       ? await supabase.from('control_records').update(payload).eq('id', editId)
       : await supabase.from('control_records').insert(payload);
+    if (!error && isAdmin && entradaParque && entradaParque !== entradaOriginal && chassisKey(form.chas)) {
+      // Corrige a data de entrada em parque (o trigger só regista a 1.ª, com a data da alteração).
+      const { error: e2 } = await supabase.from('parque_entradas')
+        .upsert({ chassis: chassisKey(form.chas), entrada_em: entradaParque }, { onConflict: 'chassis' });
+      if (e2) toast.error(`Registo gravado, mas a data de entrada em parque não: ${e2.message}`);
+    }
     setSaving(false);
     if (error) { toast.error(`Não foi possível gravar o registo: ${error.message}`); return; }
     setOpen(false);
+    const criado = !editId ? onCreatedRef.current : undefined;
+    onCreatedRef.current = undefined;
     await notifyChanged();
+    criado?.();
+  }
+
+  async function deleteRecord(id: string): Promise<boolean> {
+    const { error } = await supabase.from('control_records').delete().eq('id', id);
+    if (error) { toast.error(`Não foi possível eliminar o registo: ${error.message}`); return false; }
+    await notifyChanged();
+    return true;
   }
 
   async function remove() {
     if (!editId) return;
-    const { error } = await supabase.from('control_records').delete().eq('id', editId);
+    const id = editId;
     setConfirmDelete(false);
-    if (error) { toast.error(`Não foi possível eliminar o registo: ${error.message}`); return; }
-    setOpen(false);
-    await notifyChanged();
-  }
-
-  function SelectField({ k, label, opts }: { k: keyof RecordForm; label: string; opts: string[] }) {
-    return (
-      <div>
-        <label className="block text-[10px] font-medium text-muted-foreground mb-1">{label}</label>
-        <select value={String(form[k] ?? '')} onChange={e => setField(k, e.target.value as RecordForm[typeof k])}
-          className="w-full px-2.5 py-1.5 text-xs bg-background border border-border rounded focus:outline-none focus:ring-1 focus:ring-primary">
-          <option value="">— seleccionar —</option>
-          {opts.map(o => <option key={o} value={o}>{o}</option>)}
-        </select>
-      </div>
-    );
-  }
-
-  function TextField({ k, label, type = 'text' }: { k: keyof RecordForm; label: string; type?: string }) {
-    return (
-      <div>
-        <label className="block text-[10px] font-medium text-muted-foreground mb-1">{label}</label>
-        <input type={type} value={String(form[k] ?? '')} onChange={e => setField(k, e.target.value as RecordForm[typeof k])}
-          className="w-full px-2.5 py-1.5 text-xs bg-background border border-border rounded focus:outline-none focus:ring-1 focus:ring-primary" />
-      </div>
-    );
+    if (await deleteRecord(id)) setOpen(false);
   }
 
   return (
-    <RecordEditorContext.Provider value={{ openEditor, openNew }}>
+    <RecordEditorContext.Provider value={{ openEditor, openNew, deleteRecord }}>
       {children}
 
       {open && (
@@ -175,16 +323,25 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
               <button onClick={() => setOpen(false)}><X className="h-4 w-4 text-muted-foreground" /></button>
             </div>
 
+            <FormCtx.Provider value={{ form, setField }}>
             <div className="p-5 space-y-6">
               {loadingRow && <p className="text-xs text-muted-foreground">A carregar registo...</p>}
 
               <div>
                 <h3 className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-3">Geral</h3>
                 <div className="grid grid-cols-2 gap-3">
-                  <SelectField k="status" label="STATUS" opts={STATUS_OPTS} />
+                  <SelectField k="status" label="STATUS" opts={soOsSeus ? [...FUNIL_ESTADOS] : STATUS_OPTS} />
                   <TextField k="neg" label="NEG — Data de negócio" type="date" />
-                  <TextField k="resp" label="RESP — Vendedor" />
+                  {soOsSeus ? (
+                    <div>
+                      <label className={LABEL_CLS}>RESP — Vendedor</label>
+                      <input value={form.resp || minhas[0] || ''} readOnly aria-label="Vendedor responsável" className={`${FIELD_CLS} opacity-70`} />
+                    </div>
+                  ) : (
+                    <ResponsavelField key={editId ?? 'novo'} value={form.resp} options={vendedorInitials(data?.control ?? [], form.resp)} onChange={v => setField('resp', v)} />
+                  )}
                   <TextField k="id_cliente" label="ID — Cliente" />
+                  <TextField k="biz" label="BIZ — Bizagi" />
                   <div className="col-span-2">
                     <label className="block text-[10px] font-medium text-muted-foreground mb-1">MÊS — Entrega (opcional)</label>
                     <MonthPicker value={form.mes1} onChange={v => setField('mes1', v)} />
@@ -197,10 +354,33 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
                 <h3 className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-3">Veículo</h3>
                 <div className="grid grid-cols-2 gap-3">
                   <SelectField k="type" label="TYPE" opts={TYPE_OPTS} />
-                  <TextField k="model" label="MODEL" />
-                  <TextField k="version" label="VERSION" />
+                  {form.type === 'VD' && (
+                    <div className="col-span-2">
+                      <label className="block text-[10px] font-medium text-muted-foreground mb-1">Viatura demo (opcional)</label>
+                      <select value={demoChassis} onChange={e => escolherDemo(e.target.value)} disabled={demos === null && !demosError}
+                        className="w-full px-2.5 py-1.5 text-xs bg-background border border-border rounded focus:outline-none focus:ring-1 focus:ring-primary">
+                        <option value="">{demos === null && !demosError ? 'A carregar demos...' : '— escolher demo —'}</option>
+                        {(demos ?? []).map(d => (
+                          <option key={d.chassis} value={d.chassis}>
+                            {demoLabel(d)}{demoEmUso.has(d.chassis.trim().toUpperCase()) ? ' (já num negócio)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-[10px] text-muted-foreground mt-1">
+                        {demosError
+                          ? `Não foi possível carregar as demos: ${demosError}`
+                          : 'Preenche modelo, versão, chassis, matrícula, encomenda, data de matrícula e BEV/xEV/QoR/M. Podes ajustar depois.'}
+                      </p>
+                    </div>
+                  )}
+                  <ChoiceOrTypeField key={`model-${editId ?? 'novo'}`} label="MODEL" inputLabel="Novo modelo" placeholder="Modelo"
+                    value={form.model} options={modelOptions(data?.control ?? [], form.model)} onChange={v => setField('model', v)} />
+                  <ChoiceOrTypeField key={`version-${editId ?? 'novo'}`} label="VERSION" inputLabel="Nova versão" placeholder="Versão"
+                    value={form.version} options={versionOptions(data?.control ?? [], form.model, form.version)} onChange={v => setField('version', v)} />
                   <SelectField k="gar" label="GAR — Garantia de entrega" opts={GAR_OPTS} />
+                  <TextField k="enc" label="ENC — Encomenda" />
                   <TextField k="mat" label="MAT — Matrícula" />
+                  <TextField k="chas" label="CHAS — Chassis" />
                 </div>
               </div>
 
@@ -236,8 +416,15 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
                   <TextField k="week198" label="198 — Semana prevista" />
                   <TextField k="dmat" label="DMAT — Data da matrícula" type="date" />
                   <TextField k="date298" label="298 — Retail / Entrega cliente" type="date" />
-                  <TextField k="app" label="APP — Data do Apping" type="date" />
+                  <TextField k="dfat" label="DFAT — Data da fatura" type="date" />
+                  {isAdmin && editId && String(form.week198 ?? '').toUpperCase().includes('P') && chassisKey(form.chas) && (
+                    <div>
+                      <label className={LABEL_CLS}>Entrada em parque (lead time)</label>
+                      <input type="date" value={entradaParque} onChange={e => setEntradaParque(e.target.value)} className={FIELD_CLS} />
+                    </div>
+                  )}
                 </div>
+                <p className="text-[10px] text-muted-foreground mt-1.5">Ao passar o estado para Retail, a data 298 fica preenchida com a data de hoje; ao passar de Carteira para Matricula, a DMAT (podes alterá-las).</p>
               </div>
 
               <div>
@@ -247,6 +434,7 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
                   placeholder="Notas adicionais..." />
               </div>
             </div>
+            </FormCtx.Provider>
 
             <div className="flex items-center justify-between gap-2 px-5 py-3 border-t border-border sticky bottom-0 bg-card">
               <div>

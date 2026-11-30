@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { nomeCurto } from '@/lib/nome';
 import { useAuth } from '@/App';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import type { Scope } from '@/lib/prospec';
@@ -9,10 +10,10 @@ import type { Scope } from '@/lib/prospec';
  * tiverem acesso. */
 export function useProspecScope() {
   const { session } = useAuth();
-  const { isAdmin, me } = usePermissions();
+  const { isAdmin, me, effectiveEmail } = usePermissions();
 
-  const email = session?.user.email ?? null;
-  const nome = me?.nome ?? session?.user.email ?? null;
+  const email = effectiveEmail ?? session?.user.email ?? null;
+  const nome = nomeCurto(me?.nome, email) || email;
 
   const scope = useMemo<Scope>(() => ({ isDirector: isAdmin, email }), [isAdmin, email]);
 

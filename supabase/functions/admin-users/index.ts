@@ -1,8 +1,20 @@
 // Edge function admin-users — operações privilegiadas sobre utilizadores/funções.
-// Só um administrador (email em platform_admins ou perfil com is_admin) pode invocar.
+// Só um administrador (email em platform_admins ou perfil com is_admin) pode invocar,
+// para TODAS as ações (criar, editar, eliminar utilizadores e gerir funções). Nenhum
+// outro perfil, incluindo os do End-of-Term, pode criar ou gerir utilizadores.
 // Usa o service role para criar/eliminar utilizadores de autenticação e para
 // escrever nas tabelas app_users/app_roles (que só permitem leitura a
 // utilizadores autenticados). A tabela app_users é exclusiva desta plataforma.
+//
+// Este projeto Supabase é partilhado com a Caetano Sales Force: o login (auth.users)
+// é único por email nos dois lados, mas os PERFIS são separados (app_users/app_roles
+// aqui, utilizadores na Sales Force). Por isso:
+//  - criar com um email que já tem login (p.ex. criado pela Sales Force) liga esse login
+//    a um perfil novo desta plataforma, sem tocar na password nem nos dados da outra app;
+//  - eliminar remove o perfil daqui e só apaga o login se a outra app não o usar;
+//  - repor a password de um login partilhado só é feito com confirmação explícita
+//    (allow_shared: true), porque muda também o acesso à outra app; sem ela devolve
+//    409 { code: "shared_login" } e a interface pede a confirmação ao administrador.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -15,7 +27,7 @@ const cors = {
 const json = (obj: unknown, status = 200) =>
   new Response(JSON.stringify(obj), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
-const USER_COLS = "id, nome, email, perfil, local, negocio, marca";
+const USER_COLS = "id, nome, email, perfil, local, negocio, marca, equipa";
 
 async function findAuthUserByEmail(admin: SupabaseClient, email: string) {
   for (let page = 1; page <= 20; page++) {
@@ -26,6 +38,12 @@ async function findAuthUserByEmail(admin: SupabaseClient, email: string) {
     if (data.users.length < 200) break;
   }
   return null;
+}
+
+// Login partilhado com a Sales Force = email com perfil em public.utilizadores.
+async function usedBySalesForce(admin: SupabaseClient, email: string) {
+  const { data } = await admin.from("utilizadores").select("id").ilike("email", email).limit(1);
+  return (data?.length ?? 0) > 0;
 }
 
 Deno.serve(async (req) => {
@@ -62,54 +80,71 @@ Deno.serve(async (req) => {
         isAdmin = !!r?.is_admin;
       }
     }
-    // O Supervisor EoT só pode criar utilizadores (a partir do tab End-of-Term), e apenas
-    // com funções não-administrador que tenham acesso ao End-of-Term.
-    let isEotSupervisor = false;
-    if (!isAdmin && user.email) {
-      const { data: u } = await admin.from("app_users").select("perfil").ilike("email", user.email).maybeSingle();
-      isEotSupervisor = u?.perfil === "Supervisor EoT";
-    }
-    if (!isAdmin && !isEotSupervisor) return json({ error: "Sem permissão de administrador." }, 403);
 
     const body = await req.json().catch(() => ({}));
     const action = body?.action as string;
 
-    if (!isAdmin && action !== "create") return json({ error: "Sem permissão de administrador." }, 403);
+    if (!isAdmin) {
+      return json({ error: "Sem permissão de administrador." }, 403);
+    }
 
     if (action === "create") {
-      const { nome, email, password, perfil, local, negocio, marca } = body;
+      const { nome, email, password, perfil, local, negocio, marca, equipa } = body;
       if (!email || !password) return json({ error: "Email e password são obrigatórios." }, 400);
-      if (!isAdmin) {
-        const { data: r } = await admin.from("app_roles").select("is_admin, permissions").eq("name", perfil ?? "").maybeSingle();
-        if (!r || r.is_admin || !(r.permissions as Record<string, unknown> | null)?.["end-of-term"]) {
-          return json({ error: "Função não permitida." }, 403);
-        }
-      }
 
+      // Se o email já tem login (p.ex. criado pela Sales Force) reutiliza-se: a password
+      // existente não é alterada e o perfil desta plataforma cria-se à parte.
+      let authUserId: string | null = null;
+      let existingLogin = false;
       const { data: created, error: cErr } = await admin.auth.admin.createUser({
         email, password, email_confirm: true, user_metadata: { nome, perfil },
       });
-      if (cErr || !created?.user) return json({ error: cErr?.message ?? "Falha a criar login." }, 400);
+      if (created?.user) {
+        authUserId = created.user.id;
+      } else {
+        const msg = (cErr?.message ?? "").toLowerCase();
+        const exists = cErr && (msg.includes("already") || msg.includes("registered") || msg.includes("exist"));
+        if (!exists) return json({ error: cErr?.message ?? "Falha a criar login." }, 400);
+        if (!(await findAuthUserByEmail(admin, email))) return json({ error: cErr?.message ?? "Falha a criar login." }, 400);
+        existingLogin = true;
+      }
 
       const { data: row, error: iErr } = await admin.from("app_users")
-        .insert({ nome: nome ?? null, email, perfil: perfil ?? null, local: local ?? null, negocio: negocio ?? null, marca: marca ?? null })
+        .insert({ nome: nome ?? null, email, perfil: perfil ?? null, local: local ?? null, negocio: negocio ?? null, marca: marca ?? null, equipa: equipa ?? null })
         .select(USER_COLS).single();
       if (iErr) {
-        await admin.auth.admin.deleteUser(created.user.id); // rollback
+        if (authUserId) await admin.auth.admin.deleteUser(authUserId); // rollback (só do login criado agora)
         return json({ error: iErr.message }, 400);
       }
-      return json({ user: row });
+      return json({ user: row, existing_login: existingLogin });
     }
 
     if (action === "update") {
-      const { id, patch, password } = body;
+      const { id, patch, password, allow_shared } = body;
       if (!id) return json({ error: "id em falta." }, 400);
-      const { data: row, error: e1 } = await admin.from("app_users")
-        .update(patch ?? {}).eq("id", id).select(USER_COLS).single();
+
+      // Reposição de password envia só { id, password } (patch vazio). Um UPDATE vazio
+      // não devolve linhas e o .single() falhava com "Cannot coerce the result to a
+      // single JSON object". Sem alterações, só lemos a linha.
+      const hasPatch = !!patch && typeof patch === "object" && Object.keys(patch).length > 0;
+      const { data: row, error: e1 } = hasPatch
+        ? await admin.from("app_users").update(patch).eq("id", id).select(USER_COLS).maybeSingle()
+        : await admin.from("app_users").select(USER_COLS).eq("id", id).maybeSingle();
       if (e1) return json({ error: e1.message }, 400);
-      if (password && row?.email) {
+      if (!row) return json({ error: "Utilizador não encontrado." }, 400);
+
+      if (password) {
+        if (String(password).length < 6) return json({ error: "A password deve ter pelo menos 6 caracteres." }, 400);
+        if (allow_shared !== true && await usedBySalesForce(admin, row.email)) {
+          return json({
+            code: "shared_login",
+            error: "Este login é partilhado com a Caetano Sales Force: repor a password altera também o acesso à outra aplicação.",
+          }, 409);
+        }
         const authUser = await findAuthUserByEmail(admin, row.email);
-        if (authUser) await admin.auth.admin.updateUserById(authUser.id, { password });
+        if (!authUser) return json({ error: "Este utilizador não tem login de acesso." }, 400);
+        const { error: pErr } = await admin.auth.admin.updateUserById(authUser.id, { password: String(password) });
+        if (pErr) return json({ error: "Erro ao alterar a password: " + pErr.message }, 400);
       }
       return json({ user: row });
     }
@@ -120,22 +155,20 @@ Deno.serve(async (req) => {
       const { data: row } = await admin.from("app_users").select("email").eq("id", id).maybeSingle();
       const { error: dErr } = await admin.from("app_users").delete().eq("id", id);
       if (dErr) return json({ error: dErr.message }, 400);
+      // O login só se apaga se a Sales Force não o usar; senão ficava a pessoa sem acesso lá.
+      let loginKept = false;
       if (row?.email) {
-        const authUser = await findAuthUserByEmail(admin, row.email);
-        if (authUser) await admin.auth.admin.deleteUser(authUser.id);
+        if (await usedBySalesForce(admin, row.email)) {
+          loginKept = true;
+        } else {
+          const authUser = await findAuthUserByEmail(admin, row.email);
+          if (authUser) await admin.auth.admin.deleteUser(authUser.id);
+        }
       }
-      return json({ ok: true });
+      return json({ ok: true, login_kept: loginKept });
     }
 
-    if (action === "save_role") {
-      const { name, permissions, is_admin } = body;
-      if (!name || !String(name).trim()) return json({ error: "Nome da função em falta." }, 400);
-      const { data: row, error: rErr } = await admin.from("app_roles")
-        .upsert({ name: String(name).trim(), permissions: permissions ?? {}, is_admin: !!is_admin }, { onConflict: "name" })
-        .select("name, is_admin, permissions").single();
-      if (rErr) return json({ error: rErr.message }, 400);
-      return json({ role: row });
-    }
+    // save_role e rename_role passaram para as funções guardar_perfil e renomear_perfil (base de dados).
 
     if (action === "delete_role") {
       const { name } = body;

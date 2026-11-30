@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { eotIsDirector, eotHasAdminRights } from '@/lib/eot-access';
+import { eotIsDirector, eotCanSeeUsersTab, eotHasAdminRights } from '@/lib/eot-access';
 
 const view = (perms: Record<string, 'view' | 'edit'>, isAdmin = false) =>
   (tab: string) => isAdmin || perms[tab] !== undefined;
@@ -11,7 +11,7 @@ const oldRule = (isAdmin: boolean, roleName: string | null) =>
 const ROLES = ['Finance', 'Vendedor VN', 'Vendedor VU', 'APV', 'Secretaria', 'Genius', null];
 
 describe('eotIsDirector — base de dados ainda não migrada (regra antiga por nome)', () => {
-  const capabilities = { lavagemGranular: false, eotGranular: false, eotResponsaveis: false };
+  const capabilities = { lavagemGranular: false, eotGranular: false, eotResponsaveis: false, viaturasLocal: false, demosPrecos: false, demosGestao: false, demosReservas: false };
 
   it.each(ROLES)('%s: igual à regra antiga, admin ou não', roleName => {
     for (const isAdmin of [false, true]) {
@@ -26,7 +26,7 @@ describe('eotIsDirector — base de dados ainda não migrada (regra antiga por n
 });
 
 describe('eotIsDirector — base de dados migrada (permissão por função)', () => {
-  const capabilities = { lavagemGranular: true, eotGranular: true, eotResponsaveis: true };
+  const capabilities = { lavagemGranular: true, eotGranular: true, eotResponsaveis: true, viaturasLocal: true, demosPrecos: true, demosGestao: true, demosReservas: true };
 
   it('o nome da função deixa de contar: só a permissão "end-of-term:todos"', () => {
     expect(eotIsDirector({ isAdmin: false, roleName: 'Finance', capabilities, canView: view({ 'end-of-term': 'edit' }) })).toBe(false);
@@ -43,6 +43,30 @@ describe('eotIsDirector — base de dados migrada (permissão por função)', ()
 
   it('o administrador vê sempre tudo', () => {
     expect(eotIsDirector({ isAdmin: true, roleName: 'Administrador', capabilities, canView: view({}, true) })).toBe(true);
+  });
+});
+
+import { eotAccountBlocked } from '@/lib/eot-access';
+
+describe('eotAccountBlocked', () => {
+  it('bloqueia a conta partilhada da Sales Force (sem distinguir maiúsculas)', () => {
+    expect(eotAccountBlocked('caetanosalesforce@caetano.pt')).toBe(true);
+    expect(eotAccountBlocked('CaetanoSalesforce@Caetano.PT')).toBe(true);
+  });
+  it('não bloqueia as outras contas', () => {
+    expect(eotAccountBlocked('vendedor@caetano.pt')).toBe(false);
+    expect(eotAccountBlocked(null)).toBe(false);
+  });
+});
+
+describe('eotCanSeeUsersTab', () => {
+  it('Supervisor EoT nunca vê o separador Users', () => {
+    expect(eotCanSeeUsersTab({ isAdmin: false, roleName: 'Supervisor EoT', canManage: true })).toBe(false);
+  });
+  it('admin, Finance e chefes de equipa mantêm-no; sem gestão não há separador', () => {
+    expect(eotCanSeeUsersTab({ isAdmin: true, roleName: 'Supervisor EoT', canManage: true })).toBe(true);
+    expect(eotCanSeeUsersTab({ isAdmin: false, roleName: 'Finance', canManage: true })).toBe(true);
+    expect(eotCanSeeUsersTab({ isAdmin: false, roleName: 'Vendedor', canManage: false })).toBe(false);
   });
 });
 

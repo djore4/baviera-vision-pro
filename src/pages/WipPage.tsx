@@ -1,18 +1,23 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Loader2, Database, Filter, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Loader2, Database, Filter, ArrowUp, ArrowDown, ArrowUpDown, Plus } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, LabelList,
   PieChart, Pie, Cell,
 } from 'recharts';
 import { Badge } from '@/components/ui/badge';
 import { RetomaFilter } from '@/components/RetomaFilter';
+import { RowDeleteButton } from '@/components/RowDeleteButton';
+import { useVuRecordEditor } from '@/components/VuRecordEditor';
+import { usePermissions } from '@/contexts/PermissionsContext';
 import {
-  loadControlVuFromDb, listVuObjetivos, isVuWipStatus, type VuRecord, type VuObjetivo,
+  loadControlVuFromDb, listVuObjetivos, isVuWipStatus, isVuFaturado, VU_RECORDS_CHANGED_EVENT, type VuRecord, type VuObjetivo,
 } from '@/lib/control-records-vu';
+import { toLocalIsoDay } from '@/lib/utils';
 
 /* ── WIP · Viaturas Usadas ─────────────────────────────────────────────────────
- * Dashboard da secção VU, alimentado pela tabela control_records_vu (ficheiro VU
- * carregado em Dados). Registos com STATUS = FATURA | CARTEIRA. Os gauges de
+ * Dashboard da secção VU, alimentado pela tabela control_records_vu. Registos com
+ * STATUS = RETAIL (ou FATURA, o estado antigo) | CARTEIRA. Os negócios criam-se, editam-se e eliminam-se aqui
+ * mesmo (botão "Novo negócio", clique na linha) por quem tem edição em Dados. Os gauges de
  * Realização vs Objetivo são na ótica das FATURAS e comparam-nas com dois valores
  * definidos no tab Objetivos: objetivo BMW e orçamento Caetano. Filtros à esquerda
  * (mesma organização da WIP VN): período (pelo mês da fatura, DFAT; a carteira está sempre no mês presente), responsável,
@@ -142,7 +147,12 @@ export default function WipPage() {
   const [selectedFin, setSelectedFin] = useState<string | null>(null); // método de pagamento (PP | FS | EXT | N/A)
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' } | null>(null);
 
-  useEffect(() => {
+  const { openEditor, openNew, deleteRecord } = useVuRecordEditor();
+  // Espelha a política RLS de control_records_vu: escreve quem edita Dados.
+  const { canEdit } = usePermissions();
+  const canEditRecords = canEdit('dados');
+
+  const load = useCallback(() => {
     let alive = true;
     Promise.all([loadControlVuFromDb(), listVuObjetivos().catch((): VuObjetivo[] => [])])
       .then(([recs, objs]) => {
@@ -154,6 +164,25 @@ export default function WipPage() {
       .catch(() => { if (alive) setRecords([]); });
     return () => { alive = false; };
   }, []);
+
+  useEffect(() => {
+    let cancel = load();
+    const onChanged = () => { cancel(); cancel = load(); };
+    window.addEventListener(VU_RECORDS_CHANGED_EVENT, onChanged);
+    return () => { cancel(); window.removeEventListener(VU_RECORDS_CHANGED_EVENT, onChanged); };
+  }, [load]);
+
+  // Negócio novo: entra na carteira (ainda por faturar), do responsável filtrado se houver só um.
+  const novoNegocio = () => openNew({
+    status: 'CARTEIRA', type: 'VU', dt_fecho: toLocalIsoDay(new Date()),
+    ...(selectedResps.size === 1 ? { resp: [...selectedResps][0] === '—' ? '' : [...selectedResps][0] } : {}),
+  });
+  const novoNegocioBtn = canEditRecords && (
+    <button type="button" onClick={novoNegocio}
+      className="flex w-full sm:w-auto items-center justify-center gap-1.5 px-4 py-2.5 sm:py-1.5 text-sm sm:text-xs bg-amber-500 text-black font-semibold rounded-md hover:bg-amber-400 transition-colors">
+      <Plus className="h-4 w-4 sm:h-3.5 sm:w-3.5" />Novo negócio
+    </button>
+  );
 
   const periods = useMemo(() => {
     const years = new Set<number>();
@@ -184,16 +213,22 @@ export default function WipPage() {
     return !!key && selectedMonthKeys.has(key);
   };
 
-  const filtered = useMemo(() => {
+  // Tudo menos o filtro de responsável: alimenta o gráfico por responsável, que
+  // mantém todas as barras visíveis e esbate as não selecionadas.
+  const filteredSemResp = useMemo(() => {
     let result = records ?? [];
     result = result.filter(inPeriod);
-    if (selectedResps.size > 0) result = result.filter(r => selectedResps.has(r.resp || '—'));
-    if (selectedStatus) result = result.filter(r => r.status === selectedStatus);
+    if (selectedStatus) result = result.filter(r => (selectedStatus === 'FATURA') === isVuFaturado(r.status));
     if (selectedRet !== null) result = result.filter(r => (r.ret > 0) === selectedRet);
     if (selectedFin) result = result.filter(r => selectedFin === 'N/A' ? !r.fin : (r.fin || '').trim().toUpperCase() === selectedFin);
     return result;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records, selectedMonthKeys, selectedResps, selectedStatus, selectedRet, selectedFin]);
+  }, [records, selectedMonthKeys, selectedStatus, selectedRet, selectedFin]);
+
+  const filtered = useMemo(
+    () => selectedResps.size > 0 ? filteredSemResp.filter(r => selectedResps.has(r.resp || '—')) : filteredSemResp,
+    [filteredSemResp, selectedResps],
+  );
 
   // Ordenação da tabela: 1.º clique ascendente, 2.º descendente, 3.º repõe a ordem original.
   const sorted = useMemo(() => {
@@ -221,19 +256,19 @@ export default function WipPage() {
 
   const statusByResp = useMemo(() => {
     const map: Record<string, { resp: string; Fatura: number; Carteira: number; total: number }> = {};
-    filtered.forEach(r => {
+    filteredSemResp.forEach(r => {
       const resp = r.resp || '—';
       if (!map[resp]) map[resp] = { resp, Fatura: 0, Carteira: 0, total: 0 };
-      if (r.status === 'FATURA') { map[resp].Fatura++; map[resp].total++; }
+      if (isVuFaturado(r.status)) { map[resp].Fatura++; map[resp].total++; }
       else if (r.status === 'CARTEIRA') { map[resp].Carteira++; map[resp].total++; }
     });
     return Object.values(map).sort((a, b) => b.total - a.total);
-  }, [filtered]);
+  }, [filteredSemResp]);
 
   const kpis = useMemo(() => {
     let faturas = 0, carteira = 0, retails = 0;
     for (const r of filtered) {
-      if (r.status === 'FATURA') faturas++;
+      if (isVuFaturado(r.status)) faturas++;
       else if (r.status === 'CARTEIRA') carteira++;
       if (r.ret > 0) retails++;
     }
@@ -262,7 +297,7 @@ export default function WipPage() {
   // status…), que só fariam sentido contra um objetivo por vendedor.
   const gauge = useMemo(() => {
     const noPeriodo = (records ?? []).filter(inPeriod);
-    const atual = noPeriodo.filter(r => r.status === 'FATURA').length;
+    const atual = noPeriodo.filter(r => isVuFaturado(r.status)).length;
     const previsao = noPeriodo.length;
     const keys = selectedMonthKeys.size === 0 ? Object.keys(objMap) : [...selectedMonthKeys];
     const alvo = (campo: 'bmw' | 'caetano') => keys.reduce((s, k) => s + (objMap[k]?.[campo] ?? 0), 0);
@@ -301,6 +336,7 @@ export default function WipPage() {
     const st = e?.value === 'Fatura' ? 'FATURA' : e?.value === 'Carteira' ? 'CARTEIRA' : null;
     if (st) setSelectedStatus(prev => prev === st ? null : st);
   };
+  const respDimmed = (resp: string) => selectedResps.size > 0 && !selectedResps.has(resp);
   const toggleResp = (resp: string) => {
     setSelectedResps(prev => { const n = new Set(prev); if (n.has(resp)) n.delete(resp); else n.add(resp); return n; });
   };
@@ -321,8 +357,11 @@ export default function WipPage() {
         <Database className="h-10 w-10 mx-auto text-muted-foreground" />
         <h1 className="text-lg font-bold">WIP · Viaturas Usadas</h1>
         <p className="text-sm text-muted-foreground">
-          Ainda não há registos VU. Carrega o ficheiro de Viaturas Usadas na secção <strong>Dados</strong> (painel “Gestão de Dados VU”).
+          {canEditRecords
+            ? 'Ainda não há faturas nem carteira VU. Adiciona o primeiro negócio.'
+            : 'Ainda não há faturas nem carteira VU.'}
         </p>
+        {novoNegocioBtn && <div className="flex justify-center">{novoNegocioBtn}</div>}
       </div>
     );
   }
@@ -430,6 +469,7 @@ export default function WipPage() {
 
         {/* Conteúdo principal */}
         <div className="flex-1 min-w-0 space-y-3">
+          {novoNegocioBtn && <div className="flex justify-end">{novoNegocioBtn}</div>}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-start">
             {/* KPIs + status por responsável */}
             <div className="lg:col-span-2 space-y-3">
@@ -443,7 +483,7 @@ export default function WipPage() {
               <div className="rounded-xl border border-border bg-card p-3 shadow-sm">
                 <div className="flex items-center justify-between mb-2">
                   <h2 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Faturas / Carteira por responsável</h2>
-                  <span className="text-sm font-bold text-primary tabular-nums">{statusByResp.reduce((s, r) => s + r.total, 0)}</span>
+                  <span className="text-sm font-bold text-primary tabular-nums">{statusByResp.reduce((s, r) => s + (respDimmed(r.resp) ? 0 : r.total), 0)}</span>
                 </div>
                 {statusByResp.length === 0 ? (
                   <p className="py-8 text-center text-xs text-muted-foreground">Sem registos no período.</p>
@@ -456,16 +496,22 @@ export default function WipPage() {
                           if (resp) handleRespClick(resp, !!(event?.ctrlKey || event?.metaKey));
                         }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                        <XAxis dataKey="resp" tick={{ fontSize: 11, cursor: 'pointer' }} />
+                        <XAxis dataKey="resp" tick={({ x, y, payload }: { x: number; y: number; payload: { value: string } }) => (
+                          <text x={x} y={y + 12} textAnchor="middle" fontSize={11} cursor="pointer" fill="hsl(var(--foreground))"
+                            opacity={respDimmed(payload.value) ? 0.35 : 1} fontWeight={selectedResps.has(payload.value) ? 'bold' : 'normal'}>{payload.value}</text>
+                        )} />
                         <YAxis tick={{ fontSize: 10 }} allowDecimals={false} />
-                        <Tooltip contentStyle={{ fontSize: 11, background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))' }} />
+                        <Tooltip cursor={false} contentStyle={{ fontSize: 11, background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))' }} />
                         <Legend wrapperStyle={{ fontSize: 10, cursor: 'pointer' }} onClick={handleLegendClick}
                           formatter={(value: string) => {
                             const st = value.toUpperCase();
                             return <span style={{ opacity: selectedStatus && selectedStatus !== st ? 0.3 : 1, fontWeight: selectedStatus === st ? 'bold' : 'normal' }}>{value}</span>;
                           }} />
-                        <Bar dataKey="Fatura" stackId="a" fill={FATURA_COLOR} cursor="pointer" opacity={selectedStatus && selectedStatus !== 'FATURA' ? 0.2 : 1} />
+                        <Bar dataKey="Fatura" stackId="a" fill={FATURA_COLOR} cursor="pointer" opacity={selectedStatus && selectedStatus !== 'FATURA' ? 0.2 : 1}>
+                          {statusByResp.map(d => <Cell key={d.resp} fill={FATURA_COLOR} opacity={respDimmed(d.resp) ? 0.2 : 1} />)}
+                        </Bar>
                         <Bar dataKey="Carteira" stackId="a" fill={CARTEIRA_COLOR} cursor="pointer" opacity={selectedStatus && selectedStatus !== 'CARTEIRA' ? 0.2 : 1}>
+                          {statusByResp.map(d => <Cell key={d.resp} fill={CARTEIRA_COLOR} opacity={respDimmed(d.resp) ? 0.2 : 1} />)}
                           <LabelList dataKey="total" position="top" fontSize={9} fontWeight="bold" fill="hsl(var(--foreground))" />
                         </Bar>
                       </BarChart>
@@ -583,22 +629,25 @@ export default function WipPage() {
                       </th>
                     );
                   })}
+                  {canEditRecords && <th className="w-8" aria-label="Ações" />}
                 </tr>
               </thead>
               <tbody>
                 {filtered.length === 0 && (
-                  <tr><td colSpan={14} className="py-8 text-center text-muted-foreground">Sem registos no período.</td></tr>
+                  <tr><td colSpan={canEditRecords ? 15 : 14} className="py-8 text-center text-muted-foreground">Sem registos no período.</td></tr>
                 )}
                 {sorted.map((r, i) => {
-                  const isFatura = r.status === 'FATURA';
+                  const isFatura = isVuFaturado(r.status);
                   const prov = (r.prov || '').trim().toUpperCase();
                   return (
-                    <tr key={r.id ?? `${r.chassis}-${i}`} className="border-t border-border/70 hover:bg-primary/[0.03]">
+                    <tr key={r.id ?? `${r.chassis}-${i}`}
+                      onClick={() => canEditRecords && r.id && openEditor(r.id)} title={canEditRecords ? 'Clicar para editar' : undefined}
+                      className={`border-t border-border/70 hover:bg-primary/[0.03]${canEditRecords ? ' cursor-pointer' : ''}`}>
                       <td className="px-2.5 py-1.5 font-semibold">{r.resp || '—'}</td>
                       <td className="px-2.5 py-1.5">
                         <span className="inline-flex items-center gap-1">
                           <span className="h-1.5 w-1.5 rounded-full" style={{ background: isFatura ? FATURA_COLOR : CARTEIRA_COLOR }} />
-                          {isFatura ? 'Fatura' : 'Carteira'}
+                          {isFatura ? (r.status === 'RETAIL' ? 'Retail' : 'Fatura') : 'Carteira'}
                         </span>
                       </td>
                       <td className="px-2.5 py-1.5 text-muted-foreground">{r.type || '—'}</td>
@@ -621,6 +670,7 @@ export default function WipPage() {
                       <td className="px-2.5 py-1.5 text-center tabular-nums">{fmtD(r.dfat)}</td>
                       <td className="px-2.5 py-1.5 text-center tabular-nums">{fmtGarantia(r.dgarant)}</td>
                       <td className="px-2.5 py-1.5 text-center tabular-nums">{fmtGarantia(r.garant3s)}</td>
+                      {canEditRecords && <td className="px-2 py-1 text-right">{r.id && <RowDeleteButton onDelete={() => deleteRecord(r.id!)} />}</td>}
                     </tr>
                   );
                 })}

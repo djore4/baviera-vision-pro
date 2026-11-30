@@ -40,6 +40,16 @@ segue a mesma lógica (`can_write_excel_file(nome)` decide por ficheiro).
   (`instalacoes_historico`: criação, estado, interlocutor) é escrito por trigger e é só
   de leitura para todos. As plantas são ficheiros do cliente
   (`public/clients/<cliente>/plantas`, declarados em `plantas` no config do cliente).
+- **Campanha i3** (`20261029120000`, área Vendas VN): oportunidades de contacto de uma
+  campanha (`campanha_i3_leads`). O administrador importa (a tabela colada ou Excel/CSV;
+  repetir é seguro: a `chave` — email, senão telefone, senão nome — é única) e delega cada
+  uma num vendedor (`owner_email`). Tab `campanha-i3`: cada vendedor só vê as suas; com
+  `edit` altera apenas o acompanhamento (estado, ponto de situação, observações, próximo
+  contacto) — o trigger repõe o resto, mesmo através da consola. Importar, delegar e apagar
+  são só do administrador. O histórico (`campanha_i3_historico`) e o aviso ao vendedor ao
+  receber oportunidades (um por vendedor e operação, trigger por instrução com tabelas de
+  transição) são escritos na base de dados. A migração dá `edit` no tab à função
+  'Vendedor VN'; as outras funções atribuem-se na matriz (Utilizadores → Funções).
 - **Diário (prospeção):** cada vendedor só vê e altera as suas contas e tarefas
   (`owner_email`, sem distinguir maiúsculas); contactos e interações herdam da
   conta. O administrador (diretor) vê e reatribui tudo (`20261003120000`).
@@ -67,10 +77,58 @@ segue a mesma lógica (`can_write_excel_file(nome)` decide por ficheiro).
   política); a plataforma lê por `demos_viaturas()`, que a quem não é administrador
   devolve `inputs` e `stats` apenas com as chaves de preço (lista branca). Aplicar a
   migração **depois** de o código novo estar em produção.
+- **Demos — gestão de preços pelo responsável local** (`20261109211555` + `20261109211610`):
+  a tabela mostra as mesmas colunas a todos; os economics (custo, descontos, margem) vivem na
+  janela da viatura, que abre ao clicar na linha para o administrador e para quem tem a permissão
+  fina `demos:precos` (edit) nas viaturas do **seu local**. Esses recebem de `demos_viaturas()` os
+  13 valores de `inputs` dessas viaturas (os restantes, só a lista branca de preços de venda e a
+  lista branca de `stats`). Gravam por `demos_gravar_precos()` (valida chaves, números e
+  percentagens; grava `inputs`, recalcula `stats` com as fórmulas da Sales Force — Preço Mín. com
+  BSI — e regista em `historico`). `20261109211610` retira a parametrização de colunas por função
+  de `20261109211555` (funções `demos_dep_colunas`/`demos_inputs_permitidos` e chaves
+  `demos:col:*`). 
+- **Demos — gestão da frota** (`20261109213230`): `demos_criar_viatura` (administrador, ou
+  `demos:inserir-viaturas` nos seus locais), `demos_arquivar_viatura` / `demos_vendidas` /
+  `demos_repor_viatura` (administrador, ou `demos:precos` nas viaturas do seu local). O arquivo é a
+  tabela `viaturas_vendidas` da Sales Force: arquivar cristaliza preço e estatísticas, move a viatura
+  e regista em `historico`. A política `auth_rw_viaturas_vendidas` (qualquer autenticado lia e escrevia
+  o arquivo, com custos e margens) foi substituída por `salesforce_users`.
 - **Outras aplicações no mesmo projeto:** a Caetano Sales Force partilha este
   projeto e tem as suas próprias políticas (`salesforce_users*` em `historico`,
   `viaturas`, `utilizadores`; ver `20260930141317`). As políticas somam-se (OR) e
   `apply_rls` só apaga as que a plataforma gere — nunca as de outra aplicação.
+- **Login partilhado, perfis separados:** o login (`auth.users`) é único por email no projeto,
+  mas os perfis e as matrizes de permissões são independentes (`app_users`/`app_roles` aqui,
+  `utilizadores` na Sales Force) e cada app só dá acesso a quem tem perfil na sua tabela.
+  A edge function `admin-users` respeita isto: **criar** com um email que já tem login
+  (p.ex. da Sales Force) reutiliza-o sem alterar a password (`existing_login: true`);
+  **eliminar** só apaga o login se o email não estiver em `utilizadores`; **repor a password**
+  de um login partilhado é recusado (mudaria também o acesso à outra app). Precisa de deploy:
+  `supabase functions deploy admin-users`.
+- O botão **Importar** (WIP, Produção e Carteira, só administradores) junta o antigo
+  Sincronizar (agora «Sincronizar email») e a importação por **imagem, PDF ou Excel**: cola
+  (Ctrl+V) um print do mapa «Mapas de Retail - Veículos Novos» (ou de faturas) e a edge
+  function `importar-extrair` lê-o (precisa de `ANTHROPIC_API_KEY` e de
+  `supabase functions deploy importar-extrair`). **Grátis:** copiar a tabela do portal (Ctrl+C) e colar (Ctrl+V) é lido sem IA (HTML da tabela); só imagem/PDF gastam crédito da API. Casa por chassis (7 últimos) ou encomenda,
+  mostra o que muda e só grava depois de confirmar: estado → Retail, `date298` (Data de 298),
+  `dmat`, matrícula (só se vazia) e completa o VIN. Faturas usam as mesmas regras do controlo
+  de faturas (DFAT/DMAT).
+- A edge function `sync-matriculas` (botão **Sincronizar email**, dentro de Importar) lê do Outlook as respostas ao pedido de matrícula: "matrícula
+  pedida" grava `control_records.mat_pedida_em` (migração `20261104120000`) e a matrícula
+  atribuída preenche `mat` (só se vazia e com o pedido confirmado). Precisa de deploy
+  (`supabase functions deploy sync-matriculas`) e dos segredos `MS_TENANT_ID`,
+  `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_MAILBOX` (e opcional `MS_MAIL_FOLDER`): app Azure
+  com a permissão de aplicação `Mail.Read`, limitada à caixa de Aveiro. Sem eles, o botão
+  mostra "Sincronização não configurada". Um import do Excel (substitui `control_records`)
+  apaga `mat_pedida_em`; uma nova sincronização repõe-no (janela de 30 dias).
+  O botão mostra primeiro o que vai mudar e só grava depois de confirmar (a função aceita
+  `{ simular: true }` e não grava nada). Lê também o email diário **"Matriculas - Aveiro"**
+  (tabela do stand): emparelha pela encomenda (sem zeros à esquerda) ou pelo chassis e
+  preenche `mat`, completa o `chas` (VIN inteiro) e acerta a `dmat` (data real da matrícula);
+  nunca sobrescreve uma matrícula ou chassis diferentes (ficam "por tratar") e não muda o
+  estado do negócio. Para aceitar esse email só de quem o envia, definir o segredo opcional
+  `MS_PLATES_SENDERS` (emails separados por vírgula). O email tem de estar na pasta lida
+  (`MS_MAIL_FOLDER`, por omissão a Caixa de Entrada).
 - Ao acrescentar uma tabela nova: ativar RLS e dar-lhe políticas explícitas
   (sem políticas só o service role acede). Ao acrescentar um tab: dizer em que
   tabelas lê e escreve, e acrescentar o caso a `tests/rls.test.sql`.
@@ -146,6 +204,10 @@ Estado a 2026-10-03 (projeto `yifxgiwmibjaornighvt`):
 | `20261003160000` | `responsavel_interno` (Empréstimos, arquivada) | não aplicada de propósito |
 | `20261003170000` | End-of-Term por vendedor | **por aplicar** |
 | `20261003180000` | Notificações do End-of-Term (com link) | **por aplicar** |
+| `20261109211511` | Demos por local (tab Demos aberto fora de Aveiro, com âmbito de linha) | aplicada |
+| `20261109211555` | Demos: demos_gravar_precos (as colunas por função foram retiradas em `…211610`) | aplicada |
+| `20261109211610` | Demos: gestão de preços só na janela da viatura | aplicada |
+| `20261109213230` | Demos: adicionar viaturas, arquivar como vendidas, consultar/recuperar o arquivo; fecha a política aberta de `viaturas_vendidas` | aplicada |
 
 Ao aplicar as últimas com o MCP/dashboard, o histórico remoto regista a versão
 com a hora da aplicação, não a do ficheiro: depois, renomear os ficheiros locais
@@ -154,6 +216,33 @@ para essas versões (ou `supabase migration repair`).
 `20260711140000_demo_emprestimos_responsavel_interno` (legada) **nunca foi
 aplicada**: a página Empréstimos escreve `responsavel_interno` e falhava ao
 guardar. A migração `20261003160000` acrescenta a coluna.
+
+## Sincronizar com o email: entrar com a conta Microsoft (sem IT)
+
+O botão **Sincronizar** (WIP, Produção, Carteira; só administradores) pode ler o email **de quem
+está a usar a plataforma**, no próprio browser, com o consentimento dessa pessoa (Microsoft Graph,
+permissão delegada `Mail.Read`, só leitura). Não precisa de segredo, de política do Exchange nem de
+consentimento de administrador, se o tenant deixar cada utilizador registar/consentir a app.
+Os emails não passam por nenhum servidor nosso: lêem-se no browser e só os campos atualizados
+(matrícula, chassis, DMAT, pedido confirmado) vão para a base de dados.
+
+Registar a app uma vez (portal Microsoft Entra, https://entra.microsoft.com):
+
+1. *Identity → Applications → App registrations → New registration*. Nome livre; "Accounts in this
+   organizational directory only". Em *Redirect URI* escolher **Single-page application (SPA)** e
+   indicar `https://<endereço-do-site>/ms-redirect.html` (o mesmo endereço que se usa no browser;
+   para testar em local, `http://localhost:8080/ms-redirect.html`). Se o endereço estiver errado,
+   a plataforma mostra qual é o que tem de estar registado.
+2. Em *Overview*, copiar o **Application (client) ID** e o **Directory (tenant) ID**.
+3. *API permissions → Add a permission → Microsoft Graph → Delegated → `Mail.Read`*.
+4. Indicar os dois valores (públicos, não são segredos) em `emailSync.microsoft` no
+   `src/clients/<cliente>/config.ts`, ou nas variáveis de build `VITE_MS_CLIENT_ID` e
+   `VITE_MS_TENANT_ID`.
+
+Na primeira vez a Microsoft abre uma janela para iniciar sessão e aceitar a leitura do email; se o
+browser bloquear pop-ups é preciso permiti-los. Se o tenant exigir aprovação da IT (mensagem
+"A tua organização exige aprovação da IT"), esta via não funciona sem ela e fica a alternativa do
+servidor (função `sync-matriculas`, acima). Sem `emailSync.microsoft` o botão usa a função.
 
 ## Criar um cliente novo
 

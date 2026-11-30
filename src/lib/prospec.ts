@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import { permissoesDaEquipa, type AppRole } from '@/lib/permissions';
 
 /* ── Prospeção Comercial (CRM) — camada de acesso a dados ─────────────────────
  * CRUD para prospec_accounts / prospec_contacts / prospec_interactions /
@@ -37,8 +38,6 @@ export const FONTES: { value: Fonte; label: string }[] = [
   { value: 'outro',      label: 'Outro' },
 ];
 
-export const fonteLabel = (f: Fonte | null) => FONTES.find(x => x.value === f)?.label ?? '—';
-
 export type TaskType = 'todo' | 'next_action';
 
 /* Patamares da dimensão da frota (substituem a antiga escala 1–5). */
@@ -47,8 +46,6 @@ export const FLEET_TIERS: { value: number; label: string; short: string }[] = [
   { value: 1, label: '3–14 viaturas', short: '3–14' },
   { value: 2, label: '15+ viaturas', short: '15+' },
 ];
-
-export const fleetLabel = (v: number | null) => FLEET_TIERS.find(t => t.value === v)?.label ?? '—';
 
 /* Contribuição do patamar de frota para o score, na escala 1–5. */
 export const fleetScoreValue = (v: number | null): number =>
@@ -392,19 +389,19 @@ export interface ProspecOwner { email: string; nome: string; perfil: string | nu
 
 export async function listProspecOwners(): Promise<ProspecOwner[]> {
   const [rolesRes, usersRes] = await Promise.all([
-    supabase.from('app_roles').select('name, permissions'),
-    supabase.from('app_users').select('nome, email, perfil'),
+    supabase.from('app_roles').select('name, is_admin, permissions_matriz'),
+    supabase.from('app_users').select('nome, email, perfil, equipa'),
   ]);
   if (rolesRes.error) throw rolesRes.error;
   if (usersRes.error) throw usersRes.error;
-  const okRoles = new Set(
-    (rolesRes.data ?? [])
-      .filter(r => r.permissions && typeof r.permissions === 'object' && !Array.isArray(r.permissions)
-        && Object.prototype.hasOwnProperty.call(r.permissions, 'prospecao'))
-      .map(r => r.name),
-  );
+  const roles = new Map((rolesRes.data ?? []).map(r => [r.name as string, r as unknown as AppRole]));
+  // Tem acesso ao Diário no perfil, na equipa do utilizador (em qualquer local).
+  const tem = (perfil: string, equipa: string | null) => {
+    const r = roles.get(perfil);
+    return !!r && !!permissoesDaEquipa(r, equipa).prospecao;
+  };
   return (usersRes.data ?? [])
-    .filter((u: { email: string | null; perfil: string | null }) => u.email && u.perfil && okRoles.has(u.perfil))
+    .filter((u: { email: string | null; perfil: string | null; equipa: string | null }) => u.email && u.perfil && tem(u.perfil, u.equipa))
     .map((u: { email: string; nome: string | null; perfil: string | null }) => ({
       email: u.email, nome: u.nome || u.email, perfil: u.perfil,
     }))

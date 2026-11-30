@@ -1,4 +1,6 @@
 import { useMemo, useState, useCallback } from 'react';
+import { Plus } from 'lucide-react';
+import { RowDeleteButton } from '@/components/RowDeleteButton';
 
 /* Funil de vendas (Frio → Morno → Quente) partilhado entre VN e VU. Cada página
  * fornece os seus negócios já normalizados; o board trata do filtro por
@@ -14,6 +16,8 @@ export type FunilStatus = keyof typeof STATUS_CONFIG;
 export const FUNIL_STATUSES = Object.keys(STATUS_CONFIG) as FunilStatus[];
 
 export interface FunilRow {
+  /** Id do registo em control_records (só o funil VN o preenche). */
+  id?: string;
   status: FunilStatus;
   resp: string;
   version: string;
@@ -21,7 +25,15 @@ export interface FunilRow {
   obs: string;
 }
 
-export function FunilBoard({ records }: { records: FunilRow[] }) {
+export function FunilBoard({ records, onEdit, onNew, onDelete, canWriteRow }: {
+  records: FunilRow[];
+  /** Quando existe, só as linhas para as quais devolve true se editam/eliminam (vendedor: as suas). */
+  canWriteRow?: (r: FunilRow) => boolean;
+  onEdit?: (id: string) => void;
+  /** Recebe o responsável filtrado (se houver) para pré-preencher o negócio novo. */
+  onNew?: (resp: string | null) => void;
+  onDelete?: (id: string) => Promise<unknown> | void;
+}) {
   const [selectedResp, setSelectedResp] = useState<string | null>(null);
 
   const responsaveis = useMemo(() => {
@@ -55,6 +67,22 @@ export function FunilBoard({ records }: { records: FunilRow[] }) {
 
   return (
     <div className="flex flex-col gap-4 animate-fade-in">
+
+      {/* Cabeçalho da página: título e total à esquerda, "Novo negócio" à direita (largura toda em mobile) */}
+      {onNew && (
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">Funil de vendas</h2>
+            <p className="text-[11px] text-muted-foreground">
+              {filtered.length} {filtered.length === 1 ? 'negócio' : 'negócios'}{selectedResp ? ` · ${selectedResp}` : ''}
+            </p>
+          </div>
+          <button type="button" onClick={() => onNew(selectedResp)}
+            className="flex w-full sm:w-auto items-center justify-center gap-1.5 px-4 py-2.5 sm:py-1.5 text-sm sm:text-xs bg-amber-500 text-black font-semibold rounded-md hover:bg-amber-400 transition-colors">
+            <Plus className="h-4 w-4 sm:h-3.5 sm:w-3.5" />Novo negócio
+          </button>
+        </div>
+      )}
 
       {/* Filtro RESP */}
       <div className="order-1 bg-card border border-border rounded-lg p-3">
@@ -102,24 +130,38 @@ export function FunilBoard({ records }: { records: FunilRow[] }) {
                       <th className="px-2 py-1.5 text-left font-semibold text-muted-foreground">VERSÃO</th>
                       <th className="px-2 py-1.5 text-left font-semibold text-muted-foreground">CLIENTE</th>
                       <th className="px-2 py-1.5 text-left font-semibold text-muted-foreground">OBS</th>
+                      {onDelete && <th className="w-8" aria-label="Ações" />}
                     </tr>
                   </thead>
                   <tbody>
                     {rows.length === 0 ? (
                       <tr>
-                        <td colSpan={4} className="px-2 py-6 text-center text-muted-foreground">
+                        <td colSpan={onDelete ? 5 : 4} className="px-2 py-6 text-center text-muted-foreground">
                           Sem registos
                         </td>
                       </tr>
                     ) : (
-                      rows.map((r, i) => (
-                        <tr key={i} className="border-b border-border/50 hover:bg-muted/30 transition-colors">
+                      rows.map((r, i) => {
+                        const escreve = !!r.id && (!canWriteRow || canWriteRow(r));
+                        return (
+                        <tr
+                          key={r.id ?? i}
+                          onClick={() => escreve && onEdit?.(r.id!)}
+                          title={onEdit && escreve ? 'Clicar para editar' : undefined}
+                          className={`border-b border-border/50 hover:bg-muted/30 transition-colors${onEdit && escreve ? ' cursor-pointer' : ''}`}
+                        >
                           <td className="px-2 py-1.5 font-semibold">{r.resp}</td>
                           <td className="px-2 py-1.5 whitespace-nowrap">{r.version}</td>
                           <td className="px-2 py-1.5 max-w-[120px] truncate">{r.cliente}</td>
                           <td className="px-2 py-1.5 max-w-[140px] truncate text-muted-foreground">{r.obs}</td>
+                          {onDelete && (
+                            <td className="px-1 py-1.5 text-right">
+                              {escreve && <RowDeleteButton onDelete={() => onDelete(r.id!)} />}
+                            </td>
+                          )}
                         </tr>
-                      ))
+                        );
+                      })
                     )}
                   </tbody>
                 </table>

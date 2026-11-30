@@ -6,12 +6,16 @@ import { useData } from '@/contexts/DataContext';
 import { useRecordEditor } from '@/components/RecordEditor';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { PeriodFilter } from '@/components/PeriodFilter';
-import { RetomaFilter } from '@/components/RetomaFilter';
-import { formatDate } from '@/lib/excel-parser';
-import { ArrowUpDown, ArrowUp, ArrowDown, Search, Download } from 'lucide-react';
+import { FiltrosToggle } from '@/components/FiltrosToggle';
+import { ExtraFilters, ExtraFilterChips, isParked, type ExtraFiltersState, type Garantia } from '@/components/ExtraFilters';
+import { formatDate } from '@/lib/viaturas';
+import { toLocalIsoDay } from '@/lib/utils';
+import { RowDeleteButton } from '@/components/RowDeleteButton';
+import { ArrowUpDown, ArrowUp, ArrowDown, Search, Download, Plus } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import ImportarButton from '@/components/ImportarButton';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, LabelList, Legend,
@@ -20,16 +24,22 @@ import {
 const COLORS = ['#1C69D4', '#16A34A', '#DC2626', '#F59E0B', '#8B5CF6', '#EC4899', '#06B6D4', '#F97316', '#84CC16', '#6366F1'];
 const FIN_COLORS: Record<string, string> = { PP: '#1C69D4', FS: '#16A34A', Fext: '#F59E0B', Fint: '#8B5CF6' };
 
-type SortKey = 'neg' | 'mes1' | 'resp' | 'type' | 'model' | 'version' | 'cliente' | 'fin' | 'biz' | 'enc' | 'chas' | 'mat' | 'dmat' | 'date298' | 'app' | 'dfat';
+type SortKey = 'neg' | 'mes1' | 'resp' | 'type' | 'model' | 'version' | 'cliente' | 'fin' | 'biz' | 'enc' | 'chas' | 'mat' | 'dmat' | 'date298' | 'dfat';
 type SortDir = 'asc' | 'desc';
 
 export default function ProducaoPage() {
   const { data, filter } = useData();
-  const { openEditor } = useRecordEditor();
+  const { openEditor, openNew, deleteRecord } = useRecordEditor();
   // Espelha a política RLS de control_records: escreve quem edita Dados ou Database.
   const { canEdit } = usePermissions();
   const canEditRecords = canEdit('dados') || canEdit('database');
+  // Negócio novo entra já fechado (Carteira) e datado de hoje, para aparecer aqui e seguir o fluxo.
+  const novoNegocio = () => {
+    const h = new Date();
+    openNew({ status: 'Carteira', type: 'VN', neg: toLocalIsoDay(new Date(h.getFullYear(), h.getMonth(), h.getDate())) });
+  };
   const isMobile = useIsMobile();
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const [selectedResp, setSelectedResp] = useState<string | null>(null);
   const [selectedFin, setSelectedFin] = useState<string | null>(null);
   const [selectedModel, setSelectedModel] = useState<string | null>(null);
@@ -37,6 +47,9 @@ export default function ProducaoPage() {
   const [selectedBev, setSelectedBev] = useState<boolean | null>(null);
   const [selectedM, setSelectedM] = useState<boolean | null>(null);
   const [selectedRet, setSelectedRet] = useState<boolean | null>(null);
+  const [selectedGar, setSelectedGar] = useState<Garantia>(null);
+  const [selectedTypes, setSelectedTypes] = useState<Set<string>>(new Set());
+  const [selectedPark, setSelectedPark] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>('neg');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [searchTerm, setSearchTerm] = useState('');
@@ -53,22 +66,39 @@ export default function ProducaoPage() {
     });
   }, [data, filter]);
 
-  const filtered = useMemo(() => {
+  // Tudo menos o filtro de responsável: o gráfico por responsável mantém todas as
+  // barras e esbate as não selecionadas.
+  const filteredSemResp = useMemo(() => {
     let result = baseRecords;
-    if (selectedResp) result = result.filter(r => r.resp === selectedResp);
     if (selectedFin) result = result.filter(r => selectedFin === 'N/A' ? !r.fin : r.fin === selectedFin);
     if (selectedModel) result = result.filter(r => r.model === selectedModel);
     if (selectedQor !== null) result = result.filter(r => (r.qor === 1) === selectedQor);
     if (selectedBev !== null) result = result.filter(r => (r.bev === 1) === selectedBev);
     if (selectedM !== null) result = result.filter(r => (r.mPerf === 1) === selectedM);
     if (selectedRet !== null) result = result.filter(r => (r.ret === 1) === selectedRet);
+    if (selectedGar) result = result.filter(r => r.gar === selectedGar);
+    if (selectedTypes.size > 0) result = result.filter(r => selectedTypes.has(r.type));
+    if (selectedPark) result = result.filter(isParked);
     return result;
-  }, [baseRecords, selectedResp, selectedFin, selectedModel, selectedQor, selectedBev, selectedM, selectedRet]);
+  }, [baseRecords, selectedFin, selectedModel, selectedQor, selectedBev, selectedM, selectedRet, selectedGar, selectedTypes, selectedPark]);
+
+  const filtered = useMemo(
+    () => selectedResp ? filteredSemResp.filter(r => r.resp === selectedResp) : filteredSemResp,
+    [filteredSemResp, selectedResp],
+  );
+  const respDimmed = (resp: string) => !!selectedResp && selectedResp !== resp;
+
+  const extra: ExtraFiltersState = {
+    ret: selectedRet, setRet: setSelectedRet, gar: selectedGar, setGar: setSelectedGar,
+    types: selectedTypes, setTypes: setSelectedTypes, bev: selectedBev, setBev: setSelectedBev,
+    qor: selectedQor, setQor: setSelectedQor, m: selectedM, setM: setSelectedM, park: selectedPark, setPark: setSelectedPark,
+  };
+  const parkCount = useMemo(() => filtered.filter(isParked).length, [filtered]);
 
   const negByResp = useMemo(() => {
     if (!data) return [];
     const map: Record<string, number> = {};
-    filtered.forEach(r => { map[r.resp] = (map[r.resp] || 0) + 1; });
+    filteredSemResp.forEach(r => { map[r.resp] = (map[r.resp] || 0) + 1; });
     const targetMap: Record<string, number> = {};
     data.objetivosResp.forEach(o => {
       const [oy, om] = o.mes.split('/').map(Number);
@@ -84,9 +114,12 @@ export default function ProducaoPage() {
     return Array.from(allResps).map(resp => ({
       resp, total: map[resp] || 0, objetivo: targetMap[resp] || 0,
     })).sort((a, b) => b.total - a.total);
-  }, [filtered, data, filter]);
+  }, [filteredSemResp, data, filter]);
 
-  const totalNeg = useMemo(() => negByResp.reduce((s, r) => s + r.total, 0), [negByResp]);
+  const totalNeg = useMemo(
+    () => negByResp.reduce((s, r) => s + (selectedResp && selectedResp !== r.resp ? 0 : r.total), 0),
+    [negByResp, selectedResp],
+  );
 
   const selectedMonthKeys = useMemo(() => {
     const keys = new Set<string>();
@@ -175,7 +208,6 @@ export default function ProducaoPage() {
         case 'neg': cmp = (a.neg?.getTime() || 0) - (b.neg?.getTime() || 0); break;
         case 'dmat': cmp = (a.dmat?.getTime() || 0) - (b.dmat?.getTime() || 0); break;
         case 'date298': cmp = (a.date298?.getTime() || 0) - (b.date298?.getTime() || 0); break;
-        case 'app': cmp = (a.app?.getTime() || 0) - (b.app?.getTime() || 0); break;
         case 'dfat': cmp = (a.dfat?.getTime() || 0) - (b.dfat?.getTime() || 0); break;
         default: cmp = ((a as any)[sortKey] || '').localeCompare((b as any)[sortKey] || '');
       }
@@ -206,8 +238,8 @@ export default function ProducaoPage() {
   const handleMClick = useCallback(() => { setSelectedM(prev => prev === true ? null : true); }, []);
 
   const exportCSV = useCallback(() => {
-    const headers = ['RESP', 'TIPO', 'MODELO', 'VERSÃO', 'CLIENTE', 'FIN', 'Bizagi', 'Encomenda', 'Chassis', 'Matrícula', 'Data Negócio', 'Data Matrícula', 'Data Retail', 'Data Fatura', 'Data Apping'];
-    const rows = tableData.map(r => [r.resp, r.type, r.model, r.version, r.cliente, r.fin, r.biz, r.enc, r.chas, r.mat, formatDate(r.neg), formatDate(r.dmat), formatDate(r.date298), formatDate(r.dfat), formatDate(r.app)]);
+    const headers = ['RESP', 'TIPO', 'MODELO', 'VERSÃO', 'CLIENTE', 'FIN', 'Bizagi', 'Encomenda', 'Chassis', 'Matrícula', 'Data Negócio', 'Data Matrícula', 'Data Retail', 'Data Fatura'];
+    const rows = tableData.map(r => [r.resp, r.type, r.model, r.version, r.cliente, r.fin, r.biz, r.enc, r.chas, r.mat, formatDate(r.neg), formatDate(r.dmat), formatDate(r.date298), formatDate(r.dfat)]);
     const csv = [headers, ...rows].map(row => row.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -222,7 +254,7 @@ export default function ProducaoPage() {
     ['resp', 'RESP'], ['type', 'TIPO'], ['model', 'Modelo'], ['version', 'Versão'],
     ['cliente', 'CLIENTE'], ['fin', 'FIN'], ['biz', 'Bizagi'], ['enc', 'Encomenda'],
     ['chas', 'Chassis'], ['mat', 'Matrícula'], ['neg', 'Data Negócio'],
-    ['dmat', 'Data Matrícula'], ['date298', 'Data Retail'], ['dfat', 'Data Fatura'], ['app', 'Data Apping'],
+    ['dmat', 'Data Matrícula'], ['date298', 'Data Retail'], ['dfat', 'Data Fatura'],
   ];
 
   const activeFilters = [
@@ -233,6 +265,9 @@ export default function ProducaoPage() {
     selectedBev !== null && 'BEV: Sim',
     selectedM !== null && 'M: Sim',
     selectedRet !== null && `Retoma: ${selectedRet ? 'Com' : 'Sem'}`,
+    selectedGar && `Garantia: ${selectedGar}`,
+    selectedTypes.size > 0 && `Tipo: ${Array.from(selectedTypes).join(', ')}`,
+    selectedPark && 'Parque',
   ].filter(Boolean) as string[];
 
   const clearFilter = (type: string) => {
@@ -282,13 +317,14 @@ export default function ProducaoPage() {
 
   return (
     <div className="space-y-3 animate-fade-in">
+      <FiltrosToggle open={filtrosAbertos} onToggle={() => setFiltrosAbertos(o => !o)} count={activeFilters.length} />
       <div className="flex flex-col lg:flex-row gap-3">
 
-        {/* Left column */}
-        <div className="w-full lg:w-44 flex-shrink-0 space-y-2">
+        {/* Left column (filtros escondidos por omissão) */}
+        {filtrosAbertos && <div className="w-full lg:w-44 flex-shrink-0 space-y-2">
           <PeriodFilter>
             <div className="border-t border-border pt-3">
-              <RetomaFilter value={selectedRet} onChange={setSelectedRet} />
+              <ExtraFilters s={extra} parkCount={parkCount} />
             </div>
           </PeriodFilter>
           {activeFilters.length > 0 && (
@@ -297,13 +333,10 @@ export default function ProducaoPage() {
               {selectedResp && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('resp')}>{selectedResp} x</Badge>}
               {selectedFin && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('fin')}>{selectedFin} x</Badge>}
               {selectedModel && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('model')}>{selectedModel} x</Badge>}
-              {selectedQor !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('qor')}>QoR x</Badge>}
-              {selectedBev !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('bev')}>BEV x</Badge>}
-              {selectedM !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('m')}>M x</Badge>}
-              {selectedRet !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('ret')}>Retoma: {selectedRet ? 'Com' : 'Sem'} x</Badge>}
+              <ExtraFilterChips s={extra} />
             </div>
           )}
-        </div>
+        </div>}
 
         {/* Main content */}
         <div className="flex-1 min-w-0 space-y-2">
@@ -319,14 +352,20 @@ export default function ProducaoPage() {
               <ResponsiveContainer width="100%" height={200}>
                 <BarChart data={negByResp} barSize={40}>
                   <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                  <XAxis dataKey="resp" tick={{ fontSize: 10, cursor: 'pointer' }} />
+                  <XAxis dataKey="resp" tick={({ x, y, payload }: { x: number; y: number; payload: { value: string } }) => (
+                    <text x={x} y={y + 12} textAnchor="middle" fontSize={10} cursor="pointer" fill="hsl(var(--foreground))"
+                      opacity={respDimmed(payload.value) ? 0.35 : 1} fontWeight={selectedResp === payload.value ? 'bold' : 'normal'}
+                      onClick={() => handleRespClick(payload.value)}>{payload.value}</text>
+                  )} />
                   <YAxis tick={{ fontSize: 10 }} />
-                  <Tooltip contentStyle={{ fontSize: 11, background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))' }} />
+                  <Tooltip cursor={false} contentStyle={{ fontSize: 11, background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))' }} />
                   <Legend wrapperStyle={{ fontSize: 10 }} />
-                  <Bar dataKey="total" name="Negócios Fechados" fill="#1C69D4" cursor="pointer" onClick={(entry: any) => entry?.resp && handleRespClick(entry.resp)}>
+                  <Bar dataKey="total" name="Negócios Fechados" fill="#1C69D4" cursor="pointer" onClick={(entry: any) => entry?.resp &&  handleRespClick(entry.resp)}>
+                    {negByResp.map(d => <Cell key={d.resp} fill="#1C69D4" opacity={respDimmed(d.resp) ? 0.2 : 1} />)}
                     <LabelList dataKey="total" position="top" fontSize={9} fontWeight="bold" fill="hsl(var(--foreground))" />
                   </Bar>
                   <Bar dataKey="objetivo" name="Objetivo" fill="#334155" cursor="pointer" onClick={(entry: any) => entry?.resp && handleRespClick(entry.resp)}>
+                    {negByResp.map(d => <Cell key={d.resp} fill="#334155" opacity={respDimmed(d.resp) ? 0.2 : 1} />)}
                     <LabelList dataKey="objetivo" position="top" fontSize={9} fontWeight="bold" fill="hsl(var(--foreground))" />
                   </Bar>
                 </BarChart>
@@ -395,7 +434,7 @@ export default function ProducaoPage() {
 
           {isMobile && (
             <div className="order-4 xl:order-none">
-              <DetailTableBlock tableData={tableData} tableColumns={tableColumns} searchTerm={searchTerm} setSearchTerm={setSearchTerm} toggleSort={toggleSort} SortIcon={SortIcon} exportCSV={exportCSV} openEditor={canEditRecords ? openEditor : undefined} />
+              <DetailTableBlock tableData={tableData} tableColumns={tableColumns} searchTerm={searchTerm} setSearchTerm={setSearchTerm} toggleSort={toggleSort} SortIcon={SortIcon} exportCSV={exportCSV} openEditor={canEditRecords ? openEditor : undefined} onNew={canEditRecords ? novoNegocio : undefined} onDelete={canEditRecords ? deleteRecord : undefined} />
             </div>
           )}
 
@@ -457,7 +496,7 @@ export default function ProducaoPage() {
           </div>
 
           {!isMobile && (
-            <DetailTableBlock tableData={tableData} tableColumns={tableColumns} searchTerm={searchTerm} setSearchTerm={setSearchTerm} toggleSort={toggleSort} SortIcon={SortIcon} exportCSV={exportCSV} openEditor={canEditRecords ? openEditor : undefined} />
+            <DetailTableBlock tableData={tableData} tableColumns={tableColumns} searchTerm={searchTerm} setSearchTerm={setSearchTerm} toggleSort={toggleSort} SortIcon={SortIcon} exportCSV={exportCSV} openEditor={canEditRecords ? openEditor : undefined} onNew={canEditRecords ? novoNegocio : undefined} onDelete={canEditRecords ? deleteRecord : undefined} />
           )}
         </div>
       </div>
@@ -465,10 +504,12 @@ export default function ProducaoPage() {
   );
 }
 
-function DetailTableBlock({ tableData, tableColumns, searchTerm, setSearchTerm, toggleSort, SortIcon, exportCSV, openEditor }: {
+function DetailTableBlock({ tableData, tableColumns, searchTerm, setSearchTerm, toggleSort, SortIcon, exportCSV, openEditor, onNew, onDelete }: {
   tableData: any[]; tableColumns: [SortKey, string][]; searchTerm: string; setSearchTerm: (v: string) => void;
   toggleSort: (k: SortKey) => void; SortIcon: React.FC<{ col: SortKey }>; exportCSV: () => void;
   openEditor?: (id: string) => void;
+  onNew?: () => void;
+  onDelete?: (id: string) => Promise<unknown> | void;
 }) {
   return (
     <div className="bg-card border border-border rounded-lg">
@@ -479,9 +520,15 @@ function DetailTableBlock({ tableData, tableColumns, searchTerm, setSearchTerm, 
             <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground" />
             <Input placeholder="Pesquisar..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="h-7 pl-7 text-[11px]" />
           </div>
+          <ImportarButton />
           <Button variant="outline" size="sm" className="h-7 gap-1 text-[11px]" onClick={exportCSV}>
             <Download className="h-3 w-3" />CSV
           </Button>
+          {onNew && (
+            <Button size="sm" className="h-7 gap-1 text-[11px]" onClick={onNew}>
+              <Plus className="h-3 w-3" />Novo negócio
+            </Button>
+          )}
         </div>
       </div>
       <div className="overflow-auto max-h-[60vh] relative">
@@ -493,6 +540,7 @@ function DetailTableBlock({ tableData, tableColumns, searchTerm, setSearchTerm, 
                   <span className="inline-flex items-center">{label}<SortIcon col={key} /></span>
                 </th>
               ))}
+              {onDelete && <th className="h-9 w-8 bg-card" aria-label="Ações" />}
             </tr>
           </thead>
           <tbody>
@@ -512,7 +560,7 @@ function DetailTableBlock({ tableData, tableColumns, searchTerm, setSearchTerm, 
                 <td className="px-3 py-1 whitespace-nowrap">{formatDate(r.dmat)}</td>
                 <td className="px-3 py-1 whitespace-nowrap">{formatDate(r.date298)}</td>
                 <td className="px-3 py-1 whitespace-nowrap">{formatDate(r.dfat)}</td>
-                <td className="px-3 py-1 whitespace-nowrap">{formatDate(r.app)}</td>
+                {onDelete && <td className="px-2 py-1 text-right">{r.id && <RowDeleteButton onDelete={() => onDelete(r.id)} />}</td>}
               </tr>
             ))}
           </tbody>

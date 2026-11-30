@@ -1,20 +1,23 @@
 import { Link, useLocation } from 'react-router-dom';
-import { BarChart3, TrendingUp, Briefcase, Menu, X, Database, CalendarDays, CalendarClock, Filter, LogOut, Calculator, Users, Droplets, Building2, UserCog, Archive, Settings, Target, Car, CarFront, ClipboardList, Handshake, ChevronDown, type LucideIcon } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
-import { getCurrentWeek } from '@/lib/excel-parser';
+import { BarChart3, TrendingUp, Briefcase, Menu, X, Database, CalendarDays, CalendarClock, Filter, Calculator, Users, Droplets, Building2, Package, UserCog, Archive, Target, Car, CarFront, ClipboardList, Handshake, Lightbulb, ScrollText, Sparkles, ChevronDown, Coins, ShieldCheck, CreditCard, LayoutDashboard, Smile, Wrench, type LucideIcon } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { useProspec } from '@/contexts/ProspecContext';
 import { AREAS, TABS, ARCHIVED_TAB_KEYS, navAreaFor } from '@/lib/permissions';
 import { useState, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
+import { InstallBanner } from '@/components/InstallBanner';
+import { ViewAsBanner } from '@/components/ViewAsBanner';
+import { UserMenu } from '@/components/UserMenu';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { seasonalFlags } from '@/lib/seasonal';
 import { NotificationBell } from '@/components/NotificationBell';
+import { CartaoGoReminder } from '@/components/CartaoGoReminder';
 import { client } from '@/clients';
 
 /* Ícone por tab (a camada de dados em permissions.ts mantém-se sem deps de UI). */
 const TAB_ICONS: Record<string, LucideIcon> = {
+  painel: LayoutDashboard,
   retails: BarChart3,
   funil: Filter,
   producao: TrendingUp,
@@ -24,22 +27,33 @@ const TAB_ICONS: Record<string, LucideIcon> = {
   escala: CalendarDays,
   vendedores: Users,
   demos: CarFront,
+  multas: Coins,
+  bimby: Smile,
   prospecao: Target,
   wip: ClipboardList,
-  'objetivos-vu': Target,
+  objetivos: Target,
   'funil-vu': Filter,
   angariacao: Handshake,
   stock: Car,
   'escala-vu': CalendarDays,
   lavagem: Droplets,
   instalacoes: Building2,
+  produto: Package,
+  contratos: Wrench,
+  marketing: Sparkles,
+  seguros: ShieldCheck,
+  ccgo: CreditCard,
   dados: Database,
   arquivo: Archive,
   utilizadores: UserCog,
+  sugestoes: Lightbulb,
+  logs: ScrollText,
 };
 
-/* Sempre disponível (área pessoal, fora da matriz de permissões). */
-const SETTINGS_NAV_ITEM = { path: '/definicoes', label: 'DEFINIÇÕES', icon: Settings };
+/* Definições: área pessoal, fora da matriz de permissões. Abre-se pelo menu do
+ * utilizador (canto superior direito); aqui só serve o título do cabeçalho. */
+const SETTINGS_PATH = '/definicoes';
+const SETTINGS_LABEL = 'DEFINIÇÕES';
 
 const ARCHIVED = new Set(ARCHIVED_TAB_KEYS);
 
@@ -50,7 +64,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const { overdue: prospecOverdue } = useProspec();
   const isMobile = useIsMobile();
   const [sidebarOpen, setSidebarOpen] = useState(!isMobile);
-  const week = getCurrentWeek();
   const season = seasonalFlags();
 
   // Navegação agrupada por área macro. Exclui os tabs arrumados no Arquivo e os
@@ -176,21 +189,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               </div>
             );
           })}
-
-          {/* Definições — sempre visível (área pessoal). */}
-          <div className="pt-2 mt-2 border-t border-white/10">
-            <Link
-              to={SETTINGS_NAV_ITEM.path}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded text-sm font-medium transition-colors ${
-                location.pathname === SETTINGS_NAV_ITEM.path
-                  ? 'bg-brand-primary text-white'
-                  : 'text-white/60 hover:text-white hover:bg-white/5'
-              }`}
-            >
-              <SETTINGS_NAV_ITEM.icon className="h-4 w-4" />
-              {SETTINGS_NAV_ITEM.label}
-            </Link>
-          </div>
         </nav>
         <div className="px-4 py-3 border-t border-white/10">
           <span className="text-[10px] text-white/40 uppercase tracking-wider">{client.tagline}</span>
@@ -198,6 +196,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0">
+        <ViewAsBanner />
         <header className="h-11 border-b border-border bg-card flex items-center justify-between px-3 sm:px-4 flex-shrink-0">
           <div className="flex items-center gap-2 sm:gap-3">
             <button onClick={() => setSidebarOpen(!sidebarOpen)} className="text-muted-foreground hover:text-foreground">
@@ -210,19 +209,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               )}
             </button>
             <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-              {(location.pathname === SETTINGS_NAV_ITEM.path ? SETTINGS_NAV_ITEM.label : null)
+              {(location.pathname === SETTINGS_PATH ? SETTINGS_LABEL : null)
                 || TABS.find(t => t.path === location.pathname)?.label
                 || 'Dashboard'}
             </span>
           </div>
 <div className="flex items-center gap-2.5">
             <NotificationBell />
-            <div className="text-[10px] sm:text-xs font-semibold text-primary bg-primary/10 px-2 py-1 rounded">
-              Semana {week}{season.fridayPM && <span className="hidden sm:inline"> · Bom fim de semana 🎉</span>}
-            </div>
-            <button onClick={() => supabase.auth.signOut()} className="text-muted-foreground hover:text-foreground">
-              <LogOut className="h-4 w-4" />
-            </button>
+            <UserMenu />
           </div>
         </header>
 
@@ -236,6 +230,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           {children}
         </main>
       </div>
+      <InstallBanner />
+      <CartaoGoReminder />
     </div>
   );
 }

@@ -1,24 +1,34 @@
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/App';
 import { usePermissions } from '@/contexts/PermissionsContext';
+import { canonicalLocal, locaisDoPerfil, locaisDoGrupo } from '@/lib/locations';
 import {
   Search, X, MapPin, Gauge, Calendar, ExternalLink, Share2, Copy,
-  ChevronUp, ChevronDown, ChevronsUpDown, ChevronLeft, ChevronRight, RotateCcw, ImageOff,
-  Camera, Trash2, Loader2,
+  ChevronUp, ChevronDown, ChevronsUpDown, RotateCcw, ImageOff,
+  Camera, Trash2, Loader2, Plus, Archive, Lock, LayoutGrid, Table2, SlidersHorizontal,
 } from 'lucide-react';
 import { toBlob } from 'html-to-image';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { client } from '@/clients';
-import DescontosMaxTable from '@/components/DescontosMaxTable';
-import { chassisCurto, formatMatricula, matriculaCompacta, parseNum } from '@/lib/viaturaFormat';
+import { chassisCurto, formatMatricula, matriculaCompacta, pesquisaCorresponde } from '@/lib/viaturaFormat';
 import { calcPricing, tipoFlags, type Pricing, type PricingInputs, type Tipo } from '@/lib/demoPricing';
+import PrecosDialog from '@/components/demos/PrecosDialog';
+import { comissaoTotalFixa } from '@/lib/demo-comissao';
+import VendidasPanel from '@/components/demos/VendidasPanel';
+import CartaoViatura, { type CartaoVM } from '@/components/demos/CartaoViatura';
+import { chip, btnPrimary, btnSecondary, btnGhost } from '@/lib/chip';
+import { TIPOS_NEGOCIO, MARCAS, TODAS, TODOS, tipoNegocio, marcasDe, opcoesFiltro, concessaoInicial } from '@/lib/viaturasFiltros';
 
 /* ── Parque de demonstradores (VN · Demos) ────────────────────────────────────
- * Consulta, apenas leitura, do parque de viaturas partilhado com a plataforma
- * Caetano (mesmo Supabase, tabela `viaturas`). Os preços são recalculados em
- * runtime a partir de `inputs`, segundo o racional do Excel "PARQUE BMW"
- * (ver lib/demoPricing.ts) — a tabela mostra a decomposição completa.
+ * Parque de viaturas (tabela `viaturas`, ainda partilhada com a plataforma Caetano).
+ * A tabela mostra as mesmas colunas a todos os perfis (identificação, PVP, PVP Desc, PVP s/IVA).
+ * Os preços são recalculados em runtime a partir de `inputs`, segundo o racional do Excel
+ * "PARQUE BMW" (ver lib/demoPricing.ts). Os economics (custo, descontos, margem) vivem na
+ * janela da viatura (components/demos/PrecosDialog.tsx), que abre ao clicar na linha para o
+ * administrador e para quem tem 'demos:precos' (nas viaturas do seu local); os restantes
+ * abrem o cartão de partilha.
  * ──────────────────────────────────────────────────────────────────────────── */
 
 interface Viatura {
@@ -33,6 +43,7 @@ interface Viatura {
   local: unknown;
   marca: string | null;
   estado_negocio: string | null;
+  iva_dedutivel?: boolean | null;
   link_fotos: string | null;
   observacoes: string | null;
   kms: number | null;
@@ -58,6 +69,9 @@ function getArr(v: unknown): string[] {
   return [];
 }
 
+/* Locais de uma viatura em nomes canónicos ("Caetano Aveiro" e "Aveiro" são o mesmo). */
+const localsOfRow = (r: { local: unknown }): string[] => getArr(r.local).map(l => canonicalLocal(l) ?? l);
+
 function getInps(v: unknown): PricingInputs {
   if (!v) return { ...TEMPLATE_INPUTS };
   if (typeof v === 'string') {
@@ -72,14 +86,29 @@ function idadeDias(dataMatricula: string | null): number {
   return diff > 0 ? Math.floor(diff / (1000 * 60 * 60 * 24)) : 0;
 }
 
-/* Só demonstradores (VD) e carros: sem viaturas usadas (VU) nem motas. Mesma regra
- * da Caetano Sales Force: é VU só com estado_negocio 'VU', o resto conta como VD. */
-const isMota = (v: Viatura) => getArr(v.marca).some(m => m.trim().toLowerCase().includes('motorrad'));
-const isDemo = (v: Viatura) => v.estado_negocio !== 'VU' && !isMota(v);
-
 function isReservado(v: Viatura): boolean {
   return !!v.reserva_expira && new Date(v.reserva_expira).getTime() > Date.now();
 }
+
+function cartaoVM(r: Row, capa: string | undefined): CartaoVM {
+  return {
+    chassis: r.chassis,
+    modelo: r.modelo ?? '', versao: r.versao ?? '',
+    matricula: r.matricula ? formatMatricula(r.matricula) : '',
+    local: r._local === '—' ? '' : r._local, negocio: r._negocio,
+    marca: r._marcas.join(', '),
+    tecnologia: r._tipologia.join('/'),
+    dataMatricula: r.data_matricula ? new Date(r.data_matricula).toLocaleDateString('pt-PT') : '',
+    idade: r._idade, pvp: r._p.pvp, pvpDesc: r._p.pvp_desc,
+    bsiIncluido: r._inps.bsi > 0,
+    comissao: r._comissao, premio: r._premio,
+    reservado: isReservado(r), reservaAte: fmtReserva(r.reserva_expira), reservaPor: r.reserva_user ?? '',
+    capa,
+  };
+}
+
+const fmtReserva = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
 
 const eur = (n: number | null | undefined) =>
   (n || 0).toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
@@ -87,22 +116,41 @@ const eur0 = (n: number | null | undefined) =>
   (n || 0).toLocaleString('pt-PT', { maximumFractionDigits: 0 }) + ' €';
 const perc = (n: number | null | undefined) =>
   ((n || 0) * 100).toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' %';
-const perc1 = (n: number | null | undefined) =>
-  ((n || 0) * 100).toLocaleString('pt-PT', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
-
 interface Row extends Viatura {
   _inps: PricingInputs; _p: Pricing; _idade: number;
   _local: string; _tipologia: string[]; _tipo: Tipo;
+  _negocio: 'VD' | 'VU'; _marcas: string[];
+  /** Comissão fixa por modelo (+25 € se BEV) (só VD de automóvel); null se o modelo não consta da tabela. */
+  _comissao: number | null;
+  /** Prémio de venda (€) que acresce à comissão; 0 = sem prémio. Vem de demos_premios. */
+  _premio: number;
+}
+
+function buildRow(v: Viatura): Row {
+  const tipologia = getArr(v.tipologia);
+  const tipo = tipoFlags(tipologia);
+  const inps = getInps(v.inputs);
+  return {
+    ...v,
+    _inps: inps,
+    _p: calcPricing(inps, tipo),
+    _idade: idadeDias(v.data_matricula),
+    _local: getArr(v.local).join(', ') || '—',
+    _tipologia: tipologia,
+    _tipo: tipo,
+    _negocio: tipoNegocio(v.estado_negocio),
+    _marcas: marcasDe(getArr(v.marca)),
+    _comissao: tipoNegocio(v.estado_negocio) === 'VD' && !marcasDe(getArr(v.marca)).some(m => /motorrad/i.test(m))
+      ? comissaoTotalFixa(v.modelo, v.versao, tipo.bev) : null,
+    _premio: 0,
+  };
 }
 
 /* ── Colunas (espelham o Excel "PARQUE BMW") ──────────────────────────────── */
-type Group = 'id' | 'preco' | 'desc' | 'custo' | 'venda';
-/* Grupos colapsáveis: colapsados, mostram só a coluna-resumo (summary). */
-const GROUPS: { key: Group; label: string; collapsible?: boolean }[] = [
+type Group = 'id' | 'preco' | 'venda';
+const GROUPS: { key: Group; label: string }[] = [
   { key: 'id', label: 'Viatura' },
-  { key: 'preco', label: 'Preços', collapsible: true },
-  { key: 'desc', label: 'Descontos / apoios', collapsible: true },
-  { key: 'custo', label: 'Margem', collapsible: true },
+  { key: 'preco', label: 'Preço' },
   { key: 'venda', label: 'Venda' },
 ];
 
@@ -115,31 +163,11 @@ interface Col {
   sort: (r: Row) => string | number;
   cell: (r: Row, reservado: boolean) => ReactNode;
   cls?: string;
-  /** Coluna que se mantém visível com o grupo colapsado. */
-  summary?: boolean;
-  /** Campo editável localmente (simulação — nunca é gravado). */
-  edit?: { field: EditField; kind: 'pct' | 'eur' };
+  /** Realce do cabeçalho da coluna (informação a que quem consulta deve prestar atenção). */
+  headCls?: string;
 }
 
-/* Campos que se podem simular na tabela. Só em memória: nada é escrito no Supabase. */
-type EditField = 'mgb' | 'esf' | 'pac' | 'dem' | 'sup' | 'depreciacoes' | 'pvp_desc';
-type Overrides = Record<string, Partial<Record<EditField, number>>>;
 
-/* Descontos/apoios, custo e margem: só o administrador. A base de dados (demos_viaturas)
- * já nem envia estes valores aos restantes; isto evita colunas vazias na tabela. */
-const ADMIN_ONLY_GROUPS: Group[] = ['desc', 'custo'];
-
-/* Só há margem com preço de venda e custo conhecidos (sem PVB o custo não tem significado). */
-const temMargem = (r: Row) => r._p.pvp_desc > 0 && r._inps.pvb > 0;
-
-const muted = (v: number, fmt: (n: number) => string) =>
-  v ? fmt(v) : <span className="text-muted-foreground/40">—</span>;
-const money = (get: (r: Row) => number): Pick<Col, 'align' | 'sort' | 'cell' | 'cls'> => ({
-  align: 'right', sort: get, cell: r => muted(get(r), eur0), cls: 'text-muted-foreground',
-});
-const pct = (get: (r: Row) => number): Pick<Col, 'align' | 'sort' | 'cell' | 'cls'> => ({
-  align: 'right', sort: get, cell: r => muted(get(r), perc1), cls: 'text-muted-foreground',
-});
 const text = (get: (r: Row) => string | null): Pick<Col, 'sort' | 'cell'> => ({
   sort: r => (get(r) ?? '').toLowerCase(), cell: r => get(r) || '—',
 });
@@ -154,6 +182,16 @@ const COLS: Col[] = [
     key: 'local', label: 'Local', group: 'id', align: 'center',
     sort: r => r._local.toLowerCase(),
     cell: r => <span className="px-1.5 py-0.5 rounded bg-muted text-muted-foreground text-[10px] font-semibold border border-border">{r._local}</span>,
+  },
+  {
+    key: 'negocio', label: 'Tipo / Marca', group: 'id', align: 'center',
+    sort: r => `${r._negocio} ${r._marcas.join(' ')}`.toLowerCase(),
+    cell: r => (
+      <span className="inline-flex items-center gap-1">
+        <span className={`px-1.5 py-0.5 rounded border text-[9px] font-black ${r._negocio === 'VU' ? 'bg-amber-500/10 text-amber-700 border-amber-500/30 dark:text-amber-400' : 'bg-brand-primary/10 text-brand-primary border-brand-primary/20'}`}>{r._negocio}</span>
+        {r._marcas.some(m => m !== 'BMW') && <span className="text-[9px] font-semibold text-muted-foreground">{r._marcas.filter(m => m !== 'BMW').join(', ')}</span>}
+      </span>
+    ),
   },
   { key: 'modelo', label: 'Modelo', group: 'id', ...text(r => r.modelo), cell: () => null /* render dedicado */ },
   { key: 'versao', label: 'Versão', group: 'id', ...text(r => r.versao), cls: 'text-muted-foreground' },
@@ -182,50 +220,40 @@ const COLS: Col[] = [
     },
   },
 
-  { key: 'pvb', label: 'PVB', title: 'Preço base', group: 'preco', ...money(r => r._inps.pvb) },
-  { key: 'opc', label: 'OPC', title: 'Opcionais', group: 'preco', ...money(r => r._inps.opc) },
-  { key: 'bsi', label: 'BSI', group: 'preco', ...money(r => r._inps.bsi) },
-  { key: 'pen', label: '%', title: 'Penetração de opcionais (OPC / PVB)', group: 'preco', ...pct(r => r._p.penetracao) },
-  { key: 'eco', label: 'ECO', group: 'preco', ...money(r => r._inps.eco) },
-  { key: 'leg', label: 'LEG/TR', title: 'Legalização / transporte', group: 'preco', ...money(r => r._inps.leg) },
-  { key: 'isv', label: 'ISV', group: 'preco', ...money(r => r._inps.isv) },
   {
     key: 'pvp', label: 'PVP', title: '(PVB + OPC + BSI + ECO + LEG/TR + ISV) × 1,23', group: 'preco', align: 'right',
-    sort: r => r._p.pvp, cls: 'text-muted-foreground line-through', summary: true,
+    sort: r => r._p.pvp, cls: 'text-muted-foreground line-through',
     cell: r => r._p.pvp > 0 ? eur0(r._p.pvp) : '—',
   },
 
-  { key: 'mgb', label: 'MGB', group: 'desc', ...pct(r => r._inps.mgb), edit: { field: 'mgb', kind: 'pct' } },
-  { key: 'esf', label: 'ESF', group: 'desc', ...pct(r => r._inps.esf), edit: { field: 'esf', kind: 'pct' } },
-  { key: 'pac', label: 'PAC', group: 'desc', ...pct(r => r._inps.pac), edit: { field: 'pac', kind: 'pct' } },
-  { key: 'dem', label: 'DEM', group: 'desc', ...pct(r => r._inps.dem), edit: { field: 'dem', kind: 'pct' } },
-  { key: 'sup', label: 'SUP', group: 'desc', ...pct(r => r._inps.sup), edit: { field: 'sup', kind: 'pct' } },
   {
-    key: 'dsc', label: 'DSC €', title: '(PVB + OPC) × (MGB + ESF + PAC + DEM + SUP)', group: 'desc', align: 'right',
-    sort: r => r._p.desc_eur, cls: 'text-red-600 font-medium', summary: true,
-    cell: r => r._p.desc_eur ? eur0(r._p.desc_eur) : <span className="text-muted-foreground/40">—</span>,
+    key: 'reserva', label: 'Reserva', title: 'Reserva de 24 h pelo chefe de vendas', group: 'venda', align: 'center',
+    sort: r => (isReservado(r) ? new Date(r.reserva_expira as string).getTime() : 0),
+    cell: () => null /* render dedicado (botão) */,
   },
-
-  {
-    key: 'p_custo', label: 'P Custo', title: '(PVB + OPC − DSC + ECO + LEG/TR + ISV) × 1,23', group: 'custo', align: 'right',
-    sort: r => r._p.p_custo, cls: 'text-foreground font-medium',
-    cell: r => r._p.p_custo > 0 ? eur0(r._p.p_custo) : '—',
-  },
-  { key: 'dep', label: 'DEP', title: 'Depreciações', group: 'custo', ...money(r => r._inps.depreciacoes), edit: { field: 'depreciacoes', kind: 'eur' } },
-  {
-    key: 'margem', label: 'Margem', title: 'PVP DESC − P Custo + DEP', group: 'custo', align: 'right',
-    sort: r => (temMargem(r) ? r._p.margem : -Infinity), summary: true,
-    cell: r => temMargem(r)
-      ? <span className={`font-bold ${r._p.margem < 0 ? 'text-red-600' : 'text-green-600'}`}>{eur0(r._p.margem)}</span>
-      : <span className="text-muted-foreground/40">—</span>,
-  },
-
   {
     key: 'pvp_desc', label: 'PVP Desc', title: 'Preço de venda (com IVA)', group: 'venda', align: 'right',
-    sort: r => r._p.pvp_desc, edit: { field: 'pvp_desc', kind: 'eur' },
+    sort: r => r._p.pvp_desc,
     cell: (r, reservado) => r._p.pvp_desc > 0
       ? <span className={`font-bold ${reservado ? 'text-red-600' : 'text-brand-primary'}`}>{eur0(r._p.pvp_desc)}</span>
       : '—',
+  },
+  {
+    key: 'comissao', label: '★ Comissão', title: 'Comissão fixa por modelo + prémio de venda (se existir)', group: 'venda', align: 'right',
+    headCls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-b-2 border-emerald-500/60',
+    sort: r => (r._comissao ?? 0) + r._premio,
+    cell: r => {
+      const total = (r._comissao ?? 0) + r._premio;
+      if (total <= 0) return <span className="text-muted-foreground/40">—</span>;
+      return r._premio > 0 ? (
+        <span className="inline-flex flex-col items-end leading-tight rounded-md border border-orange-500/60 bg-orange-500/15 px-2 py-1">
+          <span className="text-sm font-black text-orange-600 dark:text-orange-400">{eur0(total)}</span>
+          <span className="text-[9px] font-semibold text-muted-foreground">{r._comissao ? `${eur0(r._comissao)} + ` : ''}{eur0(r._premio)} prémio</span>
+        </span>
+      ) : (
+        <span className="inline-block rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-sm font-black text-emerald-700 dark:text-emerald-400">{eur0(total)}</span>
+      );
+    },
   },
   {
     key: 'pvp_siva', label: 'PVP s/IVA', title: 'xEV/BEV: PVP DESC / 1,23 (IVA dedutível) · ICE: PVP DESC', group: 'venda', align: 'right',
@@ -234,82 +262,17 @@ const COLS: Col[] = [
   },
 ];
 
-const DESC_FIRST = new Set(['pvp', 'pvp_desc', 'pvp_siva', 'margem', 'idade', 'dsc', 'p_custo']);
+const DESC_FIRST = new Set(['pvp', 'pvp_desc', 'pvp_siva', 'idade', 'comissao']);
 
 /* Primeira coluna de cada grupo leva separador vertical. */
 const groupStarts = (cols: Col[]) => new Set(cols.filter((c, i) => i > 0 && cols[i - 1].group !== c.group).map(c => c.key));
 
-const COLLAPSE_KEY = 'demos.collapsedGroups';
 const MODELO_W_KEY = 'demos.modeloWidth';
 const MODELO_W_DEFAULT = 88;
 const clampModeloW = (w: number) => Math.min(320, Math.max(56, Math.round(w)));
 function loadModeloW(): number {
   try { const v = Number(localStorage.getItem(MODELO_W_KEY)); return v ? clampModeloW(v) : MODELO_W_DEFAULT; } catch { return MODELO_W_DEFAULT; }
 }
-function loadCollapsed(): Set<Group> {
-  try { return new Set(JSON.parse(localStorage.getItem(COLLAPSE_KEY) ?? '[]') as Group[]); } catch { return new Set(); }
-}
-
-/* Aplica as simulações locais a uma linha e recalcula o pricing. */
-function applyOverrides(r: Row, o: Overrides[string] | undefined): Row {
-  if (!o || Object.keys(o).length === 0) return r;
-  const inps = { ...r._inps, ...o };
-  return { ...r, _inps: inps, _p: calcPricing(inps, r._tipo) };
-}
-
-/* Célula editável: clique para editar; Enter/fora confirma, Esc cancela, vazio repõe o original. */
-function EditableCell({ value, kind, edited, onCommit, children }: {
-  value: number;
-  kind: 'pct' | 'eur';
-  edited: boolean;
-  onCommit: (v: number | null) => void;
-  children: ReactNode;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const toText = (v: number) => kind === 'pct'
-    ? String(Math.round(v * 100 * 100) / 100).replace('.', ',')
-    : String(Math.round(v * 100) / 100).replace('.', ',');
-  const commit = () => {
-    if (draft === null) return;
-    const t = parseNum(draft, kind);
-    setDraft(null);
-    if (t === '') { onCommit(null); return; }
-    const n = Number(t);
-    if (!isFinite(n)) { toast.error('Valor inválido.'); return; }
-    onCommit(kind === 'pct' ? n / 100 : n);
-  };
-  if (draft !== null) {
-    return (
-      <input
-        autoFocus
-        inputMode="decimal"
-        value={draft}
-        onClick={e => e.stopPropagation()}
-        onChange={e => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={e => {
-          if (e.key === 'Enter') commit();
-          if (e.key === 'Escape') setDraft(null);
-        }}
-        className="w-20 px-1.5 py-0.5 text-xs text-right bg-background border border-brand-primary rounded focus:outline-none focus:ring-1 focus:ring-brand-primary"
-        placeholder={kind === 'pct' ? '%' : '€'}
-      />
-    );
-  }
-  return (
-    <button
-      type="button"
-      onClick={e => { e.stopPropagation(); setDraft(value ? toText(value) : ''); }}
-      title={edited ? 'Valor simulado (não gravado) — clique para editar; apague para repor' : 'Clique para simular (não é gravado)'}
-      className={`px-1 -mx-1 rounded border border-dashed transition-colors ${
-        edited ? 'border-amber-500/60 bg-amber-500/10 text-amber-700 dark:text-amber-400' : 'border-transparent hover:border-border'
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
-
 function AgeBadge({ dias }: { dias: number }) {
   const cls = dias <= 90
     ? 'border-green-500/40 text-green-600 bg-green-500/10'
@@ -332,17 +295,29 @@ function ChipFilter({ label, options, selected, onToggle, onClear }: {
   onClear: () => void;
 }) {
   if (options.length === 0) return null;
-  const chip = (on: boolean) =>
-    `px-3 py-1 text-[11px] font-semibold rounded-md border transition-colors ${
-      on ? 'bg-brand-primary text-white border-brand-primary' : 'bg-background text-muted-foreground border-border hover:text-foreground hover:border-brand-primary/50'
-    }`;
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">{label}</span>
       <div className="flex flex-wrap gap-1.5">
-        <button onClick={onClear} aria-pressed={selected.size === 0} className={chip(selected.size === 0)}>Todas</button>
+        <button type="button" onClick={onClear} aria-pressed={selected.size === 0} className={chip(selected.size === 0)}>Todas</button>
         {options.map(o => (
-          <button key={o} onClick={() => onToggle(o)} aria-pressed={selected.has(o)} className={chip(selected.has(o))}>{o}</button>
+          <button key={o} type="button" onClick={() => onToggle(o)} aria-pressed={selected.has(o)} className={chip(selected.has(o))}>{o}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* Filtro de escolha única em botões ("Todas" ou uma opção), como na Gestão VD. */
+function PillFilter({ label, todos, options, value, onChange, divider }: {
+  label: string; todos: string; options: string[]; value: string; onChange: (v: string) => void; divider?: boolean;
+}) {
+  return (
+    <div className={`flex flex-col gap-1.5 ${divider ? 'lg:border-l lg:border-border lg:pl-4' : ''}`}>
+      <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">{label}</span>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label={label}>
+        {[todos, ...options].map(o => (
+          <button key={o} type="button" onClick={() => onChange(o)} aria-pressed={value === o} className={chip(value === o)}>{o}</button>
         ))}
       </div>
     </div>
@@ -351,69 +326,98 @@ function ChipFilter({ label, options, selected, onToggle, onClear }: {
 
 export default function DemosPage() {
   const { session } = useAuth();
-  const { canEdit, isAdmin } = usePermissions();
-  const groups = useMemo(() => GROUPS.filter(g => isAdmin || !ADMIN_ONLY_GROUPS.includes(g.key)), [isAdmin]);
-  const cols = useMemo(() => COLS.filter(c => isAdmin || !ADMIN_ONLY_GROUPS.includes(c.group)), [isAdmin]);
+  const { canEdit, isAdmin, me, capabilities } = usePermissions();
+  const groups = GROUPS;
+  const cols = COLS;
+  // Janela de preço (economics): administrador, ou 'demos:precos' nas viaturas dos locais da pessoa
+  // (a base de dados valida). Os restantes abrem o cartão. Sem a migração, só o cartão.
+  const meusLocais = useMemo(() => locaisDoPerfil(me?.local), [me?.local]);
+  const podeGerirPrecos = (r: Pick<Row, 'local'>) => {
+    if (!capabilities.demosPrecos) return false;
+    if (isAdmin) return true;
+    if (!canEdit('demos:precos')) return false;
+    const ls = localsOfRow(r);
+    return ls.length > 0 && ls.every(l => meusLocais.includes(l));
+  };
+  // Adicionar viaturas ('demos:inserir-viaturas', nos seus locais) e arquivar/consultar vendidas
+  // ('demos:precos', nas do seu local): a base de dados valida; aqui só se decide o que mostrar.
+  const podeAdicionar = capabilities.demosGestao && (isAdmin || canEdit('demos:inserir-viaturas'));
+  const podeArquivo = capabilities.demosGestao && (isAdmin || canEdit('demos:precos'));
+  const [vista, setVista] = useState<'parque' | 'vendidas'>('parque');
+  // Reservar por 24 h ('demos:reservar', nas viaturas do seu local; a base de dados valida).
+  const podeReservar = capabilities.demosReservas && (isAdmin || canEdit('demos:reservar'));
+  const podeReservarRow = (r: Pick<Row, 'local'>) => {
+    if (!podeReservar) return false;
+    if (isAdmin) return true;
+    const ls = localsOfRow(r);
+    return ls.length > 0 && ls.every(l => meusLocais.includes(l));
+  };
+  // A listagem pode ver-se em tabela ou em cartões: telemóvel abre em cartões, ecrã grande em tabela (a escolha fica guardada).
+  const isMobile = useIsMobile();
+  const [modo, setModo] = useState<'cartoes' | 'tabela' | null>(() => {
+    try { const v = localStorage.getItem('demos.modo'); return v === 'tabela' || v === 'cartoes' ? v : null; } catch { return null; }
+  });
+  const emCartoes = (modo ?? (isMobile ? 'cartoes' : 'tabela')) === 'cartoes';
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
+  const [fDestaque, setFDestaque] = useState<string>(TODAS);
+  const escolherModo = (m: 'cartoes' | 'tabela') => {
+    setModo(m);
+    try { localStorage.setItem('demos.modo', m); } catch { /* sem storage */ }
+  };
+  const [novaOpen, setNovaOpen] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
   const [capas, setCapas] = useState<Record<string, string>>({});
+  // Prémios de venda (demos_premios). `premiosOk` = a tabela existe (migração aplicada): só então se edita.
+  const [premios, setPremios] = useState<Record<string, number>>({});
+  const [premiosOk, setPremiosOk] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  // Filtros em chips de seleção múltipla (vazio = todos), como no Caetano Sales Force.
-  const [fMarcas, setFMarcas] = useState<Set<string>>(new Set());
+  // Filtros de escolha única (Concessão, Tipo, Marca), como na Gestão VD da Sales Force.
+  // Por defeito, o parque abre na concessão do perfil (escolhida em Utilizadores), se for só uma.
+  const [fLocal, setFLocal] = useState<string>(() => concessaoInicial(locaisDoPerfil(me?.local)));
+  const [fTipo, setFTipo] = useState<string>(TODOS);
+  const [fMarca, setFMarca] = useState<string>(TODAS);
   const [fModelos, setFModelos] = useState<Set<string>>(new Set());
-  // Por defeito, o parque abre filtrado por Aveiro.
-  const [fLocais, setFLocais] = useState<Set<string>>(new Set(['Aveiro']));
   const localInit = useRef(false);
   const [fTipologia, setFTipologia] = useState<Set<string>>(new Set());
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(null);
   const [selectedChassis, setSelectedChassis] = useState<string | null>(null);
-  // Simulações locais (MGB, ESF, PAC, DEM, SUP, DEP, PVP Desc) — só em memória, nunca gravadas.
-  const [overrides, setOverrides] = useState<Overrides>({});
-  const [collapsed, setCollapsed] = useState<Set<Group>>(loadCollapsed);
+  const [precosChassis, setPrecosChassis] = useState<string | null>(null);
   const [modeloW, setModeloW] = useState<number>(loadModeloW);
 
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      setLoading(true);
-      // demos_viaturas() só devolve descontos, custo e margem ao administrador.
-      // Sem a função (migração 20261012120000 por aplicar) lê-se a tabela, como antes.
-      let viaturasQ = await supabase.rpc('demos_viaturas');
-      if (viaturasQ.error && (viaturasQ.error as { code?: string }).code === 'PGRST202') {
-        console.warn('demos_viaturas() em falta na base de dados: a ler a tabela viaturas. Aplicar a migração 20261012120000.');
-        viaturasQ = await supabase.from('viaturas').select('*') as unknown as typeof viaturasQ;
-      }
-      const [viaturasRes, capasRes] = await Promise.all([
-        Promise.resolve(viaturasQ),
-        supabase.from('demo_capas').select('chassis, url'),
-      ]);
-      if (!alive) return;
-      if (viaturasRes.error) { setError(viaturasRes.error.message); setRows([]); setLoading(false); return; }
-      const mapped: Row[] = ((viaturasRes.data as Viatura[]) ?? []).filter(isDemo).map(v => {
-        const tipologia = getArr(v.tipologia);
-        const tipo = tipoFlags(tipologia);
-        const inps = getInps(v.inputs);
-        return {
-          ...v,
-          _inps: inps,
-          _p: calcPricing(inps, tipo),
-          _idade: idadeDias(v.data_matricula),
-          _local: getArr(v.local).join(', ') || '—',
-          _tipologia: tipologia,
-          _tipo: tipo,
-        };
-      });
-      const capaMap: Record<string, string> = {};
-      for (const c of (capasRes.data as { chassis: string; url: string }[]) ?? []) {
-        if (c.chassis && c.url) capaMap[c.chassis] = c.url;
-      }
-      setRows(mapped);
-      setCapas(capaMap);
-      setLoading(false);
-    })();
-    return () => { alive = false; };
+  const carregar = useCallback(async () => {
+    setLoading(true);
+    // demos_viaturas() só devolve descontos, custo e margem ao administrador (e a quem gere os preços do seu local).
+    // Sem a função (migração 20261012120000 por aplicar) lê-se a tabela, como antes.
+    let viaturasQ = await supabase.rpc('demos_viaturas');
+    if (viaturasQ.error && (viaturasQ.error as { code?: string }).code === 'PGRST202') {
+      console.warn('demos_viaturas() em falta na base de dados: a ler a tabela viaturas. Aplicar a migração 20261012120000.');
+      viaturasQ = await supabase.from('viaturas').select('*') as unknown as typeof viaturasQ;
+    }
+    const [viaturasRes, capasRes, premiosRes] = await Promise.all([
+      Promise.resolve(viaturasQ),
+      supabase.from('demo_capas').select('chassis, url'),
+      supabase.from('demos_premios').select('chassis, premio'),
+    ]);
+    if (viaturasRes.error) { setError(viaturasRes.error.message); setRows([]); setLoading(false); return; }
+    setError(null);
+    const capaMap: Record<string, string> = {};
+    for (const c of (capasRes.data as { chassis: string; url: string }[]) ?? []) {
+      if (c.chassis && c.url) capaMap[c.chassis] = c.url;
+    }
+    const premioMap: Record<string, number> = {};
+    for (const p of (premiosRes.data as { chassis: string; premio: number }[] | null) ?? []) {
+      if (p.chassis && Number(p.premio) > 0) premioMap[p.chassis] = Number(p.premio);
+    }
+    setPremios(premioMap);
+    setPremiosOk(!premiosRes.error);
+    setRows(((viaturasRes.data as Viatura[]) ?? []).map(buildRow));
+    setCapas(capaMap);
+    setLoading(false);
   }, []);
+
+  useEffect(() => { void carregar(); }, [carregar]);
 
   const handleCapaChange = (chassis: string, url: string | null) =>
     setCapas(prev => {
@@ -422,30 +426,67 @@ export default function DemosPage() {
       return next;
     });
 
-  const marcas = useMemo(() => [...new Set(rows.flatMap(r => getArr(r.marca)))].sort(), [rows]);
+  const opcoesLocal = useMemo(() => opcoesFiltro(locaisDoGrupo(), rows.flatMap(localsOfRow)), [rows]);
+  const opcoesTipo = useMemo(() => opcoesFiltro(TIPOS_NEGOCIO, rows.map(r => r._negocio)), [rows]);
+  const opcoesMarca = useMemo(() => opcoesFiltro(MARCAS, rows.flatMap(r => r._marcas)), [rows]);
   const modelos = useMemo(() => [...new Set(rows.map(r => (r.modelo ?? '').trim()).filter(Boolean))].sort(), [rows]);
-  const locais = useMemo(() => [...new Set(rows.flatMap(r => getArr(r.local)))].sort(), [rows]);
+  const locais = useMemo(() => [...new Set(rows.flatMap(localsOfRow))].sort(), [rows]);
   const tipologias = useMemo(() => [...new Set(rows.flatMap(r => r._tipologia))].sort(), [rows]);
 
-  // Se o parque não tiver "Aveiro" (default), limpa o filtro de local — só uma vez,
+  // Se o parque não tiver nenhuma viatura da concessão inicial, passa a "Todas" — só uma vez,
   // para não mostrar uma tabela vazia por causa do filtro inicial.
   useEffect(() => {
     if (localInit.current || rows.length === 0) return;
     localInit.current = true;
-    if (!locais.includes('Aveiro')) setFLocais(prev => (prev.has('Aveiro') ? new Set() : prev));
+    setFLocal(prev => (prev === TODAS || locais.includes(prev) ? prev : TODAS));
   }, [rows, locais]);
 
-  const viewRows = useMemo(() => rows.map(r => applyOverrides(r, overrides[r.chassis])), [rows, overrides]);
+  const viewRows = useMemo(() => rows.map(r => ({ ...r, _premio: premios[r.chassis] ?? 0 })), [rows, premios]);
   const selected = selectedChassis ? viewRows.find(r => r.chassis === selectedChassis) ?? null : null;
-  const nEdited = Object.values(overrides).filter(o => Object.keys(o).length > 0).length;
+  const precosRow = precosChassis ? viewRows.find(r => r.chassis === precosChassis) ?? null : null;
 
-  const setOverride = (chassis: string, field: EditField, v: number | null) =>
-    setOverrides(prev => {
-      const cur = { ...(prev[chassis] ?? {}) };
-      const original = rows.find(r => r.chassis === chassis)?._inps[field];
-      if (v === null || v === original) delete cur[field]; else cur[field] = v;
-      return { ...prev, [chassis]: cur };
-    });
+  // Preços gravados: atualiza a linha em memória (a base de dados já tem os valores novos).
+  const handlePrecosSaved = (chassis: string, changed: Partial<PricingInputs>) => {
+    setRows(prev => prev.map(r => r.chassis === chassis
+      ? buildRow({ ...r, inputs: { ...r._inps, ...changed } })
+      : r));
+    setPrecosChassis(null);
+  };
+
+  // Reservar / libertar: a base de dados valida quem pode e devolve a reserva gravada.
+  const [reservando, setReservando] = useState<string | null>(null);
+  const reservar = async (chassis: string, libertar: boolean) => {
+    setReservando(chassis);
+    const { data: res, error: err } = await supabase.rpc('demos_reservar_viatura', { p_chassis: chassis, p_libertar: libertar });
+    setReservando(null);
+    if (err) {
+      toast.error((err as { code?: string }).code === 'PGRST202'
+        ? 'A reserva ainda não está ativa na base de dados.'
+        : `Não foi possível ${libertar ? 'libertar' : 'reservar'}: ${err.message}`);
+      return;
+    }
+    const r = (res ?? {}) as { reserva_expira?: string | null; reserva_user?: string | null };
+    setRows(prev => prev.map(x => x.chassis === chassis
+      ? { ...x, reserva_expira: r.reserva_expira ?? null, reserva_user: r.reserva_user ?? null }
+      : x));
+    toast.success(libertar ? 'Reserva libertada.' : `Viatura reservada por 24 h (até ${fmtReserva(r.reserva_expira ?? null)}).`);
+  };
+
+  // Arquivar como vendida (como na Gestão VD): preço e dados ficam cristalizados em "Vendidas".
+  const arquivar = async (chassis: string) => {
+    const r = rows.find(x => x.chassis === chassis);
+    if (!r) return;
+    const nome = [r.modelo, r.versao].filter(Boolean).join(' ') || chassisCurto(chassis);
+    if (!window.confirm(`Marcar ${nome} como VENDIDA?\n\nOs dados e o preço atuais ficam arquivados em "Vendidas" e a viatura sai do parque ativo.`)) return;
+    const { error: err } = await supabase.rpc('demos_arquivar_viatura', { p_chassis: chassis });
+    if (err) {
+      toast.error(err.code === '42501' ? 'Sem permissão para arquivar esta viatura.' : `Não foi possível arquivar: ${err.message}`);
+      return;
+    }
+    setRows(prev => prev.filter(x => x.chassis !== chassis));
+    setPrecosChassis(null);
+    toast.success('Viatura arquivada em "Vendidas".');
+  };
 
   // Largura da coluna Modelo, ajustável arrastando a margem do cabeçalho (rato ou toque).
   const startResize = (e: React.PointerEvent) => {
@@ -465,56 +506,36 @@ export default function DemosPage() {
     try { localStorage.removeItem(MODELO_W_KEY); } catch { /* sem storage */ }
   };
 
-  const toggleGroup = (g: Group) =>
-    setCollapsed(prev => {
-      const next = new Set(prev);
-      if (next.has(g)) next.delete(g); else next.add(g);
-      try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify([...next])); } catch { /* sem storage */ }
-      return next;
-    });
-
   // Com um só local filtrado, a coluna Local seria sempre igual: esconde-se.
-  const hideLocal = fLocais.size === 1;
+  const hideLocal = fLocal !== TODAS;
   const visibleCols = useMemo(
-    () => cols.filter(c => (!collapsed.has(c.group) || c.summary) && !(hideLocal && c.key === 'local')),
-    [cols, collapsed, hideLocal],
+    () => cols.filter(c => !(hideLocal && c.key === 'local') && !(c.key === 'reserva' && !podeReservar) && !(isMobile && c.key === 'versao')),
+    [cols, hideLocal, podeReservar, isMobile],
   );
 
-  // Local e Modelo ficam fixas à esquerda ao deslizar a tabela (essencial em mobile).
-  const localThRef = useRef<HTMLTableCellElement>(null);
-  const [localW, setLocalW] = useState(0);
-  useLayoutEffect(() => {
-    const el = localThRef.current;
-    if (!el) { setLocalW(0); return; }
-    setLocalW(el.offsetWidth);
-    const ro = new ResizeObserver(() => setLocalW(el.offsetWidth));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [hideLocal, loading]);
-  const sticky = (key: string, tint: string) => {
-    if (key !== 'local' && key !== 'modelo') return { cls: '', style: undefined };
-    return {
-      cls: `sticky z-10 bg-card ${tint} ${key === 'modelo' ? 'border-r border-border' : ''}`,
-      style: { left: key === 'local' ? 0 : (hideLocal ? 0 : localW) },
-    };
-  };
   // Tons equivalentes aos fundos semitransparentes das linhas, sobre fundo opaco.
   const TINT_HEAD = 'shadow-[inset_0_0_0_999px_hsl(var(--muted)/0.5)]';
-  const tintRow = (reservado: boolean) => reservado
-    ? 'shadow-[inset_0_0_0_999px_rgb(234_179_8/0.05)] group-hover:shadow-[inset_0_0_0_999px_rgb(234_179_8/0.1)]'
-    : 'group-hover:shadow-[inset_0_0_0_999px_hsl(var(--muted)/0.3)]';
+  // Prémio de venda: a linha fica realçada (laranja) em relação ao resto da listagem.
+  // Reserva (amarelo, vence) e prémio de venda (laranja): a linha fica realçada em relação ao resto.
+  const tintRow = (reservado: boolean, premio = false) => reservado
+    ? 'shadow-[inset_0_0_0_999px_rgb(250_204_21/0.22)] group-hover:shadow-[inset_0_0_0_999px_rgb(250_204_21/0.32)]'
+    : premio
+      ? 'shadow-[inset_0_0_0_999px_rgb(249_115_22/0.12)] group-hover:shadow-[inset_0_0_0_999px_rgb(249_115_22/0.2)]'
+      : 'group-hover:shadow-[inset_0_0_0_999px_hsl(var(--muted)/0.3)]';
   const groupStart = useMemo(() => groupStarts(visibleCols), [visibleCols]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = viewRows.filter(r => {
-      if (fMarcas.size && !getArr(r.marca).some(m => fMarcas.has(m))) return false;
+      if (fTipo !== TODOS && r._negocio !== fTipo) return false;
+      if (fMarca !== TODAS && !r._marcas.includes(fMarca)) return false;
       if (fModelos.size && !fModelos.has((r.modelo ?? '').trim())) return false;
-      if (fLocais.size && !getArr(r.local).some(l => fLocais.has(l))) return false;
+      if (fLocal !== TODAS && !localsOfRow(r).includes(fLocal)) return false;
       if (fTipologia.size && !r._tipologia.some(t => fTipologia.has(t))) return false;
+      if (fDestaque === 'Reservadas' && !isReservado(r)) return false;
+      if (fDestaque === 'Com prémio' && r._premio <= 0) return false;
       if (!q) return true;
-      return [r.modelo, r.versao, r.chassis, r.matricula, formatMatricula(r.matricula), r.encomenda, r._local]
-        .some(v => (v ?? '').toString().toLowerCase().includes(q));
+      return pesquisaCorresponde(q, [r.modelo, r.versao, r.chassis, r.matricula, formatMatricula(r.matricula), r.encomenda, r._local]);
     });
 
     const col = sort && COLS.find(c => c.key === sort.key);
@@ -534,13 +555,12 @@ export default function DemosPage() {
       });
     }
     return list;
-  }, [viewRows, search, fMarcas, fModelos, fLocais, fTipologia, sort]);
+  }, [viewRows, search, fTipo, fMarca, fModelos, fLocal, fTipologia, fDestaque, sort]);
 
   // Totais do que está filtrado (como a linha de totais de uma tabela Excel).
   const totals = useMemo(() => {
-    const priced = filtered.filter(temMargem);
-    const sum = (f: (r: Row) => number) => priced.reduce((s, r) => s + f(r), 0);
-    return { n: priced.length, pvpDesc: sum(r => r._p.pvp_desc), margem: sum(r => r._p.margem), pCusto: sum(r => r._p.p_custo) };
+    const vendidos = filtered.filter(r => r._p.pvp_desc > 0);
+    return { n: vendidos.length, pvpDesc: vendidos.reduce((s, r) => s + r._p.pvp_desc, 0) };
   }, [filtered]);
 
   const toggleIn = (set: React.Dispatch<React.SetStateAction<Set<string>>>) => (v: string) =>
@@ -553,55 +573,140 @@ export default function DemosPage() {
       return null; // terceiro clique limpa
     });
 
-  const filtersActive = !!search || fMarcas.size > 0 || fModelos.size > 0 || fLocais.size > 0 || fTipologia.size > 0;
+  const filtersActive = !!search || fTipo !== TODOS || fMarca !== TODAS || fModelos.size > 0 || fLocal !== TODAS || fTipologia.size > 0 || fDestaque !== TODAS;
+  // Filtros ativos além da pesquisa (para o indicador do botão "Filtros" em telemóvel).
+  const nFiltros = [fTipo !== TODOS, fMarca !== TODAS, fModelos.size > 0, fLocal !== TODAS, fTipologia.size > 0, fDestaque !== TODAS].filter(Boolean).length;
   const resetFilters = () => {
-    setSearch(''); setFMarcas(new Set()); setFModelos(new Set()); setFLocais(new Set()); setFTipologia(new Set());
+    setSearch(''); setFTipo(TODOS); setFMarca(TODAS); setFModelos(new Set()); setFLocal(TODAS); setFTipologia(new Set()); setFDestaque(TODAS);
+  };
+  const nReservadas = useMemo(() => viewRows.filter(isReservado).length, [viewRows]);
+  const nComPremio = useMemo(() => viewRows.filter(r => r._premio > 0).length, [viewRows]);
+
+  // Colunas fixas ao deslizar a tabela. Ecrã grande: Local e Modelo. Telemóvel: congelamento seletivo —
+  // primeiro Modelo/Versão, depois a Matrícula, depois o preço (PVP Desc) e a Comissão. Cada coluna só
+  // fica presa quando chega à margem, encostada às anteriores (left = soma das larguras já presas).
+  const frozenKeys = useMemo(
+    () => (isMobile ? ['modelo', 'matricula', 'pvp_desc', 'comissao'] : hideLocal ? ['modelo'] : ['local', 'modelo'])
+      .filter(k => visibleCols.some(c => c.key === k)),
+    [isMobile, hideLocal, visibleCols],
+  );
+  const thRefs = useRef<Record<string, HTMLTableCellElement | null>>({});
+  const [lefts, setLefts] = useState<Record<string, number>>({});
+  useLayoutEffect(() => {
+    const els = frozenKeys.map(k => thRefs.current[k]).filter((e): e is HTMLTableCellElement => !!e);
+    const medir = () => {
+      let x = 0;
+      const next: Record<string, number> = {};
+      for (const k of frozenKeys) { next[k] = x; x += thRefs.current[k]?.offsetWidth ?? 0; }
+      setLefts(prev => (frozenKeys.every(k => prev[k] === next[k]) ? prev : next));
+    };
+    medir();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(medir);
+    els.forEach(e => ro.observe(e));
+    return () => ro.disconnect();
+  }, [frozenKeys, loading, modeloW, filtered.length]);
+  const sticky = (key: string, tint: string) => {
+    if (!frozenKeys.includes(key)) return { cls: '', style: undefined };
+    return {
+      cls: `sticky z-10 bg-card ${tint} ${key === 'local' ? '' : 'border-r border-border'}`,
+      style: { left: lefts[key] ?? 0 },
+    };
   };
 
   const alignCls = (a?: 'right' | 'center') => a === 'right' ? 'text-right' : a === 'center' ? 'text-center' : 'text-left';
+  const pesquisaInput = (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor="demos-pesquisa" className={`text-[10px] font-semibold text-muted-foreground uppercase tracking-wider ${isMobile ? 'sr-only' : ''}`}>Pesquisar</label>
+      <div className="relative">
+        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+        <input
+          id="demos-pesquisa" type="search"
+          className="w-full pl-8 pr-3 py-2 text-xs bg-background border border-border rounded-lg focus:outline-none focus:ring-1 focus:ring-primary"
+          placeholder={isMobile ? 'Modelo, matrícula, chassis…' : 'Modelo, versão, matrícula, chassis, encomenda...'}
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+        />
+      </div>
+    </div>
+  );
   const sepCls = (key: string) => groupStart.has(key) ? 'border-l border-border' : '';
 
   return (
     <div className="space-y-3 min-w-0 overflow-x-clip">
-      {/* Toolbar */}
-      <div className="flex flex-wrap gap-2 items-center">
-        <div className="relative w-full sm:flex-1 sm:w-auto sm:min-w-[220px]">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-          <input
-            className="w-full pl-8 pr-3 py-1.5 text-xs bg-background border border-border rounded-md focus:outline-none focus:ring-1 focus:ring-primary"
-            placeholder="Modelo, versão, matrícula, chassis, encomenda, local..."
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-          />
+      {/* Cabeçalho: só as ações (o título do parque repetia o nome do tab); o arquivo mantém o título */}
+      {(vista === 'vendidas' || podeArquivo || podeAdicionar) && (
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {/* Ações encostadas à esquerda: primeiro Adicionar viatura, depois Vendidas */}
+        <div className="flex flex-wrap items-center gap-2">
+          {podeAdicionar && vista === 'parque' && (
+            <button
+              onClick={() => setNovaOpen(true)}
+              className={btnPrimary}
+            >
+              <Plus className="h-3.5 w-3.5" /> Adicionar viatura
+            </button>
+          )}
+          {podeArquivo && (
+            <button
+              onClick={() => setVista(v => (v === 'vendidas' ? 'parque' : 'vendidas'))}
+              className={btnSecondary}
+            >
+              <Archive className="h-3.5 w-3.5" /> {vista === 'vendidas' ? 'Voltar ao parque' : 'Vendidas'}
+            </button>
+          )}
         </div>
-        <span className="text-xs text-muted-foreground whitespace-nowrap">
-          {filtered.length} de {rows.length} viaturas
-        </span>
-        {filtersActive && (
-          <button
-            onClick={resetFilters}
-            className="flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground border border-border rounded-md hover:text-foreground hover:bg-muted transition-colors"
-          >
-            <RotateCcw className="h-3 w-3" /> Limpar
-          </button>
-        )}
-        {nEdited > 0 && (
-          <button
-            onClick={() => setOverrides({})}
-            title="As simulações são locais e nunca são gravadas"
-            className="flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-400 border border-amber-500/40 bg-amber-500/10 rounded-md hover:bg-amber-500/20 transition-colors"
-          >
-            <RotateCcw className="h-3 w-3" /> Repor simulação ({nEdited})
-          </button>
+        {vista === 'vendidas' && (
+          <div>
+            <h2 className="text-xl font-black leading-tight">Viaturas vendidas</h2>
+            <p className="text-xs text-muted-foreground mt-0.5">Arquivo: dados e preço cristalizados no momento da venda.</p>
+          </div>
         )}
       </div>
+      )}
 
-      {/* Filtros (chips de seleção múltipla; "Todas" = sem filtro) */}
-      <div className="bg-card border border-border rounded-lg p-3 grid gap-3">
-        {marcas.length > 1 && <ChipFilter label="Marca" options={marcas} selected={fMarcas} onToggle={toggleIn(setFMarcas)} onClear={() => setFMarcas(new Set())} />}
-        <ChipFilter label="Local" options={locais} selected={fLocais} onToggle={toggleIn(setFLocais)} onClear={() => setFLocais(new Set())} />
-        <ChipFilter label="Tipologia" options={tipologias} selected={fTipologia} onToggle={toggleIn(setFTipologia)} onClear={() => setFTipologia(new Set())} />
-        <ChipFilter label="Modelo" options={modelos} selected={fModelos} onToggle={toggleIn(setFModelos)} onClear={() => setFModelos(new Set())} />
+      {vista === 'vendidas' ? (
+        <VendidasPanel onRepor={() => { void carregar(); }} />
+      ) : (<>
+      {/* Filtros: Concessão · Tipo · Marca · Destaque · Pesquisa (escolha única, "Todas/Todos" = sem filtro).
+          Em telemóvel só a pesquisa fica à vista; o resto abre em "Filtros". */}
+      <div className="bg-card border border-border rounded-xl p-3 space-y-3">
+        {isMobile && (
+          <div className="flex items-end gap-2">
+            <div className="min-w-0 flex-1">{pesquisaInput}</div>
+            <button
+              type="button" onClick={() => setFiltrosAbertos(o => !o)} aria-expanded={filtrosAbertos}
+              className={`${chip(filtrosAbertos || nFiltros > 0)} h-[38px] shrink-0 inline-flex items-center gap-1.5 text-xs`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />Filtros{nFiltros > 0 ? ` (${nFiltros})` : ''}
+            </button>
+          </div>
+        )}
+        <div className={`space-y-3 ${isMobile && !filtrosAbertos ? 'hidden' : ''}`}>
+          <div className="flex flex-col lg:flex-row gap-4 lg:items-end">
+            <PillFilter label="Concessão" todos={TODAS} options={opcoesLocal} value={fLocal} onChange={setFLocal} />
+            <PillFilter label="Tipo" todos={TODOS} options={opcoesTipo} value={fTipo} onChange={setFTipo} divider />
+            <PillFilter label="Marca" todos={TODAS} options={opcoesMarca} value={fMarca} onChange={setFMarca} divider />
+            {(nReservadas > 0 || nComPremio > 0) && (
+              <PillFilter label="Destaque" todos={TODAS} options={[nReservadas > 0 || fDestaque === 'Reservadas' ? 'Reservadas' : '', nComPremio > 0 || fDestaque === 'Com prémio' ? 'Com prémio' : ''].filter(Boolean)}
+                value={fDestaque} onChange={setFDestaque} divider />
+            )}
+            {!isMobile && <div className="lg:ml-auto w-full lg:w-96">{pesquisaInput}</div>}
+          </div>
+          {(tipologias.length > 0 || modelos.length > 0 || filtersActive) && (
+            <div className="grid gap-3 border-t border-border pt-3">
+              <ChipFilter label="Tecnologia" options={tipologias} selected={fTipologia} onToggle={toggleIn(setFTipologia)} onClear={() => setFTipologia(new Set())} />
+              <ChipFilter label="Modelo" options={modelos} selected={fModelos} onToggle={toggleIn(setFModelos)} onClear={() => setFModelos(new Set())} />
+              {filtersActive && (
+                <div>
+                  <button onClick={resetFilters} className={btnGhost}>
+                    <RotateCcw className="h-3 w-3" /> Limpar filtros
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {error && (
@@ -610,36 +715,58 @@ export default function DemosPage() {
         </div>
       )}
 
-      {/* Tabela */}
+      {vista === 'parque' && !loading && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">
+            <strong className="text-foreground">{filtered.length}</strong>{filtered.length !== rows.length ? ` de ${rows.length}` : ''} {filtered.length === 1 ? 'viatura' : 'viaturas'}
+            {nReservadas > 0 && <> · <span className="font-semibold text-yellow-700 dark:text-yellow-400">{nReservadas} {nReservadas === 1 ? 'reservada' : 'reservadas'}</span></>}
+            {nComPremio > 0 && <> · <span className="font-semibold text-orange-600 dark:text-orange-400">{nComPremio} com prémio</span></>}
+          </p>
+          <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5" role="group" aria-label="Forma de apresentação">
+            {([['cartoes', 'Cartões', LayoutGrid], ['tabela', 'Tabela', Table2]] as const).map(([k, label, Icon]) => (
+              <button
+                key={k} type="button" onClick={() => escolherModo(k)} aria-pressed={(k === 'cartoes') === emCartoes}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  (k === 'cartoes') === emCartoes ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+              >
+                <Icon className="h-3.5 w-3.5" />{label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Tabela / cartões */}
       {loading ? (
         <div className="py-16 text-center text-sm text-muted-foreground">A carregar parque...</div>
+      ) : emCartoes ? (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" data-testid="demos-cartoes">
+          {filtered.map(r => (
+            <CartaoViatura
+              key={r.chassis} vm={cartaoVM(r, capas[r.chassis])}
+              podeReservar={podeReservarRow(r)} reservando={reservando === r.chassis}
+              onReservar={libertar => void reservar(r.chassis, libertar)}
+              onAbrir={() => (podeGerirPrecos(r) ? setPrecosChassis(r.chassis) : setSelectedChassis(r.chassis))}
+            />
+          ))}
+          {filtered.length === 0 && (
+            <div className="col-span-full py-10 text-center text-xs text-muted-foreground">Nenhuma viatura encontrada.</div>
+          )}
+        </div>
       ) : (
         <div className="overflow-auto rounded-lg border border-border">
           <table className="w-full text-xs">
             <thead>
               <tr className="bg-muted/30">
-                {groups.map((g, i) => {
-                  const isCollapsed = collapsed.has(g.key);
-                  return (
-                    <th
-                      key={g.key}
-                      colSpan={visibleCols.filter(c => c.group === g.key).length}
-                      className={`px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80 text-center whitespace-nowrap border-b border-border ${i > 0 ? 'border-l' : ''}`}
-                    >
-                      {g.collapsible ? (
-                        <button
-                          onClick={() => toggleGroup(g.key)}
-                          title={isCollapsed ? 'Expandir grupo' : 'Colapsar grupo'}
-                          aria-expanded={!isCollapsed}
-                          className="inline-flex items-center gap-1 uppercase tracking-wider hover:text-foreground transition-colors"
-                        >
-                          {isCollapsed ? <ChevronRight className="h-3 w-3" /> : <ChevronLeft className="h-3 w-3" />}
-                          {g.label}
-                        </button>
-                      ) : g.label}
-                    </th>
-                  );
-                })}
+                {groups.map((g, i) => (
+                  <th
+                    key={g.key}
+                    colSpan={visibleCols.filter(c => c.group === g.key).length}
+                    className={`px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80 text-center whitespace-nowrap border-b border-border ${i > 0 ? 'border-l' : ''}`}
+                  >
+                    {g.label}
+                  </th>
+                ))}
               </tr>
               <tr className="bg-muted/50">
                 {visibleCols.map(c => {
@@ -648,14 +775,14 @@ export default function DemosPage() {
                   return (
                     <th
                       key={c.key}
-                      ref={c.key === 'local' ? localThRef : undefined}
+                      ref={el => { thRefs.current[c.key] = el; }}
                       onClick={() => toggleSort(c.key)}
                       title={c.title}
                       style={{ ...st.style, ...(c.key === 'modelo' ? { width: modeloW, minWidth: modeloW, maxWidth: modeloW } : {}) }}
-                      className={`${st.cls || (c.key === 'modelo' ? 'relative' : '')} px-2.5 py-2 font-semibold text-muted-foreground whitespace-nowrap border-b border-border transition-colors cursor-pointer select-none hover:text-foreground ${alignCls(c.align)} ${sepCls(c.key)}`}
+                      className={`${st.cls || (c.key === 'modelo' ? 'relative' : '')} px-2.5 py-2 font-semibold ${c.headCls ?? 'text-muted-foreground'} whitespace-nowrap border-b border-border transition-colors cursor-pointer select-none hover:text-foreground ${alignCls(c.align)} ${sepCls(c.key)}`}
                     >
                       <span className={`inline-flex items-center gap-1 ${c.align === 'right' ? 'flex-row-reverse' : ''}`}>
-                        {c.label}
+                        {c.key === 'modelo' && isMobile ? 'Modelo / Versão' : c.label}
                         {active
                           ? (sort!.dir === 'asc' ? <ChevronUp className="h-3 w-3 text-brand-primary" /> : <ChevronDown className="h-3 w-3 text-brand-primary" />)
                           : <ChevronsUpDown className="h-3 w-3 opacity-30" />}
@@ -681,38 +808,38 @@ export default function DemosPage() {
             <tbody>
               {filtered.map(r => {
                 const reservado = isReservado(r);
+                const destaque = r._premio > 0;
                 return (
                   <tr
                     key={r.chassis}
-                    onClick={() => setSelectedChassis(r.chassis)}
-                    className={`group border-b border-border/50 cursor-pointer transition-colors ${reservado ? 'bg-yellow-500/5 hover:bg-yellow-500/10' : 'hover:bg-muted/30'}`}
+                    onClick={() => (podeGerirPrecos(r) ? setPrecosChassis(r.chassis) : setSelectedChassis(r.chassis))}
+                    data-premio={destaque ? 'sim' : undefined}
+                    data-reservada={reservado ? 'sim' : undefined}
+                    className={`group border-b border-border/50 cursor-pointer transition-colors ${reservado ? 'bg-yellow-400/20 hover:bg-yellow-400/30' : destaque ? 'bg-orange-500/10 hover:bg-orange-500/20' : 'hover:bg-muted/30'}`}
                   >
                     {visibleCols.map(c => c.key === 'modelo' ? (
-                      <td key={c.key} style={sticky(c.key, '').style} className={`${sticky(c.key, tintRow(reservado)).cls} px-2.5 py-1.5 font-semibold text-foreground whitespace-nowrap`}>
+                      <td key={c.key} style={sticky(c.key, '').style} className={`${sticky(c.key, tintRow(reservado, destaque)).cls} px-2.5 py-1.5 font-semibold text-foreground whitespace-nowrap`}>
                         <span
                           className="flex items-center gap-1.5 overflow-hidden"
                           style={{ maxWidth: modeloW - 20 }}
                           title={[r.modelo, reservado ? '(em negociação)' : ''].filter(Boolean).join(' ')}
                         >
-                          {reservado && <span className="h-2 w-2 rounded-full bg-yellow-400 shrink-0" aria-label="Em negociação" />}
+                          {destaque && <span className="text-orange-500 shrink-0 text-[11px] leading-none" title="Prémio de venda" aria-label="Com prémio de venda">★</span>}
+                          {reservado && <span className="inline-flex items-center gap-0.5 rounded bg-yellow-400 px-1 py-px text-[8px] font-black text-black shrink-0" title={`Reservada por ${r.reserva_user || '—'} até ${fmtReserva(r.reserva_expira)}`}><Lock className="h-2 w-2" aria-hidden />RESERVADA</span>}
                           {capas[r.chassis] && (
                             <img src={capas[r.chassis]} alt="" className="h-5 w-7 rounded object-cover border border-border shrink-0" loading="lazy" />
                           )}
                           <span className="truncate">{r.modelo || '—'}</span>
                         </span>
+                        {isMobile && <span className="block truncate text-[10px] font-normal text-muted-foreground" style={{ maxWidth: modeloW - 20 }}>{r.versao || '—'}</span>}
+                      </td>
+                    ) : c.key === 'reserva' ? (
+                      <td key={c.key} className={`px-2.5 py-1.5 whitespace-nowrap text-center ${sepCls(c.key)}`}>
+                        <ReservaControlo row={r} reservado={reservado} pode={podeReservarRow(r)} busy={reservando === r.chassis} onToggle={reservar} />
                       </td>
                     ) : (
-                      <td key={c.key} style={sticky(c.key, '').style} className={`${sticky(c.key, tintRow(reservado)).cls} px-2.5 py-1.5 whitespace-nowrap ${alignCls(c.align)} ${c.cls ?? ''} ${sepCls(c.key)}`}>
-                        {c.edit ? (
-                          <EditableCell
-                            value={r._inps[c.edit.field]}
-                            kind={c.edit.kind}
-                            edited={overrides[r.chassis]?.[c.edit.field] !== undefined}
-                            onCommit={v => setOverride(r.chassis, c.edit!.field, v)}
-                          >
-                            {c.cell(r, reservado)}
-                          </EditableCell>
-                        ) : c.cell(r, reservado)}
+                      <td key={c.key} style={sticky(c.key, '').style} className={`${sticky(c.key, tintRow(reservado, destaque)).cls} px-2.5 py-1.5 whitespace-nowrap ${alignCls(c.align)} ${c.cls ?? ''} ${sepCls(c.key)}`}>
+                        {c.cell(r, reservado)}
                       </td>
                     ))}
                   </tr>
@@ -723,14 +850,8 @@ export default function DemosPage() {
               <tfoot>
                 <tr className="bg-muted/50 font-semibold">
                   {visibleCols.map(c => {
-                    const v = c.key === 'p_custo' ? eur0(totals.pCusto)
-                      : c.key === 'margem' ? eur0(totals.margem)
-                      : c.key === 'pvp_desc' ? eur0(totals.pvpDesc)
-                      : c.key === 'modelo' ? 'Total'
-                      : c.key === 'dep' ? 'Σ'
-                      : '';
-                    const tone = c.key === 'margem' ? (totals.margem < 0 ? 'text-red-600' : 'text-green-600')
-                      : c.key === 'pvp_desc' ? 'text-brand-primary' : 'text-muted-foreground';
+                    const v = c.key === 'pvp_desc' ? eur0(totals.pvpDesc) : c.key === 'modelo' ? 'Total' : '';
+                    const tone = c.key === 'pvp_desc' ? 'text-brand-primary' : 'text-muted-foreground';
                     return (
                       <td key={c.key} style={sticky(c.key, '').style} className={`${sticky(c.key, TINT_HEAD).cls} px-2.5 py-2 whitespace-nowrap ${alignCls(c.align)} ${tone} ${sepCls(c.key)}`}>{v}</td>
                     );
@@ -744,14 +865,7 @@ export default function DemosPage() {
           )}
         </div>
       )}
-      {!loading && filtered.length > 0 && (
-        <p className="text-[10px] text-muted-foreground">
-          MGB, ESF, PAC, DEM, SUP, DEP e PVP Desc podem ser simulados (clique no valor). A simulação é local: nada é gravado no parque.
-        </p>
-      )}
-
-      {/* Tabela de descontos máximos (referência rápida, só administradores) */}
-      {isAdmin && <DescontosMaxTable />}
+      </>)}
 
       {selected && (
         <ShareCard
@@ -759,11 +873,105 @@ export default function DemosPage() {
           capa={capas[selected.chassis]}
           canEdit={canEdit('demos')}
           email={session?.user.email ?? null}
+          podeReservar={podeReservarRow(selected)}
+          reservando={reservando === selected.chassis}
+          onReservar={reservar}
           onCapaChange={handleCapaChange}
           onClose={() => setSelectedChassis(null)}
         />
       )}
+
+      {precosRow && (
+        <PrecosDialog
+          key={precosRow.chassis}
+          veiculo={{
+            chassis: precosRow.chassis,
+            titulo: [precosRow.modelo, precosRow.versao].filter(Boolean).join(' ') || 'Viatura',
+            matricula: precosRow.matricula ? formatMatricula(precosRow.matricula) : chassisCurto(precosRow.chassis),
+            local: precosRow._local,
+            encomenda: precosRow.encomenda,
+            dataMatricula: precosRow.data_matricula,
+            kms: precosRow.kms,
+            modelo: precosRow.modelo,
+            versao: precosRow.versao,
+            estadoEntrega: precosRow.estado_entrega,
+          }}
+          editarIdent={isAdmin ? {
+            locais: opcoesLocal,
+            modelos,
+            chassisExistentes: rows.map(r => r.chassis),
+            matriculasExistentes: rows.map(r => matriculaCompacta(r.matricula)).filter(Boolean),
+            inicial: {
+              encomenda: precosRow.encomenda ?? '',
+              chassis: precosRow.chassis,
+              matricula: precosRow.matricula ? formatMatricula(precosRow.matricula) : '',
+              dataMatricula: precosRow.data_matricula ? String(precosRow.data_matricula).slice(0, 10) : '',
+              kms: precosRow.kms != null ? String(precosRow.kms) : '',
+              modelo: precosRow.modelo ?? '',
+              versao: precosRow.versao ?? '',
+              estadoEntrega: precosRow.estado_entrega ?? '',
+              negocio: precosRow.estado_negocio === 'VU' ? 'VU' : 'VD',
+              marca: precosRow._marcas.includes('BMW Motorrad') ? 'BMW Motorrad' : 'BMW',
+              tipologia: precosRow._tipologia,
+              locais: getArr(precosRow.local),
+              iva: precosRow.iva_dedutivel === true,
+              linkFotos: precosRow.link_fotos ?? '',
+            },
+          } : undefined}
+          inputs={precosRow._inps}
+          tipo={precosRow._tipo}
+          onClose={() => setPrecosChassis(null)}
+          onSaved={(changed, identAlterada) => {
+            if (identAlterada) { setPrecosChassis(null); void carregar(); return; }
+            handlePrecosSaved(precosRow.chassis, changed);
+          }}
+          comissao={precosRow._comissao}
+          premio={precosRow._premio}
+          premioDisponivel={premiosOk}
+          onPremioSaved={valor => setPremios(prev => {
+            const n = { ...prev };
+            if (valor > 0) n[precosRow.chassis] = valor; else delete n[precosRow.chassis];
+            return n;
+          })}
+          onAbrirCartao={() => { setPrecosChassis(null); setSelectedChassis(precosRow.chassis); }}
+          onArquivar={capabilities.demosGestao ? () => arquivar(precosRow.chassis) : undefined}
+        />
+      )}
+
+      {novaOpen && (
+        <PrecosDialog
+          nova={{
+            locais: isAdmin ? opcoesLocal : meusLocais,
+            modelos,
+            chassisExistentes: rows.map(r => r.chassis),
+            matriculasExistentes: rows.map(r => matriculaCompacta(r.matricula)).filter(Boolean),
+          }}
+          inputs={{ ...TEMPLATE_INPUTS }}
+          onClose={() => setNovaOpen(false)}
+          onCriada={row => { setRows(prev => [buildRow(row as unknown as Viatura), ...prev]); setNovaOpen(false); }}
+        />
+      )}
     </div>
+  );
+}
+
+/* Botão da coluna Reserva: reservar por 24 h / libertar (só quem pode); os outros veem até quando. */
+function ReservaControlo({ row, reservado, pode, busy, onToggle }: {
+  row: Row; reservado: boolean; pode: boolean; busy: boolean; onToggle: (chassis: string, libertar: boolean) => void;
+}) {
+  if (!pode) return reservado
+    ? <span className="text-[10px] font-semibold text-yellow-700 dark:text-yellow-400">até {fmtReserva(row.reserva_expira)}</span>
+    : <span className="text-muted-foreground/40">—</span>;
+  return (
+    <button
+      type="button" disabled={busy}
+      onClick={e => { e.stopPropagation(); onToggle(row.chassis, reservado); }}
+      title={reservado ? `Reservada por ${row.reserva_user || '—'} até ${fmtReserva(row.reserva_expira)}` : 'Reservar por 24 h'}
+      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold ${reservado ? 'border-yellow-500/60 bg-yellow-400/30 text-yellow-900 dark:text-yellow-200' : 'border-border hover:bg-muted'}`}
+    >
+      {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Lock className="h-3 w-3" />}
+      {reservado ? `Libertar · ${fmtReserva(row.reserva_expira)}` : 'Reservar 24 h'}
+    </button>
   );
 }
 
@@ -784,8 +992,11 @@ function shareText(r: Row): string {
   return L.join('\n');
 }
 
-function ShareCard({ row, capa, canEdit, email, onCapaChange, onClose }: {
+function ShareCard({ row, capa, canEdit, email, podeReservar, reservando, onReservar, onCapaChange, onClose }: {
   row: Row;
+  podeReservar: boolean;
+  reservando: boolean;
+  onReservar: (chassis: string, libertar: boolean) => void;
   capa?: string;
   canEdit: boolean;
   email: string | null;
@@ -1061,10 +1272,19 @@ function ShareCard({ row, capa, canEdit, email, onCapaChange, onClose }: {
         </div>
 
         {!share && reservado && (
-          <div className="text-xs text-muted-foreground bg-yellow-500/5 border border-yellow-500/20 rounded-lg p-2.5">
+          <div className="text-xs text-muted-foreground bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-2.5">
             Reservado por <strong className="text-foreground">{row.reserva_user || 'Desconhecido'}</strong>
             {row.reserva_expira && <> · válido até {new Date(row.reserva_expira).toLocaleString('pt-PT')}</>}
           </div>
+        )}
+        {!share && podeReservar && (
+          <button
+            type="button" disabled={reservando} onClick={() => onReservar(row.chassis, reservado)}
+            className={reservado ? btnSecondary : btnPrimary}
+          >
+            {reservando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Lock className="h-3.5 w-3.5" />}
+            {reservado ? 'Libertar reserva' : 'Reservar por 24 h'}
+          </button>
         )}
 
         {!share && row.observacoes && row.observacoes.trim() !== '' && (

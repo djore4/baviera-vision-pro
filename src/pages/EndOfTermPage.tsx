@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { useEotScope } from '@/hooks/useEotScope';
+import { locaisDoPerfil } from '@/lib/locations';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { ContractDialog } from '@/components/eot/ContractDialog';
 import { TemperaturaPicker } from '@/components/eot/TemperaturaPicker';
@@ -21,20 +22,18 @@ import { applyKpi, kpiCounts, pctAcompanhamento, toneAcompanhamento, KPI_LABELS,
 import { EmptyState, relativeLabel } from '@/components/prospecao/ui';
 import {
   listEotContracts, listEotVendedores, listAgenda, listEotOwners, listEotVendedorMap,
-  FASES, TEMPERATURAS, tempDef, updateEotContract, faseLabel, faseCls, actTipoLabel, daysToEnd, eur, isOverdue, isFechada, contractLocal,
-  type EotContract, type AgendaItem, type EotOwner, type EotVendedorMapRow, type Fase, type Temperatura,
+  FASES, TEMPERATURAS, tempDef, updateEotContract, faseLabel, faseCls, actTipoLabel, daysToEnd, eur, isOverdue, isFechada, contractLocal, localPorOmissao,
+  type EotContract, type AgendaItem, type EotOwner, type EotVendedorMapRow, type Temperatura,
 } from '@/lib/eot';
 
 type UntilKey = 'all' | '30' | '60' | '90';
-
-const DEFAULT_LOCAL = 'Aveiro';
 
 type SortKey = 'cliente' | 'viatura' | 'resp' | 'fim' | 'fase' | 'temp' | 'proxima' | 'prestacao' | 'total';
 type SortState = { key: SortKey; dir: 'asc' | 'desc' } | null;
 
 export default function EndOfTermPage() {
-  const { scope, isDirector, isLocalLead, canManage, hasAdminRights, myEmail, myNome } = useEotScope();
-  const { canEdit, capabilities } = usePermissions();
+  const { scope, isDirector, isLocalLead, canManage, canSeeUsersTab, hasAdminRights, myEmail, myNome } = useEotScope();
+  const { canEdit, capabilities, me } = usePermissions();
   // Gestão de responsáveis e do mapa de nomes: só com a migração aplicada (a tabela existir).
   const ownersEnabled = !!capabilities?.eotResponsaveis;
   const editable = canEdit('end-of-term');
@@ -49,12 +48,13 @@ export default function EndOfTermPage() {
   // Filtros
   const [vendedor, setVendedor] = useState<string>('all');
   const [fase, setFase] = useState<string>('all');
+  const [modelo, setModelo] = useState<string>('all'); // all | <modelo>
   const [temp, setTemp] = useState<string>('all'); // all | none | frio | morno | quente
   const [until, setUntil] = useState<UntilKey>('all');
   const [hideClosed, setHideClosed] = useState(true);
   const [ownerFilter, setOwnerFilter] = useState<string>('all'); // all | none | <email>
   const [q, setQ] = useState('');
-  const [local, setLocal] = useState<string>(DEFAULT_LOCAL); // all | <local>
+  const [local, setLocal] = useState<string>('all'); // all | <local>
   const [localTouched, setLocalTouched] = useState(false);
   const [sort, setSort] = useState<SortState>(null);
   // Contador ativo (clique num dos cartões do topo): filtra a lista de contratos.
@@ -76,7 +76,7 @@ export default function EndOfTermPage() {
         listAgenda(scope),
         listEotVendedores(scope),
         canManage ? listEotOwners() : Promise.resolve([] as EotOwner[]),
-        canManage && ownersEnabled ? listEotVendedorMap() : Promise.resolve([] as EotVendedorMapRow[]),
+        canSeeUsersTab && ownersEnabled ? listEotVendedorMap() : Promise.resolve([] as EotVendedorMapRow[]),
       ]);
       setContracts(c);
       setAgenda(a);
@@ -88,7 +88,7 @@ export default function EndOfTermPage() {
     } finally {
       setLoading(false);
     }
-  }, [scope, canManage, ownersEnabled]);
+  }, [scope, canManage, canSeeUsersTab, ownersEnabled]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -131,12 +131,11 @@ export default function EndOfTermPage() {
     return list;
   }, [contracts, local]);
 
-  // Se o utilizador ainda não escolheu e o local por omissão não tem contratos
-  // (ex.: vendedor com contratos só noutro local), mostra todos em vez de vazio.
+  // Enquanto o utilizador não escolher, o local é o dele (ver localPorOmissao).
   useEffect(() => {
     if (loading || localTouched || contracts.length === 0) return;
-    if (!contracts.some(c => contractLocal(c) === DEFAULT_LOCAL)) setLocal('all');
-  }, [loading, localTouched, contracts]);
+    setLocal(localPorOmissao(contracts, owners, myEmail, locaisDoPerfil(me?.local)));
+  }, [loading, localTouched, contracts, owners, myEmail, me]);
 
   // Responsáveis do filtro: a gestão vê a lista de atribuição; o vendedor vê os
   // responsáveis presentes nos seus contratos.
@@ -153,6 +152,12 @@ export default function EndOfTermPage() {
       ? owners.filter(o => o.email.toLowerCase() === myEmail?.toLowerCase() || o.chefe_email?.toLowerCase() === myEmail?.toLowerCase())
       : owners),
     [isLocalLead, owners, myEmail],
+  );
+
+  const modelos = useMemo(
+    () => [...new Set(contracts.map(c => c.modelo?.trim()).filter((m): m is string => !!m))]
+      .sort((a, b) => a.localeCompare(b, 'pt')),
+    [contracts],
   );
 
   const inLocal = useCallback(
@@ -173,6 +178,7 @@ export default function EndOfTermPage() {
       if (!inLocal(c)) return false;
       if (vendedor !== 'all' && c.vendedor !== vendedor) return false;
       if (fase !== 'all' && c.fase !== fase) return false;
+      if (modelo !== 'all' && c.modelo?.trim() !== modelo) return false;
       if (temp === 'none' && c.temperatura) return false;
       if (temp !== 'all' && temp !== 'none' && c.temperatura !== temp) return false;
       if (ownerFilter === 'none' && c.owner_email) return false;
@@ -186,7 +192,7 @@ export default function EndOfTermPage() {
       }
       return true;
     });
-  }, [contracts, inLocal, vendedor, fase, temp, until, ownerFilter, q]);
+  }, [contracts, inLocal, vendedor, fase, modelo, temp, until, ownerFilter, q]);
 
   const filtered = useMemo(() => applyKpi(scoped, kpi, hideClosed), [scoped, kpi, hideClosed]);
 
@@ -299,6 +305,13 @@ export default function EndOfTermPage() {
               {ownerOptions.map(o => <SelectItem key={o.email} value={o.email}>{o.nome}</SelectItem>)}
             </SelectContent>
           </Select>
+          <Select value={modelo} onValueChange={setModelo}>
+            <SelectTrigger className="h-9 w-full sm:w-auto sm:min-w-[130px]"><SelectValue placeholder="Modelo" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos os modelos</SelectItem>
+              {modelos.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+            </SelectContent>
+          </Select>
           <Select value={fase} onValueChange={setFase}>
             <SelectTrigger className="h-9 w-full sm:w-auto sm:min-w-[120px]"><SelectValue placeholder="Fase" /></SelectTrigger>
             <SelectContent>
@@ -347,14 +360,14 @@ export default function EndOfTermPage() {
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="h-10 p-1 bg-muted/60 w-full sm:w-auto">
-          <TabsTrigger value="contratos" className="flex-1 sm:flex-none gap-1.5 data-[state=active]:shadow-sm"><ListChecks className="h-4 w-4" />Contratos</TabsTrigger>
-          <TabsTrigger value="agenda" className="flex-1 sm:flex-none gap-1.5 data-[state=active]:shadow-sm">
+          <TabsTrigger value="contratos" className="flex-1 sm:flex-none gap-1 px-2 sm:gap-1.5 sm:px-3 data-[state=active]:shadow-sm"><ListChecks className="h-4 w-4" />Contratos</TabsTrigger>
+          <TabsTrigger value="agenda" className="flex-1 sm:flex-none gap-1 px-2 sm:gap-1.5 sm:px-3 data-[state=active]:shadow-sm">
             <CalendarDays className="h-4 w-4" />Agenda
             {kpis.overdueFollow > 0 && <span className="ml-1 rounded-full bg-destructive text-destructive-foreground text-[10px] font-bold px-1.5 leading-tight">{kpis.overdueFollow}</span>}
           </TabsTrigger>
-          <TabsTrigger value="report" className="flex-1 sm:flex-none gap-1.5 data-[state=active]:shadow-sm"><BarChart3 className="h-4 w-4" />Report</TabsTrigger>
-          {canManage && ownersEnabled && (
-            <TabsTrigger value="responsaveis" className="flex-1 sm:flex-none gap-1.5 data-[state=active]:shadow-sm"><Users className="h-4 w-4" />Responsáveis</TabsTrigger>
+          <TabsTrigger value="report" className="flex-1 sm:flex-none gap-1 px-2 sm:gap-1.5 sm:px-3 data-[state=active]:shadow-sm"><BarChart3 className="h-4 w-4" />Report</TabsTrigger>
+          {canSeeUsersTab && ownersEnabled && (
+            <TabsTrigger value="responsaveis" className="flex-1 sm:flex-none gap-1 px-2 sm:gap-1.5 sm:px-3 data-[state=active]:shadow-sm"><Users className="h-4 w-4" />Users</TabsTrigger>
           )}
         </TabsList>
 
@@ -527,10 +540,10 @@ export default function EndOfTermPage() {
         </TabsContent>
 
         {/* ── Responsáveis e nomes do Excel ───────────────────────────────────── */}
-        {canManage && ownersEnabled && (
+        {canSeeUsersTab && ownersEnabled && (
           <TabsContent value="responsaveis" className="mt-4">
             {loading ? <Loader /> : (
-              <OwnersPanel contracts={contracts} owners={owners} ownerMap={ownerMap} leadEmail={isLocalLead ? myEmail : null} canCreateUsers={hasAdminRights} onChanged={load} />
+              <OwnersPanel contracts={contracts} owners={owners} ownerMap={ownerMap} leadEmail={isLocalLead ? myEmail : null} onChanged={load} />
             )}
           </TabsContent>
         )}

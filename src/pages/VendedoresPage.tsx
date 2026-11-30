@@ -1,11 +1,14 @@
-import { useMemo, useState, useCallback } from 'react';
+import { useMemo, useState, useCallback, useEffect } from 'react';
 import { Trophy, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
 import { PeriodFilter } from '@/components/PeriodFilter';
+import { isRetailType, formatDate } from '@/lib/viaturas';
+import { isParked } from '@/components/ExtraFilters';
 import { QualityRadarCard } from '@/components/QualityRadarCard';
+import { calcLeadTimeEntrega, carregarEntradasParque, chassisKey, type EntradasParque } from '@/lib/lead-time-entrega';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer, LabelList, Legend,
-  ComposedChart, Line, Tooltip, ReferenceLine, Customized,
+  ComposedChart, Line, Cell, Tooltip, ReferenceLine, Customized,
 } from 'recharts';
 
 /* ── Tab Vendedores (admin) ──────────────────────────────────────────────────
@@ -14,9 +17,11 @@ import {
  *          R>1 → carteira a crescer (angariar); R<1 → carteira a queimar.
  *  - Desempenho por comercial: R + mix (%BEV, %QoR) + estado da carteira.
  *  - Lead time Negócio→Retail: dias entre data de negócio e data de retail.
+ *  - Lead time de entrega Parque→Certificado: dias entre a entrada em parque
+ *    (198 = P) e a data do certificado de entrega (298), por comercial.
  * ──────────────────────────────────────────────────────────────────────────── */
 
-const isVehicle = (t: string) => t === 'VN' || t === 'VD';
+const isVehicle = isRetailType;
 const CLOSED = new Set(['Carteira', 'Matricula', 'Retail']); // negócio fechado (entrou em carteira ou além)
 const OPEN = new Set(['Carteira', 'Matricula']); // carteira ainda por entregar
 
@@ -126,9 +131,14 @@ export default function VendedoresPage() {
   const negocios = useMemo(
     () => control.filter(r => isVehicle(r.type) && CLOSED.has(r.status) && inPeriod(r.neg) && respOk(r.resp)),
     [control, inPeriod, selectedResps]);
+  // Retails do período de todos os comerciais: o gráfico de retomas por comercial
+  // mantém todas as barras e esbate as não selecionadas.
+  const retailsTodos = useMemo(
+    () => control.filter(r => isVehicle(r.type) && r.status === 'Retail' && inPeriod(r.date298)),
+    [control, inPeriod]);
   const retails = useMemo(
-    () => control.filter(r => isVehicle(r.type) && r.status === 'Retail' && inPeriod(r.date298) && respOk(r.resp)),
-    [control, inPeriod, selectedResps]);
+    () => retailsTodos.filter(r => respOk(r.resp)),
+    [retailsTodos, selectedResps]);
 
   const teamR = retails.length ? negocios.length / retails.length : null;
 
@@ -215,6 +225,39 @@ export default function VendedoresPage() {
     return { n: days.length, median: median(days), mean, buckets };
   }, [retails]);
 
+  // Lead time de entrega (Parque → Certificado de entrega). A data de entrada em
+  // parque vem da tabela parque_entradas (registada por trigger quando a 198 passa
+  // a P); recarrega sempre que os dados de control mudam (importação / edição).
+  // undefined = a carregar · null = migração por aplicar · Map = pronto.
+  const [entradas, setEntradas] = useState<EntradasParque | null | undefined>(undefined);
+  useEffect(() => {
+    let vivo = true;
+    carregarEntradasParque()
+      .then(m => { if (vivo) setEntradas(m); })
+      .catch(() => { if (vivo) setEntradas(null); });
+    return () => { vivo = false; };
+  }, [data]);
+  const leadEntrega = useMemo(
+    () => calcLeadTimeEntrega(
+      retails,
+      control.filter(r => isVehicle(r.type) && respOk(r.resp)),
+      entradas ?? new Map(),
+    ),
+    [retails, control, entradas, selectedResps]);
+
+  // Contador "a correr": viaturas em parque sem certificado de entrega, com os dias
+  // desde a entrada (recalculados a cada render; só mudam de dia para dia).
+  const emParqueLista = useMemo(() => {
+    const hoje = Date.now();
+    return control
+      .filter(r => isVehicle(r.type) && isParked(r) && respOk(r.resp))
+      .map(r => {
+        const e = entradas?.get(chassisKey(r.chas)) ?? null;
+        return { r, entrada: e, dias: e ? Math.max(0, Math.round((hoje - e.getTime()) / DAY)) : null };
+      })
+      .sort((a, b) => (b.dias ?? -1) - (a.dias ?? -1));
+  }, [control, entradas, selectedResps]);
+
   // Pódios de retail (top 3 por comercial) — total, BEV e QoR.
   const podiums = useMemo(() => {
     const agg: Record<string, { total: number; bev: number; qor: number }> = {};
@@ -237,7 +280,7 @@ export default function VendedoresPage() {
   // (retomas ÷ retails), para expor assimetrias no trabalho das retomas.
   const retomasByResp = useMemo(() => {
     const map: Record<string, { resp: string; retails: number; retomas: number }> = {};
-    retails.forEach(r => {
+    retailsTodos.forEach(r => {
       const e = (map[r.resp || '—'] ??= { resp: r.resp || '—', retails: 0, retomas: 0 });
       e.retails++;
       if (r.ret === 1) e.retomas++;
@@ -245,7 +288,7 @@ export default function VendedoresPage() {
     return Object.values(map)
       .map(e => ({ ...e, semRetoma: e.retails - e.retomas, taxa: pct(e.retomas, e.retails) }))
       .sort((a, b) => b.taxa - a.taxa || b.retomas - a.retomas);
-  }, [retails]);
+  }, [retailsTodos]);
 
   const teamRetomas = useMemo(() => retails.filter(r => r.ret === 1).length, [retails]);
   const teamTaxaRetoma = pct(teamRetomas, retails.length);
@@ -549,6 +592,94 @@ export default function VendedoresPage() {
           </div>
           </div>
 
+          {/* Lead time de entrega: Parque → Certificado de entrega, por comercial */}
+          <div className="bg-card border border-border rounded-lg overflow-x-auto">
+            <div className="flex items-center justify-between px-2 py-1.5 border-b border-border">
+              <h3 className="text-[11px] font-semibold text-muted-foreground uppercase">Lead time de entrega — Parque → Certificado</h3>
+              <span className="text-[10px] text-muted-foreground">por data de entrega no período</span>
+            </div>
+            {entradas === null ? (
+              <p className="px-2 py-4 text-[11px] text-muted-foreground">
+                Ainda não disponível: falta aplicar a migração <code>20261117100000_parque_entradas</code> na base de dados.
+              </p>
+            ) : (
+              <>
+                <table className="w-full text-[11px]">
+                  <thead>
+                    <tr className="text-[10px] text-muted-foreground bg-muted/40">
+                      <th className="px-2 py-1.5 font-medium text-left">Comercial</th>
+                      <th className="px-2 py-1.5 font-medium text-right" title="Entregues no período com data de entrada em parque">Entregues</th>
+                      <th className="px-2 py-1.5 font-medium text-right" title="Mediana de dias entre a entrada em parque e o certificado de entrega">Mediana</th>
+                      <th className="px-2 py-1.5 font-medium text-right" title="Média de dias entre a entrada em parque e o certificado de entrega">Média</th>
+                      <th className="px-2 py-1.5 font-medium text-right" title="Entregues no período sem data de entrada em parque (não entram na mediana/média)">Sem data</th>
+                      <th className="px-2 py-1.5 font-medium text-right" title="Viaturas em parque agora, ainda não entregues">Em parque</th>
+                      <th className="px-2 py-1.5 font-medium text-right" title="Idade média em parque das viaturas ainda por entregar (dias desde a entrada)">Idade</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50">
+                    {[{ resp: 'Equipa', ...leadEntrega.equipa }, ...leadEntrega.porResp].map((row, i) => (
+                      <tr key={row.resp} className={i === 0 ? 'bg-muted/30 font-semibold' : 'hover:bg-muted/40'}>
+                        <td className="px-2 py-1 whitespace-nowrap">{row.resp}</td>
+                        <td className="px-2 py-1 text-right tabular-nums">{row.n}</td>
+                        <td className="px-2 py-1 text-right tabular-nums">{row.median === null ? '—' : `${row.median} d`}</td>
+                        <td className="px-2 py-1 text-right tabular-nums">{row.mean === null ? '—' : `${row.mean} d`}</td>
+                        <td className="px-2 py-1 text-right tabular-nums text-muted-foreground">{row.semData}</td>
+                        <td className="px-2 py-1 text-right tabular-nums">{row.emParque}</td>
+                        <td className="px-2 py-1 text-right tabular-nums text-muted-foreground">{row.idadeParque === null ? '—' : `${row.idadeParque} d`}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="text-[10px] text-muted-foreground px-2 py-1.5 border-t border-border">
+                  Dias entre a entrada em parque (198 = P) e a data do certificado de entrega (298), sobre entregas do período.
+                  O registo da entrada em parque começou agora: viaturas que já estavam em parque, ou entregues sem esse registo,
+                  ficam em «Sem data» e não entram na mediana/média. «Em parque» / «Idade» = viaturas ainda por entregar
+                  {leadEntrega.incoerentes > 0 && ` · ${leadEntrega.incoerentes} excluída(s) por entrega anterior à entrada`}.
+                </p>
+              </>
+            )}
+          </div>
+
+          {/* Em parque agora: contador de dias até haver certificado de entrega */}
+          {entradas !== null && emParqueLista.length > 0 && (
+            <div className="bg-card border border-border rounded-lg overflow-x-auto">
+              <div className="flex items-center justify-between px-2 py-1.5 border-b border-border">
+                <h3 className="text-[11px] font-semibold text-muted-foreground uppercase">Em parque agora — contador de dias</h3>
+                <span className="text-[10px] text-muted-foreground">{emParqueLista.length} viaturas · sem certificado de entrega</span>
+              </div>
+              <div className="max-h-64 overflow-y-auto">
+                <table className="w-full text-[11px]">
+                  <thead className="sticky top-0 bg-card">
+                    <tr className="text-[10px] text-muted-foreground bg-muted/40">
+                      <th className="px-2 py-1.5 font-medium text-left">Comercial</th>
+                      <th className="px-2 py-1.5 font-medium text-left">Viatura</th>
+                      <th className="px-2 py-1.5 font-medium text-left">Chassis</th>
+                      <th className="px-2 py-1.5 font-medium text-right">Entrada</th>
+                      <th className="px-2 py-1.5 font-medium text-right">Dias</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50">
+                    {emParqueLista.map(({ r, entrada, dias }, i) => (
+                      <tr key={r.id ?? i} className="hover:bg-muted/40">
+                        <td className="px-2 py-1 whitespace-nowrap">{r.resp || '—'}</td>
+                        <td className="px-2 py-1">{[r.model, r.version].filter(Boolean).join(' ') || '—'}</td>
+                        <td className="px-2 py-1 font-mono text-muted-foreground">{r.chas ? r.chas.slice(-7) : '—'}</td>
+                        <td className="px-2 py-1 text-right tabular-nums text-muted-foreground">{entrada ? formatDate(entrada) : 'sem data'}</td>
+                        <td className={`px-2 py-1 text-right tabular-nums font-semibold ${dias !== null && dias >= 30 ? 'text-red-600 dark:text-red-400' : dias !== null && dias >= 15 ? 'text-amber-600 dark:text-amber-400' : ''}`}>
+                          {dias === null ? '—' : `${dias} d`}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-[10px] text-muted-foreground px-2 py-1.5 border-t border-border">
+                Os dias contam desde a entrada em parque até ser registada a data do certificado de entrega (298).
+                A data pode ser corrigida pelo administrador no editor da viatura.
+              </p>
+            </div>
+          )}
+
           {/* Retomas por comercial — absoluto + taxa (retomas ÷ retails feitos) */}
           <div className="bg-card border border-border rounded-lg p-2">
             <div className="flex items-center justify-between mb-1">
@@ -570,18 +701,25 @@ export default function VendedoresPage() {
                   margin={{ top: 4, right: 44, bottom: 4, left: 8 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" horizontal={false} />
                   <XAxis type="number" tick={{ fontSize: 10 }} allowDecimals={false} />
-                  <YAxis type="category" dataKey="resp" tick={{ fontSize: 10 }} width={70} />
-                  <Tooltip
+                  <YAxis type="category" dataKey="resp" width={70}
+                    tick={({ x, y, payload }: { x: number; y: number; payload: { value: string } }) => (
+                      <text x={x} y={y} dy={3} textAnchor="end" fontSize={10} fill="hsl(var(--foreground))"
+                        opacity={selectedResps.size > 0 && !selectedResps.has(payload.value) ? 0.35 : 1}
+                        fontWeight={selectedResps.has(payload.value) ? 'bold' : 'normal'}>{payload.value}</text>
+                    )} />
+                  <Tooltip cursor={false}
                     contentStyle={{ fontSize: 11, background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))' }}
                     formatter={(value: number, name: string, item: { payload?: { retails?: number; taxa?: number } }) =>
                       name === 'Retomas'
                         ? [`${value} de ${item?.payload?.retails ?? 0} (${item?.payload?.taxa ?? 0}%)`, 'Retomas']
                         : [value, 'Sem retoma']} />
                   <Bar dataKey="retomas" name="Retomas" stackId="r" fill="#8B5CF6" barSize={22} radius={[3, 0, 0, 3]}>
+                    {retomasByResp.map(d => <Cell key={d.resp} fill="#8B5CF6" opacity={selectedResps.size > 0 && !selectedResps.has(d.resp) ? 0.2 : 1} />)}
                     <LabelList dataKey="retomas" position="center" fontSize={9} fontWeight={700} fill="#fff"
                       formatter={(v: number) => (v > 0 ? v : '')} />
                   </Bar>
                   <Bar dataKey="semRetoma" name="Sem retoma" stackId="r" fill="hsl(var(--muted))" barSize={22} radius={[0, 3, 3, 0]}>
+                    {retomasByResp.map(d => <Cell key={d.resp} fill="hsl(var(--muted))" opacity={selectedResps.size > 0 && !selectedResps.has(d.resp) ? 0.2 : 1} />)}
                     <LabelList dataKey="taxa" position="right" fontSize={10} fontWeight={700}
                       fill="hsl(var(--foreground))" formatter={(v: number) => `${v}%`} />
                   </Bar>

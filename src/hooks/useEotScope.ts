@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
+import { nomeCurto } from '@/lib/nome';
 import { useAuth } from '@/App';
 import { usePermissions } from '@/contexts/PermissionsContext';
-import { eotIsDirector, eotIsLocalLead, eotHasAdminRights } from '@/lib/eot-access';
+import { eotIsDirector, eotIsLocalLead, eotCanSeeUsersTab, eotHasAdminRights } from '@/lib/eot-access';
 import type { Scope } from '@/lib/eot';
 
 /* Escopo de acesso ao End-of-Term:
@@ -12,10 +13,11 @@ import type { Scope } from '@/lib/eot';
  * Ver eotIsDirector (regra, com a compatibilidade com a base ainda não migrada). */
 export function useEotScope() {
   const { session } = useAuth();
-  const { isAdmin, roleName, me, canView, capabilities } = usePermissions();
+  const { isAdmin, roleName, me, canView, capabilities, effectiveEmail } = usePermissions();
 
-  const email = session?.user.email ?? null;
-  const nome = me?.nome ?? session?.user.email ?? null;
+  // Em "ver como", o escopo é o do utilizador simulado (a interface filtra pelo email dele).
+  const email = effectiveEmail ?? session?.user.email ?? null;
+  const nome = nomeCurto(me?.nome, email) || email;
 
   const isDirector = eotIsDirector({ isAdmin, roleName, capabilities, canView });
 
@@ -26,8 +28,11 @@ export function useEotScope() {
   // Quem pode atribuir contratos e gerir responsáveis (e o mapa de nomes do Excel).
   const canManage = isDirector || isLocalLead;
 
-  // Administrador, ou Supervisor EoT (só neste tab): filtro por vendedor e criação de utilizadores.
+  // Administrador, ou Supervisor EoT (só neste tab): filtro por vendedor.
   const hasAdminRights = eotHasAdminRights({ isAdmin, roleName });
 
-  return { scope, isDirector, isLocalLead, canManage, isAdmin, hasAdminRights, myEmail: email, myNome: nome };
+  // Separador Users: exclui o perfil Supervisor EoT (ver eotCanSeeUsersTab).
+  const canSeeUsersTab = eotCanSeeUsersTab({ isAdmin, roleName, canManage });
+
+  return { scope, isDirector, isLocalLead, canManage, canSeeUsersTab, isAdmin, hasAdminRights, myEmail: email, myNome: nome };
 }

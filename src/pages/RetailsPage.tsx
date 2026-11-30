@@ -5,9 +5,12 @@ import { useRecordEditor } from '@/components/RecordEditor';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import PedirMatriculaButton from '@/components/PedirMatriculaButton';
 import { PeriodFilter } from '@/components/PeriodFilter';
-import { RetomaFilter } from '@/components/RetomaFilter';
-import { formatDate, getDeliveryMonth } from '@/lib/excel-parser';
-import { ArrowUpDown, ArrowUp, ArrowDown, Search, ParkingCircle, Download } from 'lucide-react';
+import { FiltrosToggle } from '@/components/FiltrosToggle';
+import { RetomaFilter, FlagsFilter, GarantiaFilter, TipoFilter, StatusFilter } from '@/components/RetomaFilter';
+import { ParkFilter } from '@/components/ExtraFilters';
+import { formatDate, getCurrentWeek, getDeliveryMonth, isRetailType } from '@/lib/viaturas';
+import { seasonalFlags } from '@/lib/seasonal';
+import { ArrowUpDown, ArrowUp, ArrowDown, Search, Download } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend, LabelList,
@@ -15,6 +18,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import ImportarButton from '@/components/ImportarButton';
 
 const COLORS = ['#1C69D4', '#16A34A', '#DC2626', '#F59E0B', '#8B5CF6', '#EC4899', '#06B6D4', '#F97316', '#84CC16', '#6366F1'];
 const FIN_COLORS: Record<string, string> = { PP: '#1C69D4', FS: '#16A34A', Fext: '#F59E0B', Fint: '#8B5CF6' };
@@ -22,7 +26,7 @@ const STATUS_COLORS: Record<string, string> = { Retail: '#1C69D4', Matricula: '#
 /* Rótulos de apresentação dos estados (o valor guardado mantém-se sem acento). */
 const STATUS_LABELS: Record<string, string> = { Retail: 'Retail', Matricula: 'Matrícula', Carteira: 'Carteira' };
 
-type SortKey = 'resp' | 'gar' | 'status' | 'type' | 'model' | 'version' | 'week198' | 'cliente' | 'fin' | 'date298' | 'biz' | 'enc' | 'chas' | 'mat' | 'neg' | 'dmat' | 'app' | 'dfat';
+type SortKey = 'resp' | 'gar' | 'status' | 'type' | 'model' | 'version' | 'week198' | 'cliente' | 'fin' | 'date298' | 'biz' | 'enc' | 'chas' | 'mat' | 'neg' | 'dmat' | 'dfat';
 type SortDir = 'asc' | 'desc';
 
 export default function RetailsPage() {
@@ -32,6 +36,7 @@ export default function RetailsPage() {
   const { canEdit } = usePermissions();
   const canEditRecords = canEdit('dados') || canEdit('database');
   const isMobile = useIsMobile();
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const [selectedResps, setSelectedResps] = useState<Set<string>>(new Set());
   const [selectedFin, setSelectedFin] = useState<string | null>(null);
   const [selectedModel, setSelectedModel] = useState<string | null>(null);
@@ -39,43 +44,70 @@ export default function RetailsPage() {
   const [selectedBev, setSelectedBev] = useState<boolean | null>(null);
   const [selectedM, setSelectedM] = useState<boolean | null>(null);
   const [selectedRet, setSelectedRet] = useState<boolean | null>(null);
+  const [selectedGar, setSelectedGar] = useState<'GAR' | 'nGAR' | null>(null);
+  const [selectedTypes, setSelectedTypes] = useState<Set<string>>(new Set());
   const [selectedPark, setSelectedPark] = useState<boolean>(false);
-  const [selectedStatus, setSelectedStatus] = useState<string | null>(null);
+  const [selectedStatus, setSelectedStatus] = useState<Set<string>>(new Set());
   const [sortKey, setSortKey] = useState<SortKey>('date298');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [searchTerm, setSearchTerm] = useState('');
 
+  // VP aparece sempre nas tabelas (conta para faturas) mas nunca soma retail:
+  // ver isRetailType nos segmentos "Retail" e nos gauges.
   const baseRecords = useMemo(() =>
-    filteredControl.filter(r => ['Carteira', 'Matricula', 'Retail'].includes(r.status) && (r.type === 'VN' || r.type === 'VD')),
+    filteredControl.filter(r => ['Carteira', 'Matricula', 'Retail'].includes(r.status) && (isRetailType(r.type) || r.type === 'VP')),
     [filteredControl]);
 
-  const filtered = useMemo(() => {
+  // Tudo menos o filtro de responsável: alimenta o gráfico por responsável, que
+  // mantém todas as barras e esbate as não selecionadas.
+  const filteredSemResp = useMemo(() => {
     let result = baseRecords;
-    if (selectedResps.size > 0) result = result.filter(r => selectedResps.has(r.resp));
     if (selectedFin) result = result.filter(r => selectedFin === 'N/A' ? !r.fin : r.fin === selectedFin);
     if (selectedModel) result = result.filter(r => r.model === selectedModel);
     if (selectedQor !== null) result = result.filter(r => (r.qor === 1) === selectedQor);
     if (selectedBev !== null) result = result.filter(r => (r.bev === 1) === selectedBev);
     if (selectedM !== null) result = result.filter(r => (r.mPerf === 1) === selectedM);
     if (selectedRet !== null) result = result.filter(r => (r.ret === 1) === selectedRet);
+    if (selectedGar) result = result.filter(r => r.gar === selectedGar);
+    if (selectedTypes.size > 0) result = result.filter(r => selectedTypes.has(r.type));
     if (selectedPark) result = result.filter(r => r.week198.toUpperCase().includes('P') && r.status !== 'Retail');
-    if (selectedStatus) result = result.filter(r => r.status === selectedStatus);
+    if (selectedStatus.size > 0) result = result.filter(r => selectedStatus.has(r.status));
     return result;
-  }, [baseRecords, selectedResps, selectedFin, selectedModel, selectedQor, selectedBev, selectedM, selectedRet, selectedPark, selectedStatus]);
+  }, [baseRecords, selectedFin, selectedModel, selectedQor, selectedBev, selectedM, selectedRet, selectedGar, selectedTypes, selectedPark, selectedStatus]);
+
+  const filtered = useMemo(
+    () => selectedResps.size > 0 ? filteredSemResp.filter(r => selectedResps.has(r.resp)) : filteredSemResp,
+    [filteredSemResp, selectedResps],
+  );
+
+  const respDimmed = (resp: string) => selectedResps.size > 0 && !selectedResps.has(resp);
 
   const statusByResp = useMemo(() => {
     const map: Record<string, { resp: string; Carteira: number; Matricula: number; Retail: number; total: number }> = {};
-    filtered.forEach(r => {
+    filteredSemResp.forEach(r => {
       if (!map[r.resp]) map[r.resp] = { resp: r.resp, Carteira: 0, Matricula: 0, Retail: 0, total: 0 };
       if (r.status === 'Carteira') map[r.resp].Carteira++;
       else if (r.status === 'Matricula') map[r.resp].Matricula++;
-      else if (r.status === 'Retail') map[r.resp].Retail++;
+      else if (r.status === 'Retail') {
+        // VP não soma retail.
+        if (!isRetailType(r.type)) return;
+        map[r.resp].Retail++;
+      }
       map[r.resp].total++;
     });
     return Object.values(map).sort((a, b) => b.total - a.total);
-  }, [filtered]);
+  }, [filteredSemResp]);
 
-  const totalStatusSum = useMemo(() => statusByResp.reduce((s, r) => s + r.total, 0), [statusByResp]);
+  // Somatório por estado (respeita a seleção de responsáveis), mostrado na legenda.
+  const statusTotals = useMemo(() => {
+    const t: Record<string, number> = { Retail: 0, Matricula: 0, Carteira: 0 };
+    statusByResp.forEach(d => {
+      if (respDimmed(d.resp)) return;
+      t.Retail += d.Retail; t.Matricula += d.Matricula; t.Carteira += d.Carteira;
+    });
+    return t;
+  }, [statusByResp, selectedResps]);
+
 
   const selectedMonthKeys = useMemo(() => {
     const keys = new Set<string>();
@@ -104,8 +136,7 @@ export default function RetailsPage() {
     };
     const monthInPeriod = (key: string) => selectedMonthKeys.size === 0 || selectedMonthKeys.has(key);
     // Regra de negócio: os VP contam para FATURAS mas NÃO para RETAILS. Os
-    // retails são apenas VN/VD (igual ao resto da página — baseRecords/tabela).
-    const isRetailType = (t: string) => t === 'VN' || t === 'VD';
+    // retails são VN/VD/RMK (igual ao resto da página — baseRecords/tabela).
     // Faz parte da previsão: já realizado (date298 no período) ou carteira/
     // matrícula com mês de entrega previsto para o período.
     const inPrevisao = (r: typeof data.control[number]) => {
@@ -127,9 +158,9 @@ export default function RetailsPage() {
       && monthInPeriod(getDeliveryMonth(r));
 
     const faturas = data.control.filter(r => inPeriod(r.dfat)).length;                                  // todos (inclui VP)
-    const retails = data.control.filter(isRetailNoPeriodo).length;                                      // só VN/VD, estado Retail
+    const retails = data.control.filter(isRetailNoPeriodo).length;                                      // só VN/VD/RMK, estado Retail
     const faturasPrevisao = data.control.filter(inPrevisao).length;                                     // todos (inclui VP)
-    const retailsPrevisao = data.control.filter(isRetailPrevisto).length;                               // só VN/VD
+    const retailsPrevisao = data.control.filter(isRetailPrevisto).length;                               // só VN/VD/RMK
 
     // Faturas vs objetivo Caetano; Retails vs objetivo BMW.
     const faturasPct = targetCaetano ? Math.round((faturas / targetCaetano) * 100) : 0;
@@ -193,7 +224,6 @@ export default function RetailsPage() {
         case 'neg': cmp = (a.neg?.getTime() || 0) - (b.neg?.getTime() || 0); break;
         case 'dmat': cmp = (a.dmat?.getTime() || 0) - (b.dmat?.getTime() || 0); break;
         case 'date298': cmp = (a.date298?.getTime() || 0) - (b.date298?.getTime() || 0); break;
-        case 'app': cmp = (a.app?.getTime() || 0) - (b.app?.getTime() || 0); break;
         case 'dfat': cmp = (a.dfat?.getTime() || 0) - (b.dfat?.getTime() || 0); break;
       }
       return sortDir === 'asc' ? cmp : -cmp;
@@ -229,12 +259,14 @@ export default function RetailsPage() {
   const handleQorClick = useCallback(() => { setSelectedQor(prev => prev === true ? null : true); }, []);
   const handleBevClick = useCallback(() => { setSelectedBev(prev => prev === true ? null : true); }, []);
   const handleMClick = useCallback(() => { setSelectedM(prev => prev === true ? null : true); }, []);
-  const handleStatusClick = useCallback((s: string) => { setSelectedStatus(prev => prev === s ? null : s); }, []);
+  const handleStatusClick = useCallback((s: string) => {
+    setSelectedStatus(prev => { const next = new Set(prev); if (next.has(s)) next.delete(s); else next.add(s); return next; });
+  }, []);
   const handleLegendClick = (e: any) => { if (e?.value) handleStatusClick(e.value); };
 
   const exportCSV = useCallback(() => {
-    const headers = ['RESP', 'GAR', 'STATUS', 'TIPO', 'MODELO', 'VERSÃO', '198', 'CLIENTE', 'FIN', 'Bizagi', 'Encomenda', 'Chassis', 'Matrícula', 'Data Negócio', 'Data Matrícula', 'Data Retail', 'Data Fatura', 'Data Apping'];
-    const rows = tableData.map(r => [r.resp, r.gar === 'GAR' ? 'Certo' : 'Incerto', r.status, r.type, r.model, r.version, r.week198, r.cliente, r.fin, r.biz, r.enc, r.chas, r.mat, formatDate(r.neg), formatDate(r.dmat), formatDate(r.date298), formatDate(r.dfat), formatDate(r.app)]);
+    const headers = ['RESP', 'GAR', 'STATUS', 'TIPO', 'MODELO', 'VERSÃO', '198', 'CLIENTE', 'FIN', 'Bizagi', 'Encomenda', 'Chassis', 'Matrícula', 'Data Negócio', 'Data Matrícula', 'Data Retail', 'Data Fatura'];
+    const rows = tableData.map(r => [r.resp, r.gar === 'GAR' ? 'Certo' : 'Incerto', r.status, r.type, r.model, r.version, r.week198, r.cliente, r.fin, r.biz, r.enc, r.chas, r.mat, formatDate(r.neg), formatDate(r.dmat), formatDate(r.date298), formatDate(r.dfat)]);
     const csv = [headers, ...rows].map(row => row.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -273,19 +305,21 @@ export default function RetailsPage() {
     ['resp', 'Resp'], ['status', 'Status'], ['type', 'Tipo'],
     ['model', 'Modelo'], ['version', 'Versão'], ['week198', '198'], ['cliente', 'Cliente'],
     ['fin', 'Pag'], ['biz', 'Bizagi'], ['enc', 'Encomenda'], ['chas', 'Chassis'], ['mat', 'Matrícula'],
-    ['neg', 'Data Fecho'], ['dmat', 'Data Matrícula'], ['date298', 'Data Retail'], ['dfat', 'Data Fatura'], ['app', 'Data Apping'],
+    ['neg', 'Data Fecho'], ['dmat', 'Data Matrícula'], ['date298', 'Data Retail'], ['dfat', 'Data Fatura'],
   ];
 
   const activeFilters = [
     selectedResps.size > 0 && `Resp: ${Array.from(selectedResps).join(', ')}`,
     selectedFin && `Fin: ${selectedFin}`,
     selectedModel && `Modelo: ${selectedModel}`,
-    selectedQor !== null && 'QoR: Sim',
-    selectedBev !== null && 'BEV: Sim',
-    selectedM !== null && 'M: Sim',
+    selectedQor !== null && 'QoR',
+    selectedBev !== null && 'BEV',
+    selectedM !== null && 'M',
     selectedRet !== null && `Retoma: ${selectedRet ? 'Com' : 'Sem'}`,
+    selectedGar && `Garantia: ${selectedGar}`,
+    selectedTypes.size > 0 && `Tipo: ${Array.from(selectedTypes).join(', ')}`,
     selectedPark && 'Parque',
-    selectedStatus && `Status: ${selectedStatus}`,
+    selectedStatus.size > 0 && `Estado: ${Array.from(selectedStatus).join(', ')}`,
   ].filter(Boolean) as string[];
 
   const clearFilter = (type: string) => {
@@ -296,8 +330,10 @@ export default function RetailsPage() {
     if (type === 'bev') setSelectedBev(null);
     if (type === 'm') setSelectedM(null);
     if (type === 'ret') setSelectedRet(null);
+    if (type === 'gar') setSelectedGar(null);
+    if (type === 'tipo') setSelectedTypes(new Set());
     if (type === 'park') setSelectedPark(false);
-    if (type === 'status') setSelectedStatus(null);
+    if (type === 'status') setSelectedStatus(new Set());
   };
 
   if (!data) {
@@ -311,24 +347,23 @@ export default function RetailsPage() {
 
   return (
     <div className="space-y-3 animate-fade-in">
+      <FiltrosToggle open={filtrosAbertos} onToggle={() => setFiltrosAbertos(o => !o)} count={activeFilters.length} />
       <div className="flex flex-col lg:flex-row gap-3">
 
-        {/* Left column */}
-        <div className="w-full lg:w-44 flex-shrink-0 space-y-2">
+        {/* Left column (filtros escondidos por omissão) */}
+        {filtrosAbertos && <div className="w-full lg:w-44 flex-shrink-0 space-y-2">
           <PeriodFilter>
             <div className="space-y-2 border-t border-border pt-3">
-              <button
-                onClick={() => setSelectedPark(prev => !prev)}
-                className={`w-full flex items-center justify-between gap-2 rounded-lg border p-2.5 transition-all ${selectedPark ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'border-border bg-background hover:bg-accent'}`}
-              >
-                <div className="flex items-center gap-2">
-                  <ParkingCircle className={`h-4 w-4 ${selectedPark ? 'text-primary' : 'text-muted-foreground'}`} />
-                  <span className="text-[11px] font-semibold uppercase">Em Parque</span>
-                </div>
-                <Badge variant={selectedPark ? 'default' : 'secondary'} className="text-[10px]">{parkCount}</Badge>
-              </button>
-
-              <RetomaFilter value={selectedRet} onChange={setSelectedRet} />
+              <StatusFilter value={selectedStatus} onChange={setSelectedStatus} />
+              <RetomaFilter value={selectedRet} onChange={setSelectedRet}
+                labelAction={<ParkFilter active={selectedPark} count={parkCount} onToggle={() => setSelectedPark(prev => !prev)} />} />
+              <TipoFilter value={selectedTypes} onChange={setSelectedTypes} />
+              <GarantiaFilter value={selectedGar} onChange={setSelectedGar} />
+              <FlagsFilter flags={[
+                { label: 'BEV', value: selectedBev, onChange: setSelectedBev },
+                { label: 'QoR', value: selectedQor, onChange: setSelectedQor },
+                { label: 'M', value: selectedM, onChange: setSelectedM },
+              ]} />
             </div>
           </PeriodFilter>
 
@@ -345,44 +380,70 @@ export default function RetailsPage() {
               {selectedQor !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('qor')}>QoR x</Badge>}
               {selectedBev !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('bev')}>BEV x</Badge>}
               {selectedM !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('m')}>M x</Badge>}
+              {selectedTypes.size > 0 && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('tipo')}>Tipo: {Array.from(selectedTypes).join(', ')} x</Badge>}
+              {selectedGar && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('gar')}>Garantia: {selectedGar} x</Badge>}
               {selectedRet !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('ret')}>Retoma: {selectedRet ? 'Com' : 'Sem'} x</Badge>}
               {selectedPark && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('park')}>Parque x</Badge>}
-              {selectedStatus && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('status')}>Status: {selectedStatus} x</Badge>}
+              {selectedStatus.size > 0 && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('status')}>Estado: {Array.from(selectedStatus).map(s => STATUS_LABELS[s] ?? s).join(', ')} x</Badge>}
             </div>
           )}
-        </div>
+        </div>}
 
         {/* Main content */}
         <div className="flex-1 min-w-0 space-y-2">
 
           {/* Row 1 */}
           <div className="grid grid-cols-1 xl:grid-cols-8 gap-2">
-            <div className="xl:col-span-4 bg-card border border-border rounded-lg p-2">
+            <div className="xl:col-span-4 bg-card border border-border rounded-lg p-2 flex flex-col">
               <div className="flex items-center justify-between mb-1">
                 <h3 className="text-[11px] font-semibold text-muted-foreground uppercase">Status por Responsável</h3>
-                <span className="text-sm font-bold text-primary bg-primary/10 px-2 py-0.5 rounded">{totalStatusSum}</span>
+                {/* Atual / Previsão, mesmos valores e cores dos gauges de realização. */}
+                <div className="flex items-center gap-1.5">
+                  {[
+                    { label: 'Retails', color: '#1C69D4', atual: realization.retails, prev: realization.retailsPrevisao },
+                    { label: 'Faturas', color: '#16A34A', atual: realization.faturas, prev: realization.faturasPrevisao },
+                  ].map(k => (
+                    <span key={k.label} className="text-[11px] font-semibold px-2 py-0.5 rounded tabular-nums"
+                      style={{ color: k.color, background: `${k.color}1A` }}
+                      title={`${k.label}: atual / previsão`}>
+                      {k.label} <b className="text-sm">{k.atual}</b><span className="text-muted-foreground">/{k.prev}</span>
+                    </span>
+                  ))}
+                </div>
               </div>
-              <ResponsiveContainer width="100%" height={200}>
-                <BarChart data={statusByResp} barSize={56}
+              <div className="flex-1 min-h-[200px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={statusByResp} maxBarSize={72} margin={{ top: 16, right: 8, left: -8, bottom: 0 }}
                   onClick={(chartData: any, event: any) => {
                     const resp = chartData?.activePayload?.[0]?.payload?.resp;
                     if (resp) handleRespClick(resp, event?.ctrlKey || event?.metaKey);
                   }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                  <XAxis dataKey="resp" tick={{ fontSize: 10, cursor: 'pointer' }} />
-                  <YAxis tick={{ fontSize: 10 }} />
-                  <Tooltip contentStyle={{ fontSize: 11, background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))' }} />
-                  <Legend wrapperStyle={{ fontSize: 10, cursor: 'pointer' }} onClick={handleLegendClick}
+                  <XAxis dataKey="resp" tick={({ x, y, payload }: { x: number; y: number; payload: { value: string } }) => (
+                    <text x={x} y={y + 12} textAnchor="middle" fontSize={10} cursor="pointer" fill="hsl(var(--foreground))"
+                      opacity={respDimmed(payload.value) ? 0.35 : 1} fontWeight={selectedResps.has(payload.value) ? 'bold' : 'normal'}>{payload.value}</text>
+                  )} />
+                  <YAxis tick={{ fontSize: 10 }} allowDecimals={false} />
+                  <Tooltip cursor={false} contentStyle={{ fontSize: 11, background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))' }} />
+                  <Legend wrapperStyle={{ fontSize: 11, cursor: 'pointer' }} onClick={handleLegendClick}
                     formatter={(value: string) => (
-                      <span style={{ opacity: selectedResps.size > 0 && !selectedResps.has(value) ? 0.3 : 1, fontWeight: selectedResps.has(value) ? 'bold' : 'normal' }}>{STATUS_LABELS[value] ?? value}</span>
+                      <span style={{ opacity: selectedResps.size > 0 && !selectedResps.has(value) ? 0.3 : 1, fontWeight: selectedResps.has(value) ? 'bold' : 'normal' }}>
+                        {STATUS_LABELS[value] ?? value} ({statusTotals[value] ?? 0})
+                      </span>
                     )} />
-                  <Bar dataKey="Retail" stackId="a" fill={STATUS_COLORS.Retail} cursor="pointer" opacity={selectedStatus && selectedStatus !== 'Retail' ? 0.2 : 1} />
-                  <Bar dataKey="Matricula" stackId="a" fill={STATUS_COLORS.Matricula} cursor="pointer" opacity={selectedStatus && selectedStatus !== 'Matricula' ? 0.2 : 1} />
-                  <Bar dataKey="Carteira" stackId="a" fill={STATUS_COLORS.Carteira} cursor="pointer" opacity={selectedStatus && selectedStatus !== 'Carteira' ? 0.2 : 1}>
+                  <Bar dataKey="Retail" stackId="a" fill={STATUS_COLORS.Retail} cursor="pointer" opacity={selectedStatus.size > 0 && !selectedStatus.has('Retail') ? 0.2 : 1}>
+                    {statusByResp.map(d => <Cell key={d.resp} fill={STATUS_COLORS.Retail} opacity={respDimmed(d.resp) ? 0.2 : 1} />)}
+                  </Bar>
+                  <Bar dataKey="Matricula" stackId="a" fill={STATUS_COLORS.Matricula} cursor="pointer" opacity={selectedStatus.size > 0 && !selectedStatus.has('Matricula') ? 0.2 : 1}>
+                    {statusByResp.map(d => <Cell key={d.resp} fill={STATUS_COLORS.Matricula} opacity={respDimmed(d.resp) ? 0.2 : 1} />)}
+                  </Bar>
+                  <Bar dataKey="Carteira" stackId="a" fill={STATUS_COLORS.Carteira} cursor="pointer" opacity={selectedStatus.size > 0 && !selectedStatus.has('Carteira') ? 0.2 : 1}>
+                    {statusByResp.map(d => <Cell key={d.resp} fill={STATUS_COLORS.Carteira} opacity={respDimmed(d.resp) ? 0.2 : 1} />)}
                     <LabelList dataKey="total" position="top" fontSize={9} fontWeight="bold" fill="hsl(var(--foreground))" />
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
+              </div>
             </div>
 
             <div className="xl:col-span-4">
@@ -489,12 +550,18 @@ function DetailTableBlock({ tableData, tableColumns, searchTerm, setSearchTerm, 
   return (
     <div className="bg-card border border-border rounded-lg">
       <div className="px-2 py-1.5 border-b border-border flex items-center justify-between gap-2 flex-wrap">
-        <h3 className="text-[11px] font-semibold text-muted-foreground uppercase">Detalhe ({tableData.length})</h3>
+        <div className="flex items-center gap-2">
+          <h3 className="text-[11px] font-semibold text-muted-foreground uppercase">Detalhe ({tableData.length})</h3>
+          <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary sm:text-[11px]">
+            Semana {getCurrentWeek()}{seasonalFlags().fridayPM && <span className="hidden sm:inline"> · Bom fim de semana 🎉</span>}
+          </span>
+        </div>
         <div className="flex items-center gap-2">
           <div className="relative w-full sm:w-48">
             <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground" />
             <Input placeholder="Pesquisar..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="h-7 pl-7 text-[11px]" />
           </div>
+          <ImportarButton />
           <Button variant="outline" size="sm" className="h-7 gap-1 text-[11px]" onClick={exportCSV}>
             <Download className="h-3 w-3" />CSV
           </Button>
@@ -532,14 +599,18 @@ function DetailTableBlock({ tableData, tableColumns, searchTerm, setSearchTerm, 
                 <td className="px-3 py-1 whitespace-nowrap">{r.chas}</td>
                 <td className="px-3 py-1 whitespace-nowrap">
                   {r.status === 'Carteira'
-                    ? <PedirMatriculaButton record={{ cliente: r.cliente, enc: r.enc, chas: r.chas, biz: r.biz, fin: r.fin, ret: r.ret }} />
+                    ? (r.matPedidaEm
+                      ? <span className="inline-flex items-center rounded border border-green-500/40 bg-green-500/10 px-2 py-1 text-[10px] font-medium text-green-600"
+                          title={`Resposta "matrícula pedida" recebida a ${formatDate(r.matPedidaEm)}`}>
+                          Matrícula pedida · {formatDate(r.matPedidaEm)}
+                        </span>
+                      : <PedirMatriculaButton record={{ cliente: r.cliente, enc: r.enc, chas: r.chas, biz: r.biz, fin: r.fin, ret: r.ret }} />)
                     : r.mat}
                 </td>
                 <td className="px-3 py-1 whitespace-nowrap">{formatDate(r.neg)}</td>
                 <td className="px-3 py-1 whitespace-nowrap">{formatDate(r.dmat)}</td>
                 <td className="px-3 py-1 whitespace-nowrap">{formatDate(r.date298)}</td>
                 <td className="px-3 py-1 whitespace-nowrap">{formatDate(r.dfat)}</td>
-                <td className="px-3 py-1 whitespace-nowrap">{formatDate(r.app)}</td>
               </tr>
             ))}
           </tbody>

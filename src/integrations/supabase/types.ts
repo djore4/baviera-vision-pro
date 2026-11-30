@@ -81,7 +81,7 @@ export type Database = {
           created_at: string
           is_admin: boolean
           name: string
-          permissions: NonNullable<Json>
+          permissions_matriz: NonNullable<Json>
           updated_at: string
         }
         ComputedFields: never
@@ -89,15 +89,28 @@ export type Database = {
           created_at?: string
           is_admin?: boolean
           name: string
-          permissions?: NonNullable<Json>
+          permissions_matriz?: NonNullable<Json>
           updated_at?: string
         }
         Update: {
           created_at?: string
           is_admin?: boolean
           name?: string
-          permissions?: NonNullable<Json>
+          permissions_matriz?: NonNullable<Json>
           updated_at?: string
+        }
+        Relationships: []
+      }
+      app_tabs_por_local: {
+        Row: {
+          tab: string
+        }
+        ComputedFields: never
+        Insert: {
+          tab: string
+        }
+        Update: {
+          tab?: string
         }
         Relationships: []
       }
@@ -105,6 +118,7 @@ export type Database = {
         Row: {
           created_at: string
           email: string | null
+          equipa: string | null
           id: string
           local: Json | null
           marca: Json | null
@@ -117,6 +131,7 @@ export type Database = {
         Insert: {
           created_at?: string
           email?: string | null
+          equipa?: string | null
           id?: string
           local?: Json | null
           marca?: Json | null
@@ -128,12 +143,144 @@ export type Database = {
         Update: {
           created_at?: string
           email?: string | null
+          equipa?: string | null
           id?: string
           local?: Json | null
           marca?: Json | null
           negocio?: Json | null
           nome?: string | null
           perfil?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      atividade: {
+        Row: {
+          created_at: string
+          email: string
+          id: number
+          pagina: string | null
+          tipo: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          email?: string
+          id?: never
+          pagina?: string | null
+          tipo: string
+        }
+        Update: {
+          created_at?: string
+          email?: string
+          id?: never
+          pagina?: string | null
+          tipo?: string
+        }
+        Relationships: []
+      }
+      campanha_i3_historico: {
+        Row: {
+          autor: string | null
+          created_at: string
+          de: string | null
+          id: string
+          lead_id: string
+          para: string | null
+          tipo: string
+        }
+        ComputedFields: never
+        Insert: {
+          autor?: string | null
+          created_at?: string
+          de?: string | null
+          id?: string
+          lead_id: string
+          para?: string | null
+          tipo: string
+        }
+        Update: {
+          autor?: string | null
+          created_at?: string
+          de?: string | null
+          id?: string
+          lead_id?: string
+          para?: string | null
+          tipo?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "campanha_i3_historico_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "campanha_i3_leads"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      campanha_i3_leads: {
+        Row: {
+          atribuido_em: string | null
+          atribuido_por: string | null
+          chave: string
+          contacto: string | null
+          created_at: string
+          data_contacto: string | null
+          email: string | null
+          estado: string
+          id: string
+          importado_por: string | null
+          nome: string
+          observacoes: string | null
+          owner_email: string | null
+          owner_nome: string | null
+          polo: string | null
+          ponto_situacao: string | null
+          proximo_contacto: string | null
+          ultima_atualizacao: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          atribuido_em?: string | null
+          atribuido_por?: string | null
+          chave?: string
+          contacto?: string | null
+          created_at?: string
+          data_contacto?: string | null
+          email?: string | null
+          estado?: string
+          id?: string
+          importado_por?: string | null
+          nome: string
+          observacoes?: string | null
+          owner_email?: string | null
+          owner_nome?: string | null
+          polo?: string | null
+          ponto_situacao?: string | null
+          proximo_contacto?: string | null
+          ultima_atualizacao?: string | null
+          updated_at?: string
+        }
+        Update: {
+          atribuido_em?: string | null
+          atribuido_por?: string | null
+          chave?: string
+          contacto?: string | null
+          created_at?: string
+          data_contacto?: string | null
+          email?: string | null
+          estado?: string
+          id?: string
+          importado_por?: string | null
+          nome?: string
+          observacoes?: string | null
+          owner_email?: string | null
+          owner_nome?: string | null
+          polo?: string | null
+          ponto_situacao?: string | null
+          proximo_contacto?: string | null
+          ultima_atualizacao?: string | null
           updated_at?: string
         }
         Relationships: []
@@ -242,14 +389,56 @@ export type Database = {
         }
         Relationships: []
       }
+      cartao_go_registos: {
+        Row: {
+          created_at: string
+          data: string
+          id: string
+          registado_por: string
+          vendedor_email: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          data?: string
+          id?: string
+          registado_por?: string
+          vendedor_email: string
+        }
+        Update: {
+          created_at?: string
+          data?: string
+          id?: string
+          registado_por?: string
+          vendedor_email?: string
+        }
+        Relationships: []
+      }
+      ccgo_objetivos: {
+        Row: {
+          equipa: string
+          objetivo: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          equipa: string
+          objetivo: number
+          updated_at?: string
+        }
+        Update: {
+          equipa?: string
+          objetivo?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       control_records: {
         Row: {
-          app: string | null
           bev: number | null
           biz: string | null
           chas: string | null
           cliente: string | null
-          cme: number | null
           created_at: string | null
           csc: number | null
           date298: string | null
@@ -263,6 +452,7 @@ export type Database = {
           id_cliente: string | null
           m: number | null
           mat: string | null
+          mat_pedida_em: string | null
           mes1: string | null
           model: string | null
           mpa: number | null
@@ -280,12 +470,10 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
-          app?: string | null
           bev?: number | null
           biz?: string | null
           chas?: string | null
           cliente?: string | null
-          cme?: number | null
           created_at?: string | null
           csc?: number | null
           date298?: string | null
@@ -299,6 +487,7 @@ export type Database = {
           id_cliente?: string | null
           m?: number | null
           mat?: string | null
+          mat_pedida_em?: string | null
           mes1?: string | null
           model?: string | null
           mpa?: number | null
@@ -315,12 +504,10 @@ export type Database = {
           xev?: number | null
         }
         Update: {
-          app?: string | null
           bev?: number | null
           biz?: string | null
           chas?: string | null
           cliente?: string | null
-          cme?: number | null
           created_at?: string | null
           csc?: number | null
           date298?: string | null
@@ -334,6 +521,7 @@ export type Database = {
           id_cliente?: string | null
           m?: number | null
           mat?: string | null
+          mat_pedida_em?: string | null
           mes1?: string | null
           model?: string | null
           mpa?: number | null
@@ -354,12 +542,10 @@ export type Database = {
       control_records_vu: {
         Row: {
           a360: number | null
-          app: string | null
           bev: number | null
           biz: string | null
           chas: string | null
           cliente: string | null
-          cme: number | null
           created_at: string | null
           csc: number | null
           date298: string | null
@@ -396,12 +582,10 @@ export type Database = {
         ComputedFields: never
         Insert: {
           a360?: number | null
-          app?: string | null
           bev?: number | null
           biz?: string | null
           chas?: string | null
           cliente?: string | null
-          cme?: number | null
           created_at?: string | null
           csc?: number | null
           date298?: string | null
@@ -437,12 +621,10 @@ export type Database = {
         }
         Update: {
           a360?: number | null
-          app?: string | null
           bev?: number | null
           biz?: string | null
           chas?: string | null
           cliente?: string | null
-          cme?: number | null
           created_at?: string | null
           csc?: number | null
           date298?: string | null
@@ -816,6 +998,28 @@ export type Database = {
         }
         Relationships: []
       }
+      demos_premios: {
+        Row: {
+          chassis: string
+          premio: number
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          chassis: string
+          premio: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          chassis?: string
+          premio?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       eot_activities: {
         Row: {
           autor: string | null
@@ -1095,6 +1299,48 @@ export type Database = {
         }
         Relationships: []
       }
+      instalacoes_anexos: {
+        Row: {
+          created_at: string
+          criado_por: string | null
+          id: string
+          nome: string
+          ocorrencia_id: string
+          path: string
+          tamanho: number | null
+          tipo: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          criado_por?: string | null
+          id?: string
+          nome: string
+          ocorrencia_id: string
+          path: string
+          tamanho?: number | null
+          tipo?: string | null
+        }
+        Update: {
+          created_at?: string
+          criado_por?: string | null
+          id?: string
+          nome?: string
+          ocorrencia_id?: string
+          path?: string
+          tamanho?: number | null
+          tipo?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "instalacoes_anexos_ocorrencia_id_fkey"
+            columns: ["ocorrencia_id"]
+            isOneToOne: false
+            referencedRelation: "instalacoes_ocorrencias"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       instalacoes_historico: {
         Row: {
           autor: string | null
@@ -1198,6 +1444,256 @@ export type Database = {
         }
         Relationships: []
       }
+      marketing_anexos: {
+        Row: {
+          categoria: string
+          created_at: string
+          criado_por: string | null
+          evento_id: string
+          id: string
+          nome: string
+          path: string
+          tamanho: number | null
+          tipo: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          categoria?: string
+          created_at?: string
+          criado_por?: string | null
+          evento_id: string
+          id?: string
+          nome: string
+          path: string
+          tamanho?: number | null
+          tipo?: string | null
+        }
+        Update: {
+          categoria?: string
+          created_at?: string
+          criado_por?: string | null
+          evento_id?: string
+          id?: string
+          nome?: string
+          path?: string
+          tamanho?: number | null
+          tipo?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketing_anexos_evento_id_fkey"
+            columns: ["evento_id"]
+            isOneToOne: false
+            referencedRelation: "marketing_eventos"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      marketing_categorias: {
+        Row: {
+          cor: string
+          created_at: string
+          id: string
+          nome: string
+          ordem: number
+        }
+        ComputedFields: never
+        Insert: {
+          cor?: string
+          created_at?: string
+          id?: string
+          nome: string
+          ordem?: number
+        }
+        Update: {
+          cor?: string
+          created_at?: string
+          id?: string
+          nome?: string
+          ordem?: number
+        }
+        Relationships: []
+      }
+      marketing_convidados: {
+        Row: {
+          contacto: string | null
+          created_at: string
+          criado_por: string | null
+          estado: string
+          evento_id: string
+          id: string
+          nome: string
+          obs: string | null
+          updated_at: string
+          vendedor_email: string
+          vendedor_nome: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          contacto?: string | null
+          created_at?: string
+          criado_por?: string | null
+          estado?: string
+          evento_id: string
+          id?: string
+          nome: string
+          obs?: string | null
+          updated_at?: string
+          vendedor_email: string
+          vendedor_nome?: string | null
+        }
+        Update: {
+          contacto?: string | null
+          created_at?: string
+          criado_por?: string | null
+          estado?: string
+          evento_id?: string
+          id?: string
+          nome?: string
+          obs?: string | null
+          updated_at?: string
+          vendedor_email?: string
+          vendedor_nome?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketing_convidados_evento_id_fkey"
+            columns: ["evento_id"]
+            isOneToOne: false
+            referencedRelation: "marketing_eventos"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      marketing_eventos: {
+        Row: {
+          categoria_id: string | null
+          created_at: string
+          criado_por: string | null
+          descricao: string | null
+          dress_code: string | null
+          fim: string | null
+          highlights: string[]
+          hora: string | null
+          id: string
+          imagem_path: string | null
+          inicio: string
+          local: string
+          titulo: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          categoria_id?: string | null
+          created_at?: string
+          criado_por?: string | null
+          descricao?: string | null
+          dress_code?: string | null
+          fim?: string | null
+          highlights?: string[]
+          hora?: string | null
+          id?: string
+          imagem_path?: string | null
+          inicio: string
+          local?: string
+          titulo: string
+          updated_at?: string
+        }
+        Update: {
+          categoria_id?: string | null
+          created_at?: string
+          criado_por?: string | null
+          descricao?: string | null
+          dress_code?: string | null
+          fim?: string | null
+          highlights?: string[]
+          hora?: string | null
+          id?: string
+          imagem_path?: string | null
+          inicio?: string
+          local?: string
+          titulo?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketing_eventos_categoria_id_fkey"
+            columns: ["categoria_id"]
+            isOneToOne: false
+            referencedRelation: "marketing_categorias"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      marketing_orcamentos: {
+        Row: {
+          evento_id: string
+          previsto: number | null
+          real: number | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          evento_id: string
+          previsto?: number | null
+          real?: number | null
+          updated_at?: string
+        }
+        Update: {
+          evento_id?: string
+          previsto?: number | null
+          real?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketing_orcamentos_evento_id_fkey"
+            columns: ["evento_id"]
+            isOneToOne: true
+            referencedRelation: "marketing_eventos"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      marketing_viaturas: {
+        Row: {
+          chassis: string | null
+          created_at: string
+          descricao: string
+          evento_id: string
+          id: string
+          local: string | null
+          obs: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          chassis?: string | null
+          created_at?: string
+          descricao: string
+          evento_id: string
+          id?: string
+          local?: string | null
+          obs?: string | null
+        }
+        Update: {
+          chassis?: string | null
+          created_at?: string
+          descricao?: string
+          evento_id?: string
+          id?: string
+          local?: string | null
+          obs?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketing_viaturas_evento_id_fkey"
+            columns: ["evento_id"]
+            isOneToOne: false
+            referencedRelation: "marketing_eventos"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       notification_reads: {
         Row: {
           notification_id: string
@@ -1232,8 +1728,10 @@ export type Database = {
           created_at: string
           created_by: string | null
           created_by_nome: string | null
+          expira_em: string | null
           id: string
           link: string | null
+          painel: boolean
           recipient_email: string | null
           title: string
         }
@@ -1244,8 +1742,10 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           created_by_nome?: string | null
+          expira_em?: string | null
           id?: string
           link?: string | null
+          painel?: boolean
           recipient_email?: string | null
           title: string
         }
@@ -1255,8 +1755,10 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           created_by_nome?: string | null
+          expira_em?: string | null
           id?: string
           link?: string | null
+          painel?: boolean
           recipient_email?: string | null
           title?: string
         }
@@ -1321,6 +1823,96 @@ export type Database = {
           objetivo?: number
           responsavel?: string
           updated_at?: string | null
+        }
+        Relationships: []
+      }
+      painel_baixas: {
+        Row: {
+          chave: string
+          created_at: string
+          created_by: string
+          descricao: string | null
+          id: number
+          motivo: string
+          nota: string | null
+          regra: string
+        }
+        ComputedFields: never
+        Insert: {
+          chave: string
+          created_at?: string
+          created_by: string
+          descricao?: string | null
+          id?: number
+          motivo: string
+          nota?: string | null
+          regra: string
+        }
+        Update: {
+          chave?: string
+          created_at?: string
+          created_by?: string
+          descricao?: string | null
+          id?: number
+          motivo?: string
+          nota?: string | null
+          regra?: string
+        }
+        Relationships: []
+      }
+      painel_eventos: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          chave: string
+          descricao: string | null
+          id: number
+          origem: string
+          tipo: string
+          valor_antes: number | null
+          valor_depois: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          chave: string
+          descricao?: string | null
+          id?: number
+          origem: string
+          tipo: string
+          valor_antes?: number | null
+          valor_depois?: number | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          chave?: string
+          descricao?: string | null
+          id?: number
+          origem?: string
+          tipo?: string
+          valor_antes?: number | null
+          valor_depois?: number | null
+        }
+        Relationships: []
+      }
+      parque_entradas: {
+        Row: {
+          chassis: string
+          created_at: string
+          entrada_em: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          chassis: string
+          created_at?: string
+          entrada_em?: string | null
+        }
+        Update: {
+          chassis?: string
+          created_at?: string
+          entrada_em?: string | null
         }
         Relationships: []
       }
@@ -1763,6 +2355,179 @@ export type Database = {
         }
         Relationships: []
       }
+      seguros: {
+        Row: {
+          apolice: string | null
+          area: string
+          arquivado: boolean
+          arquivado_em: string | null
+          cancelamento_pedido_em: string | null
+          capital_seguro: number | null
+          chassis: string | null
+          cliente: string | null
+          cobertura: string
+          created_at: string
+          criado_por: string | null
+          data_pedido: string
+          dp_desde: string | null
+          fim: string | null
+          id: string
+          inicio: string
+          matricula: string
+          matricula_norm: string | null
+          motivo_arquivo: string | null
+          obs: string | null
+          premio: number | null
+          responsavel_info: string | null
+          seguradora: string | null
+          solicitante: string
+          updated_at: string
+          viatura: string
+        }
+        ComputedFields: never
+        Insert: {
+          apolice?: string | null
+          area: string
+          arquivado?: boolean
+          arquivado_em?: string | null
+          cancelamento_pedido_em?: string | null
+          capital_seguro?: number | null
+          chassis?: string | null
+          cliente?: string | null
+          cobertura: string
+          created_at?: string
+          criado_por?: string | null
+          data_pedido?: string
+          dp_desde?: string | null
+          fim?: string | null
+          id?: string
+          inicio: string
+          matricula: string
+          matricula_norm?: never
+          motivo_arquivo?: string | null
+          obs?: string | null
+          premio?: number | null
+          responsavel_info?: string | null
+          seguradora?: string | null
+          solicitante: string
+          updated_at?: string
+          viatura: string
+        }
+        Update: {
+          apolice?: string | null
+          area?: string
+          arquivado?: boolean
+          arquivado_em?: string | null
+          cancelamento_pedido_em?: string | null
+          capital_seguro?: number | null
+          chassis?: string | null
+          cliente?: string | null
+          cobertura?: string
+          created_at?: string
+          criado_por?: string | null
+          data_pedido?: string
+          dp_desde?: string | null
+          fim?: string | null
+          id?: string
+          inicio?: string
+          matricula?: string
+          matricula_norm?: never
+          motivo_arquivo?: string | null
+          obs?: string | null
+          premio?: number | null
+          responsavel_info?: string | null
+          seguradora?: string | null
+          solicitante?: string
+          updated_at?: string
+          viatura?: string
+        }
+        Relationships: []
+      }
+      seguros_historico: {
+        Row: {
+          autor: string | null
+          created_at: string
+          de: string | null
+          detalhe: string | null
+          id: string
+          para: string | null
+          seguro_id: string
+          tipo: string
+        }
+        ComputedFields: never
+        Insert: {
+          autor?: string | null
+          created_at?: string
+          de?: string | null
+          detalhe?: string | null
+          id?: string
+          para?: string | null
+          seguro_id: string
+          tipo: string
+        }
+        Update: {
+          autor?: string | null
+          created_at?: string
+          de?: string | null
+          detalhe?: string | null
+          id?: string
+          para?: string | null
+          seguro_id?: string
+          tipo?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "seguros_historico_seguro_id_fkey"
+            columns: ["seguro_id"]
+            isOneToOne: false
+            referencedRelation: "seguros"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      sugestoes: {
+        Row: {
+          autor_email: string
+          autor_nome: string | null
+          created_at: string
+          descricao: string | null
+          estado: string
+          id: string
+          pagina: string | null
+          resposta: string | null
+          tipo: string
+          titulo: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          autor_email?: string
+          autor_nome?: string | null
+          created_at?: string
+          descricao?: string | null
+          estado?: string
+          id?: string
+          pagina?: string | null
+          resposta?: string | null
+          tipo?: string
+          titulo: string
+          updated_at?: string
+        }
+        Update: {
+          autor_email?: string
+          autor_nome?: string | null
+          created_at?: string
+          descricao?: string | null
+          estado?: string
+          id?: string
+          pagina?: string | null
+          resposta?: string | null
+          tipo?: string
+          titulo?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       utilizadores: {
         Row: {
           email: string | null
@@ -1864,6 +2629,82 @@ export type Database = {
         }
         Relationships: []
       }
+      viaturas_vendidas: {
+        Row: {
+          chassis: string | null
+          created_at: string | null
+          data_matricula: string | null
+          data_venda: string | null
+          encomenda: string | null
+          estado_entrega: string | null
+          estado_negocio: string | null
+          id: number
+          inputs: Json | null
+          iva_dedutivel: boolean
+          kms: string | null
+          link_fotos: string | null
+          local: Json | null
+          marca: Json | null
+          matricula: string | null
+          modelo: string | null
+          observacoes: string | null
+          preco_final: number | null
+          stats: Json | null
+          tipologia: Json | null
+          vendido_por: string | null
+          versao: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          chassis?: string | null
+          created_at?: string | null
+          data_matricula?: string | null
+          data_venda?: string | null
+          encomenda?: string | null
+          estado_entrega?: string | null
+          estado_negocio?: string | null
+          id?: number
+          inputs?: Json | null
+          iva_dedutivel?: boolean
+          kms?: string | null
+          link_fotos?: string | null
+          local?: Json | null
+          marca?: Json | null
+          matricula?: string | null
+          modelo?: string | null
+          observacoes?: string | null
+          preco_final?: number | null
+          stats?: Json | null
+          tipologia?: Json | null
+          vendido_por?: string | null
+          versao?: string | null
+        }
+        Update: {
+          chassis?: string | null
+          created_at?: string | null
+          data_matricula?: string | null
+          data_venda?: string | null
+          encomenda?: string | null
+          estado_entrega?: string | null
+          estado_negocio?: string | null
+          id?: number
+          inputs?: Json | null
+          iva_dedutivel?: boolean
+          kms?: string | null
+          link_fotos?: string | null
+          local?: Json | null
+          marca?: Json | null
+          matricula?: string | null
+          modelo?: string | null
+          observacoes?: string | null
+          preco_final?: number | null
+          stats?: Json | null
+          tipologia?: Json | null
+          vendido_por?: string | null
+          versao?: string | null
+        }
+        Relationships: []
+      }
       vu_objetivos: {
         Row: {
           bmw: number
@@ -1892,8 +2733,63 @@ export type Database = {
     }
     Functions: {
       access_rank: { Args: { p_tab: string }; Returns: number }
+      admin_atividade_resumo: {
+        Args: { p_dias?: number }
+        Returns: {
+          email: string
+          nome: string
+          pagina_top: string
+          paginas: number
+          perfil: string
+          sessoes: number
+          ultima_atividade: string
+          ultimo_login: string
+        }[]
+      }
       app_capabilities: { Args: Record<PropertyKey, never>; Returns: Json }
+      app_locais: { Args: Record<PropertyKey, never>; Returns: string[] }
       can_write_excel_file: { Args: { p_name: string }; Returns: boolean }
+      demos_arquivar_viatura: { Args: { p_chassis: string }; Returns: number }
+      demos_calc_stats: { Args: { p_inputs: Json; p_stats: Json }; Returns: Json }
+      demos_criar_viatura: { Args: { p: Json }; Returns: Json }
+      demos_editar_viatura: { Args: { p: Json; p_chassis: string }; Returns: Json }
+      demos_gravar_precos: { Args: { p_chassis: string; p_inputs: Json }; Returns: Json }
+      demos_repor_viatura: { Args: { p_id: number }; Returns: string }
+      demos_reservar_viatura: { Args: { p_chassis: string; p_libertar?: boolean }; Returns: Json }
+      demos_validar_inputs: { Args: { p_inputs: Json }; Returns: undefined }
+      demos_vendidas: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          chassis: string | null
+          created_at: string | null
+          data_matricula: string | null
+          data_venda: string | null
+          encomenda: string | null
+          estado_entrega: string | null
+          estado_negocio: string | null
+          id: number
+          inputs: Json | null
+          iva_dedutivel: boolean
+          kms: string | null
+          link_fotos: string | null
+          local: Json | null
+          marca: Json | null
+          matricula: string | null
+          modelo: string | null
+          observacoes: string | null
+          preco_final: number | null
+          stats: Json | null
+          tipologia: Json | null
+          vendido_por: string | null
+          versao: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "viaturas_vendidas"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       demos_viaturas: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -1924,25 +2820,89 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      eot_conta_bloqueada: { Args: Record<PropertyKey, never>; Returns: boolean }
       eot_contract_link: { Args: { p_contrato: string }; Returns: string }
       eot_my_team: { Args: Record<PropertyKey, never>; Returns: string[] }
       has_access: { Args: { p_level?: string; p_tab: string }; Returns: boolean }
       has_any_access: { Args: { p_level?: string; p_tabs: string[] }; Returns: boolean }
       has_any_tab: { Args: Record<PropertyKey, never>; Returns: boolean }
-      import_control_excel: {
-        Args: { p_control: Json; p_orcamento?: Json; p_resp?: Json }
-        Returns: number
-      }
       is_app_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_platform_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_platform_user: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_salesforce_user: { Args: Record<PropertyKey, never>; Returns: boolean }
+      local_restrito: { Args: Record<PropertyKey, never>; Returns: boolean }
+      marketing_acesso: { Args: { p_level?: string }; Returns: boolean }
+      marketing_local_ok: { Args: Record<PropertyKey, never>; Returns: boolean }
+      marketing_parque: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          chassis: string
+          local: Json
+          marca: string
+          matricula: string
+          modelo: string
+          versao: string
+        }[]
+      }
       my_access_exceptions: { Args: Record<PropertyKey, never>; Returns: Json }
       replace_rows: {
         Args: { p_allow_empty?: boolean; p_rows: Json; p_table: string }
         Returns: number
       }
+      role_tab_level: {
+        Args: {
+          p_has_exception?: boolean
+          p_perms: Json
+          p_perms_local: Json
+          p_tab: string
+          p_user_local: Json
+        }
+        Returns: string
+      }
+      painel_reagendar: { Args: { p_id: string; p_mes: string }; Returns: undefined }
+      painel_registar_biz: { Args: { p_biz: string; p_id: string }; Returns: undefined }
+      painel_registar_entrega: { Args: { p_data: string; p_id: string }; Returns: undefined }
+      seguros_avisar_venda: { Args: { p_matricula: string; p_origem: string }; Returns: undefined }
+      seguros_parque: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          area: string
+          chassis: string
+          marca: string
+          matricula: string
+          modelo: string
+          origem: string
+          ref: string
+          versao: string
+        }[]
+      }
+      seguros_vendas_detetadas: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          data_venda: string
+          matricula: string
+          matricula_norm: string
+          origem: string
+        }[]
+      }
+      seguros_vendidas: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          data_venda: string
+          matricula: string
+          origem: string
+        }[]
+      }
+      sf_perfil_insercao: { Args: Record<PropertyKey, never>; Returns: Json }
+      tabs_por_local: { Args: Record<PropertyKey, never>; Returns: string[] }
+      minhas_iniciais: { Args: Record<PropertyKey, never>; Returns: string[] }
+      guardar_perfil: { Args: { p_nome: string; p_matriz: Json }; Returns: undefined }
+      renomear_perfil: { Args: { p_nome: string; p_novo: string }; Returns: undefined }
       url_encode: { Args: { p_text: string }; Returns: string }
+      viatura_do_meu_local: { Args: { p_chassis: string }; Returns: boolean }
+      viatura_do_meu_local_pasta: { Args: { p_pasta: string }; Returns: boolean }
+      viatura_local_visivel: { Args: { p_local: Json }; Returns: boolean }
+      viaturas_local_ok: { Args: { p_local: Json }; Returns: boolean }
     }
     Enums: {
       [_ in never]: never

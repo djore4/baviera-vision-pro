@@ -18,15 +18,15 @@ export interface ControlRecord {
   bev: number;
   mPerf: number;
   csc: number;
-  cme: number | null;
   ret: number;
   fin: string;
   week198: string;
   dmat: Date | null;
   date298: Date | null;
-  app: Date | null;
   dfat: Date | null;
   obs: string;
+  /** Receção do email "matrícula pedida" (preenchido pela sincronização); null = pedido por confirmar. */
+  matPedidaEm?: Date | null;
 }
 
 export interface ObjetivoTotal {
@@ -49,8 +49,6 @@ export interface AppData {
   objetivosResp: ObjetivoResp[];
   lastUpdated: string;
 }
-
-export type PageType = 'retails' | 'producao' | 'carteira' | 'pendentes';
 
 export interface PeriodFilter {
   years: number[];

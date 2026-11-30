@@ -27,9 +27,21 @@ const config: ClientConfig = {
     { id: 'piso-0', label: 'Piso 0', src: '/clients/baviera/plantas/piso-0.png' },
     { id: 'piso-1', label: 'Piso 1', src: '/clients/baviera/plantas/piso-1.png' },
   ],
+  locais: [
+    { nome: 'Maia' },
+    { nome: 'Porto' },
+    { nome: 'Gaia', aliases: ['V. N. Gaia', 'Vila Nova de Gaia'] },
+    { nome: 'Feira', aliases: ['Santa Maria da Feira', 'S. Maria da Feira', 'Sta Maria da Feira'] },
+    { nome: 'Aveiro' },
+  ],
   matricula: {
     to: ['sonia.carvalho@caetano.pt', 'lurdes.aguiar@caetano.pt'],
     cc: ['jose.mesquita@caetano.pt', 'joaocarlos.duarte@caetano.pt'],
+  },
+  // Entrar com Microsoft: preencher `microsoft` com o Client ID e o Tenant ID da app registada
+  // no Entra (ou definir VITE_MS_CLIENT_ID e VITE_MS_TENANT_ID no build).
+  emailSync: {
+    plateSenders: ['alexandre.ferreira@caetano.pt'],
   },
   disabledTabs: [],
   // Já está em app_access_exceptions (migração 20261003100000); isto só vale

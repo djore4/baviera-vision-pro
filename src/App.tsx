@@ -1,13 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
-import { HashRouter, Route, Routes } from "react-router-dom";
+import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { DataProvider } from "@/contexts/DataContext";
 import { RecordEditorProvider } from "@/components/RecordEditor";
+import { VuRecordEditorProvider } from "@/components/VuRecordEditor";
 import { AppLayout } from "@/components/AppLayout";
 import Index from "./pages/Index";
+import PainelPage from "./pages/PainelPage";
 import RetailsPage from "./pages/RetailsPage";
 import ProducaoPage from "./pages/ProducaoPage";
 import CarteiraPage from "./pages/CarteiraPage";
@@ -27,13 +29,21 @@ import ObjetivosPage from "./pages/ObjetivosPage";
 import VendedoresPage from "./pages/VendedoresPage";
 import LavagemPage from "./pages/LavagemPage";
 import InstalacoesPage from "./pages/InstalacoesPage";
+import ProdutoPage from "./pages/ProdutoPage";
+import ContratosPage from "./pages/ContratosPage";
+import MarketingPage from "./pages/MarketingPage";
+import BimbyPage from "./pages/BimbyPage";
+import SegurosPage from "./pages/SegurosPage";
+import CcgoPage from "./pages/CcgoPage";
+import SugestoesPage from "./pages/SugestoesPage";
+import LogsPage from "./pages/LogsPage";
+import { ActivityTracker } from "@/components/ActivityTracker";
 import UtilizadoresPage from "./pages/UtilizadoresPage";
 import ArquivoPage from "./pages/ArquivoPage";
 import DefinicoesPage from "./pages/DefinicoesPage";
 import ProspecaoPage from "./pages/ProspecaoPage";
 import WipPage from "./pages/WipPage";
 import FunilVuPage from "./pages/FunilVuPage";
-import ObjetivosVuPage from "./pages/ObjetivosVuPage";
 import AngariacaoPage from "./pages/AngariacaoPage";
 import StockPage from "./pages/StockPage";
 import EscalaVuPage from "./pages/EscalaVuPage";
@@ -85,14 +95,17 @@ const App = () => (
       <Toaster />
       <Sonner />
       <AuthGate>
+        <PermissionsProvider>
         <DataProvider>
           <RecordEditorProvider>
-          <PermissionsProvider>
+          <VuRecordEditorProvider>
           <ProspecProvider>
           <EasterEggs />
           <HashRouter>
+            <ActivityTracker />
             <Routes>
               <Route path="/" element={<Index />} />
+              <Route path="/painel" element={tab('painel', <PainelPage />)} />
               <Route path="/retails" element={tab('retails', <RetailsPage />)} />
               <Route path="/producao" element={tab('producao', <ProducaoPage />)} />
               <Route path="/carteira" element={tab('carteira', <CarteiraPage />)} />
@@ -104,6 +117,7 @@ const App = () => (
               <Route path="/ficha-margem" element={tab('ficha-margem', <FichaMargemPage />)} />
               <Route path="/emprestimos" element={tab('emprestimos', <EmprestimosPage />)} />
               <Route path="/multas" element={tab('multas', <MultasPage />)} />
+              <Route path="/bimby" element={tab('bimby', <BimbyPage />)} />
               <Route path="/dados" element={tab('dados', <DadosPage />)} />
               <Route path="/database" element={tab('database', <DatabasePage />)} />
               <Route path="/demos" element={tab('demos', <DemosPage />)} />
@@ -111,14 +125,21 @@ const App = () => (
               <Route path="/vendedores" element={tab('vendedores', <VendedoresPage />)} />
               <Route path="/lavagem" element={tab('lavagem', <LavagemPage />)} />
               <Route path="/instalacoes" element={tab('instalacoes', <InstalacoesPage />)} />
+              <Route path="/produto" element={tab('produto', <ProdutoPage />)} />
+              <Route path="/contratos" element={tab('contratos', <ContratosPage />)} />
+              <Route path="/marketing" element={tab('marketing', <MarketingPage />)} />
+              <Route path="/seguros" element={tab('seguros', <SegurosPage />)} />
+              <Route path="/ccgo" element={tab('ccgo', <CcgoPage />)} />
               <Route path="/wip" element={tab('wip', <WipPage />)} />
-              <Route path="/objetivos-vu" element={tab('objetivos-vu', <ObjetivosVuPage />)} />
+              <Route path="/objetivos-vu" element={<Navigate to="/objetivos" replace />} />
               <Route path="/funil-vu" element={tab('funil-vu', <FunilVuPage />)} />
               <Route path="/angariacao" element={tab('angariacao', <AngariacaoPage />)} />
               <Route path="/stock" element={tab('stock', <StockPage />)} />
               <Route path="/escala-vu" element={tab('escala-vu', <EscalaVuPage />)} />
               <Route path="/arquivo" element={tab('arquivo', <ArquivoPage />)} />
               <Route path="/prospecao" element={tab('prospecao', <ProspecaoPage />)} />
+              <Route path="/sugestoes" element={tab('sugestoes', <SugestoesPage />)} />
+              <Route path="/logs" element={tab('logs', <LogsPage />)} />
               <Route path="/utilizadores" element={tab('utilizadores', <UtilizadoresPage />)} />
               {/* Definições — pessoal, acessível a qualquer utilizador (fora da matriz de permissões). */}
               <Route path="/definicoes" element={<AppLayout><DefinicoesPage /></AppLayout>} />
@@ -126,9 +147,10 @@ const App = () => (
             </Routes>
           </HashRouter>
           </ProspecProvider>
-          </PermissionsProvider>
+          </VuRecordEditorProvider>
           </RecordEditorProvider>
         </DataProvider>
+        </PermissionsProvider>
       </AuthGate>
     </TooltipProvider>
   </QueryClientProvider>
