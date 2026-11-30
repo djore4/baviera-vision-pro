@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { MinhasSugestoes } from '@/components/MinhasSugestoes';
+import { Switch } from '@/components/ui/switch';
+import { useXmasDecor } from '@/hooks/use-xmas-decor';
 
 /* ── Tab Definições ────────────────────────────────────────────────────────────
  * Área pessoal, acessível a qualquer utilizador autenticado (fora da matriz de
@@ -30,6 +32,7 @@ export default function DefinicoesPage() {
   const { session } = useAuth();
   const { roleName, isAdmin } = usePermissions();
   const { theme, setTheme } = useTheme();
+  const xmas = useXmasDecor();
 
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
@@ -173,6 +176,15 @@ export default function DefinicoesPage() {
           <p className="mt-2 text-[11px] text-muted-foreground">
             "Sistema" segue o modo diurno/nocturno do dispositivo.
           </p>
+          {xmas.available && (
+            <div className="mt-4 flex items-center justify-between gap-3 border-t border-border pt-3">
+              <div>
+                <Label htmlFor="xmas-decor" className="text-sm">Decoração de Natal</Label>
+                <p className="text-[11px] text-muted-foreground">Faixa, neve e gorro no logótipo, até 31 de dezembro.</p>
+              </div>
+              <Switch id="xmas-decor" checked={xmas.pref} onCheckedChange={xmas.setPref} />
+            </div>
+          )}
         </CardContent>
       </Card>
 

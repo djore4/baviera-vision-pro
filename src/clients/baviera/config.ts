@@ -43,6 +43,7 @@ const config: ClientConfig = {
   emailSync: {
     plateSenders: ['alexandre.ferreira@caetano.pt'],
   },
+  seasonal: true,
   disabledTabs: [],
   // Já está em app_access_exceptions (migração 20261003100000); isto só vale
   // enquanto a base de dados não a tiver. Remover depois de aplicada.

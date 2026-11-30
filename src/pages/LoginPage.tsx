@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Loader2 } from 'lucide-react';
 import { client } from '@/clients';
+import { useXmasDecor } from '@/hooks/use-xmas-decor';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { active: xmas } = useXmasDecor();
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -28,6 +30,7 @@ export default function LoginPage() {
               {client.name}{client.nameAccent && <> <span className="text-primary">{client.nameAccent}</span></>}
             </h1>
             <p className="text-xs text-muted-foreground mt-1">{client.loginSubtitle}</p>
+            {xmas && <p className="text-xs font-medium text-foreground mt-2">🎄 Boas Festas!</p>}
           </div>
         </div>
 

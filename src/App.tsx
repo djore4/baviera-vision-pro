@@ -8,6 +8,7 @@ import { DataProvider } from "@/contexts/DataContext";
 import { RecordEditorProvider } from "@/components/RecordEditor";
 import { VuRecordEditorProvider } from "@/components/VuRecordEditor";
 import { AppLayout } from "@/components/AppLayout";
+import { XmasDecor } from "@/components/XmasDecor";
 import Index from "./pages/Index";
 import PainelPage from "./pages/PainelPage";
 import RetailsPage from "./pages/RetailsPage";
@@ -94,6 +95,7 @@ const App = () => (
     <TooltipProvider>
       <Toaster />
       <Sonner />
+      <XmasDecor />
       <AuthGate>
         <PermissionsProvider>
         <DataProvider>
