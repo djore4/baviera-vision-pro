@@ -10,7 +10,6 @@ import { InstallBanner } from '@/components/InstallBanner';
 import { ViewAsBanner } from '@/components/ViewAsBanner';
 import { UserMenu } from '@/components/UserMenu';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { seasonalFlags } from '@/lib/seasonal';
 import { NotificationBell } from '@/components/NotificationBell';
 import { CartaoGoReminder } from '@/components/CartaoGoReminder';
 import { client } from '@/clients';
@@ -64,7 +63,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const { overdue: prospecOverdue } = useProspec();
   const isMobile = useIsMobile();
   const [sidebarOpen, setSidebarOpen] = useState(!isMobile);
-  const season = seasonalFlags();
 
   // Navegação agrupada por área macro. Exclui os tabs arrumados no Arquivo e os
   // que o utilizador não pode ver; áreas sem tabs visíveis não são mostradas.
@@ -204,9 +202,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </button>
             <button onClick={handleLogoClick} className="relative flex-shrink-0" title={client.logo.alt} aria-label={client.logo.alt}>
               <img src={client.logo.src} alt={client.logo.alt} className={`h-8 w-8 ${vroom ? 'animate-vroom' : ''}`} />
-              {season.xmas && (
-                <span className="absolute -top-2 -right-1 text-[13px] leading-none select-none" aria-hidden>🎅</span>
-              )}
             </button>
             <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
               {(location.pathname === SETTINGS_PATH ? SETTINGS_LABEL : null)
