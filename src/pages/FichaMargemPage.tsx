@@ -10,6 +10,16 @@ const MEDIA_MOVEL: Record<string, number> = {
   '4 ou +': 0.11,
 };
 
+/* Enquadramentos de isenção */
+const ISV_ENQ = ['Normal', 'Isento', 'Viatura do Estado'] as const;
+const IVA_ENQ = [
+  'Normal',
+  'Exportação (art. 14.º CIVA)',
+  'Transmissão intracomunitária (art. 14.º RITI)',
+  'Operações assimiladas a exportação (art. 15.º CIVA)',
+  'Outro enquadramento',
+] as const;
+
 const eur = (v: number | null) =>
   v === null || !isFinite(v) ? '—'
     : new Intl.NumberFormat('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v) + ' €';
@@ -58,6 +68,10 @@ export default function FichaMargemPage() {
   const [eco, setEco] = useState('');
   const [legTr, setLegTr] = useState('');
   const [isv, setIsv] = useState('');
+  const [isvEnq, setIsvEnq] = useState<string>('Normal'); // Normal | Isento | Viatura do Estado
+  const [isvMotivo, setIsvMotivo] = useState(''); // fundamento da isenção de ISV (livre)
+  const [ivaEnq, setIvaEnq] = useState<string>('Normal');
+  const [ivaMotivo, setIvaMotivo] = useState(''); // usado em "Outro enquadramento"
   const [recond, setRecond] = useState('');
   const [ofertas, setOfertas] = useState('');
   const [precoVenda, setPrecoVenda] = useState('');
@@ -76,10 +90,15 @@ export default function FichaMargemPage() {
 
   const [mediaMovel, setMediaMovel] = useState('4 ou +');
 
+  const isvIsento = isvEnq !== 'Normal';
+  const ivaIsento = ivaEnq !== 'Normal';
+  const ivaEnqTxt = ivaEnq === 'Outro enquadramento' && ivaMotivo.trim() ? `Isento — ${ivaMotivo.trim()}` : ivaEnq;
+  const isvEnqTxt = isvEnq === 'Isento' && isvMotivo.trim() ? `Isento — ${isvMotivo.trim()}` : isvEnq;
+
   const c = useMemo(() => {
-    const _pvb = num(pvb), _opc = num(opc), _bsi = num(bsi), _eco = num(eco), _legTr = num(legTr), _isv = num(isv);
+    const _pvb = num(pvb), _opc = num(opc), _bsi = num(bsi), _eco = num(eco), _legTr = num(legTr), _isv = isvIsento ? 0 : num(isv);
     const _recond = num(recond), _ofertas = num(ofertas);
-    const iva = num(ivaPct) / 100;
+    const iva = ivaIsento ? 0 : num(ivaPct) / 100;
 
     const base = _pvb + _opc;
     const sumPvbIsv = _pvb + _opc + _bsi + _eco + _legTr + _isv;
@@ -103,8 +122,8 @@ export default function FichaMargemPage() {
 
     const precoCusto = (sumPvbIsv - descTotalEur + _recond + _ofertas) * (1 + iva);
     const precoVendaN = precoVenda === '' ? null : num(precoVenda);
-    const precoVendaSemIva = precoVendaN === null ? null : precoVendaN / 1.23;
-    const margemEur = precoVendaN === null ? 0 : (precoVendaN - precoCusto) / 1.23;
+    const precoVendaSemIva = precoVendaN === null ? null : precoVendaN / (1 + iva);
+    const margemEur = precoVendaN === null ? 0 : (precoVendaN - precoCusto) / (1 + iva);
     const margemPct = base ? margemEur / base : 0;
 
     const comissaoRate = MEDIA_MOVEL[mediaMovel] ?? null;
@@ -115,7 +134,7 @@ export default function FichaMargemPage() {
       apoioEur, apoioPctAuto,
       descTotalEur, descTotalPct, precoCusto, precoVendaSemIva, margemEur, margemPct, comissaoRate, comissaoEur,
     };
-  }, [pvb, opc, bsi, eco, legTr, isv, recond, ofertas, precoVenda,
+  }, [pvb, opc, bsi, eco, legTr, isv, isvIsento, ivaIsento, recond, ofertas, precoVenda,
       ivaPct, mgFixaPct, mgVarPct, pacPct, apoioFrotaPct, apoioDemoPct, deprec, bonusMPct, apoioValor, mediaMovel]);
 
   const meses = useMemo(() => {
@@ -129,7 +148,7 @@ export default function FichaMargemPage() {
   function limpar() {
     setNatureza('VN');
     setModelo(''); setDocTipo('Proposta'); setDocNum(''); setEncChass(''); setPagamento(''); setTipoCliente(''); setMatricula(''); setDataMatricula('');
-    setPvb(''); setOpc(''); setBsi(''); setEco(''); setLegTr(''); setIsv(''); setRecond(''); setOfertas(''); setPrecoVenda('');
+    setPvb(''); setOpc(''); setBsi(''); setEco(''); setLegTr(''); setIsv(''); setIsvEnq('Normal'); setIsvMotivo(''); setIvaEnq('Normal'); setIvaMotivo(''); setRecond(''); setOfertas(''); setPrecoVenda('');
     setIvaPct('23'); setMgFixaPct(''); setMgVarPct('5'); setPacPct(''); setApoioFrotaPct(''); setApoioDemoPct(''); setDeprec(''); setBonusMPct('');
     setApoioLabel(''); setApoioValor('');
     setMediaMovel('4 ou +');
@@ -144,8 +163,8 @@ export default function FichaMargemPage() {
       ['BSI', '-', eur(num(bsi))],
       ['ECO', '-', eur(num(eco))],
       ['LEG / TR', '-', eur(num(legTr))],
-      ['ISV', '-', eur(num(isv))],
-      ['IVA', ivaPct + ' %', eur(c.ivaEur)],
+      [isvIsento ? `ISV (${isvEnqTxt})` : 'ISV', '-', eur(isvIsento ? 0 : num(isv))],
+      [ivaIsento ? `IVA (${ivaEnqTxt})` : 'IVA', (ivaIsento ? '0' : ivaPct) + ' %', eur(c.ivaEur)],
       ['PVP', '-', eur(c.pvp)],
       ['MG. FIXA', mgFixaPct + ' %', eur(c.mgFixaEur)],
       ['MG. VARIÁVEL', mgVarPct + ' %', eur(c.mgVarEur)],
@@ -323,8 +342,41 @@ export default function FichaMargemPage() {
                 <Row label="BSI"><Dash /><td className="px-2 py-1"><EurInput value={bsi} onChange={setBsi} campo="bsi" /></td></Row>
                 <Row label="ECO"><Dash /><td className="px-2 py-1"><EurInput value={eco} onChange={setEco} campo="eco" /></td></Row>
                 <Row label="LEG / TR"><Dash /><td className="px-2 py-1"><EurInput value={legTr} onChange={setLegTr} campo="legTr" /></td></Row>
-                <Row label="ISV"><Dash /><td className="px-2 py-1"><EurInput value={isv} onChange={setIsv} campo="isv" /></td></Row>
-                <Row label="IVA"><td className="px-2 py-1"><PctInput value={ivaPct} onChange={setIvaPct} campo="ivaPct" /></td><Auto>{eur(c.ivaEur)}</Auto></Row>
+                <Row label="ISV">
+                  <td className="px-2 py-1">
+                    <select value={isvEnq} onChange={e => setIsvEnq(e.target.value)} data-campo="isvEnq" title="Enquadramento ISV"
+                      className="w-full px-1 py-1 text-[11px] rounded bg-amber-100 dark:bg-amber-500/15 border border-amber-400/60 text-foreground focus:outline-none focus:ring-1 focus:ring-amber-500">
+                      {ISV_ENQ.map(o => <option key={o} value={o}>{o}</option>)}
+                    </select>
+                  </td>
+                  <td className="px-2 py-1">
+                    <EurInput value={isvIsento ? '' : isv} onChange={setIsv} campo="isv" mark={isvIsento ? ' opacity-50 pointer-events-none' : ''} />
+                  </td>
+                </Row>
+                {isvEnq === 'Isento' && (
+                  <tr><td colSpan={3} className="px-2 py-1">
+                    <input value={isvMotivo} onChange={e => setIsvMotivo(e.target.value)} placeholder="Fundamento da isenção de ISV (ex.: art. do CISV)" data-campo="isvMotivo"
+                      className="w-full px-2 py-1 text-[11px] rounded bg-amber-100 dark:bg-amber-500/15 border border-amber-400/60 text-foreground focus:outline-none focus:ring-1 focus:ring-amber-500" />
+                  </td></tr>
+                )}
+                <Row label="IVA">
+                  <td className="px-2 py-1">
+                    {ivaIsento
+                      ? <div className="text-right text-muted-foreground px-2 py-1">0 %</div>
+                      : <PctInput value={ivaPct} onChange={setIvaPct} campo="ivaPct" />}
+                  </td>
+                  <Auto>{eur(c.ivaEur)}</Auto>
+                </Row>
+                <tr><td colSpan={3} className="px-2 py-1">
+                  <select value={ivaEnq} onChange={e => setIvaEnq(e.target.value)} data-campo="ivaEnq" title="Enquadramento IVA"
+                    className="w-full px-2 py-1 text-[11px] rounded bg-amber-100 dark:bg-amber-500/15 border border-amber-400/60 text-foreground focus:outline-none focus:ring-1 focus:ring-amber-500">
+                    {IVA_ENQ.map(o => <option key={o} value={o}>{o === 'Normal' ? 'IVA — Normal (tributado)' : `IVA isento — ${o}`}</option>)}
+                  </select>
+                  {ivaEnq === 'Outro enquadramento' && (
+                    <input value={ivaMotivo} onChange={e => setIvaMotivo(e.target.value)} placeholder="Fundamento da isenção de IVA" data-campo="ivaMotivo"
+                      className="w-full mt-1 px-2 py-1 text-[11px] rounded bg-amber-100 dark:bg-amber-500/15 border border-amber-400/60 text-foreground focus:outline-none focus:ring-1 focus:ring-amber-500" />
+                  )}
+                </td></tr>
                 <Row label="PVP" highlight><Dash /><Auto strong>{eur(c.pvp)}</Auto></Row>
 
                 <Row label="MG. FIXA"><td className="px-2 py-1"><PctInput value={mgFixaPct} onChange={setMgFixaPct} campo="mgFixaPct" /></td><Auto>{eur(c.mgFixaEur)}</Auto></Row>
