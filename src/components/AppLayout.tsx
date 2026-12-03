@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { BarChart3, TrendingUp, Briefcase, Menu, X, Database, CalendarDays, CalendarClock, Filter, Calculator, Users, Droplets, Building2, Package, UserCog, Archive, Target, Car, CarFront, ClipboardList, Handshake, Lightbulb, ScrollText, Sparkles, ChevronDown, Coins, ShieldCheck, CreditCard, LayoutDashboard, Smile, Wrench, type LucideIcon } from 'lucide-react';
+import { BarChart3, TrendingUp, Briefcase, Menu, X, Database, CalendarDays, CalendarClock, Filter, Calculator, Users, Droplets, Building2, Package, UserCog, Archive, Target, Car, CarFront, ClipboardList, Handshake, Lightbulb, ScrollText, Sparkles, ChevronDown, Coins, ShieldCheck, CreditCard, LayoutDashboard, Zap, Wrench, type LucideIcon } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { useProspec } from '@/contexts/ProspecContext';
@@ -28,7 +28,7 @@ const TAB_ICONS: Record<string, LucideIcon> = {
   vendedores: Users,
   demos: CarFront,
   multas: Coins,
-  bimby: Smile,
+  'leads-cme': Zap,
   prospecao: Target,
   wip: ClipboardList,
   objetivos: Target,

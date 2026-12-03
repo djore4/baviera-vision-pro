@@ -14,6 +14,7 @@ import { listNotifications, type Notification } from '@/lib/notifications';
 import { isRetailType } from '@/lib/viaturas';
 import { isRetiredMember } from '@/lib/team';
 import { cn } from '@/lib/utils';
+import { carregarLeadsCme, type LeadsPorEnc } from '@/lib/leads-cme';
 import {
   calcAlertas, calcDetalheDia, calcResumoDia, carregarBaixas, carregarEventosPainel, chaveBaixa, mensagensDoPainel, meuResp, nomeCurto,
   principaisTarefas, REGRAS, type AlertaItem, type Baixa, type EventoPainel, type RegraId, type TileKey,
@@ -72,19 +73,21 @@ export default function PainelPage() {
   const [entradas, setEntradas] = useState<EntradasParque | null>(null);
   const [eventos, setEventos] = useState<EventoPainel[]>([]);
   const [baixas, setBaixas] = useState<Baixa[]>([]);
+  const [leadsCme, setLeadsCme] = useState<LeadsPorEnc | null>(null);
   const [notificacoes, setNotificacoes] = useState<Notification[]>([]);
   const [dispensadas, setDispensadas] = useState<Set<string>>(lerDispensadas);
   // "Hoje" refresca com os dados (a página pode ficar aberta de um dia para o outro).
   const [hoje, setHoje] = useState(() => new Date());
 
   const carregar = useCallback(async () => {
-    const [ent, ev, notif, bx] = await Promise.all([
+    const [ent, ev, notif, bx, lc] = await Promise.all([
       carregarEntradasParque().catch(() => null),
       carregarEventosPainel().catch(() => [] as EventoPainel[]),
       listNotifications(60).catch(() => [] as Notification[]),
       carregarBaixas().catch(() => [] as Baixa[]),
+      carregarLeadsCme().catch(() => null),
     ]);
-    setEntradas(ent); setEventos(ev); setNotificacoes(notif); setBaixas(bx); setHoje(new Date());
+    setEntradas(ent); setEventos(ev); setNotificacoes(notif); setBaixas(bx); setLeadsCme(lc); setHoje(new Date());
   }, []);
 
   useEffect(() => {
@@ -109,8 +112,8 @@ export default function PainelPage() {
 
   const chavesBaixa = useMemo(() => new Set(baixas.map(b => chaveBaixa(b.regra, b.chave))), [baixas]);
   const grupos = useMemo(
-    () => calcAlertas(control, { hoje, entradas, eventos, baixas: chavesBaixa, resp: respFiltro }),
-    [control, hoje, entradas, eventos, chavesBaixa, respFiltro]);
+    () => calcAlertas(control, { hoje, entradas, eventos, leadsCme, baixas: chavesBaixa, resp: respFiltro }),
+    [control, hoje, entradas, eventos, leadsCme, chavesBaixa, respFiltro]);
   const resumo = useMemo(() => calcResumoDia(control, hoje, respFiltro), [control, hoje, respFiltro]);
   const detalheDia = useMemo(() => calcDetalheDia(control, hoje, respFiltro), [control, hoje, respFiltro]);
   const principais = useMemo(() => principaisTarefas(grupos), [grupos]);
