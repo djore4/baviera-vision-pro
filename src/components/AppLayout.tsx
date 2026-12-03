@@ -10,10 +10,11 @@ import { InstallBanner } from '@/components/InstallBanner';
 import { ViewAsBanner } from '@/components/ViewAsBanner';
 import { UserMenu } from '@/components/UserMenu';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { seasonalFlags } from '@/lib/seasonal';
 import { NotificationBell } from '@/components/NotificationBell';
 import { CartaoGoReminder } from '@/components/CartaoGoReminder';
 import { client } from '@/clients';
+import { Garland } from '@/components/season/Garland';
+import { useSeason } from '@/components/season/SeasonProvider';
 
 /* Ícone por tab (a camada de dados em permissions.ts mantém-se sem deps de UI). */
 const TAB_ICONS: Record<string, LucideIcon> = {
@@ -64,7 +65,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const { overdue: prospecOverdue } = useProspec();
   const isMobile = useIsMobile();
   const [sidebarOpen, setSidebarOpen] = useState(!isMobile);
-  const season = seasonalFlags();
+  const season = useSeason();
 
   // Navegação agrupada por área macro. Exclui os tabs arrumados no Arquivo e os
   // que o utilizador não pode ver; áreas sem tabs visíveis não são mostradas.
@@ -133,7 +134,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           bg-brand-dark flex-shrink-0 flex flex-col transition-all duration-200
         `}
       >
-        <div className="px-4 py-5 border-b border-white/10 flex items-center justify-between">
+        <div className="px-4 py-5 border-b border-white/10 flex items-center justify-between relative">
           <h1 className="text-lg font-bold tracking-tight text-white whitespace-nowrap flex items-center">
             {client.name}
             <img src={client.logo.src} alt={client.logo.alt} className="h-5 w-5 ml-1.5" />
@@ -143,6 +144,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               <X className="h-4 w-4" />
             </button>
           )}
+          <Garland onDark />
         </div>
         <nav className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-2 py-3 space-y-0.5">
           {sections.map(({ area, items }) => {
@@ -191,22 +193,21 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           })}
         </nav>
         <div className="px-4 py-3 border-t border-white/10">
-          <span className="text-[10px] text-white/40 uppercase tracking-wider">{client.tagline}</span>
+          {season.xmas
+            ? <span className="text-[10px] uppercase tracking-[0.25em] text-amber-300/80">Boas Festas</span>
+            : <span className="text-[10px] text-white/40 uppercase tracking-wider">{client.tagline}</span>}
         </div>
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0">
         <ViewAsBanner />
-        <header className="h-11 border-b border-border bg-card flex items-center justify-between px-3 sm:px-4 flex-shrink-0">
+        <header className="relative h-11 border-b border-border bg-card flex items-center justify-between px-3 sm:px-4 flex-shrink-0">
           <div className="flex items-center gap-2 sm:gap-3">
             <button onClick={() => setSidebarOpen(!sidebarOpen)} className="text-muted-foreground hover:text-foreground">
               {sidebarOpen && !isMobile ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
             <button onClick={handleLogoClick} className="relative flex-shrink-0" title={client.logo.alt} aria-label={client.logo.alt}>
               <img src={client.logo.src} alt={client.logo.alt} className={`h-8 w-8 ${vroom ? 'animate-vroom' : ''}`} />
-              {season.xmas && (
-                <span className="absolute -top-2 -right-1 text-[13px] leading-none select-none" aria-hidden>🎅</span>
-              )}
             </button>
             <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
               {(location.pathname === SETTINGS_PATH ? SETTINGS_LABEL : null)
@@ -218,6 +219,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             <NotificationBell />
             <UserMenu />
           </div>
+          <Garland />
         </header>
 
         {error && (
