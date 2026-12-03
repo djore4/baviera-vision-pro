@@ -69,9 +69,10 @@ const ALL_TABS: TabDef[] = [
   // Multas de equipa. 'view': consulta; 'edit': lança multas. Gerir o catálogo, reiniciar o
   // ciclo e apagar multas lançadas é só do administrador (UI e RLS: migração multas_gestao_admin).
   { key: 'multas', label: 'Multas', path: '/multas', area: 'vn' },
-  // Brincadeira: o Bimby, boneco de cartão que repete em voz alta (e à maluca) o que se escreve.
-  // Sem dados nem base de dados; acesso pela matriz de funções.
-  { key: 'bimby', label: 'Bimby', path: '/bimby', area: 'vn' },
+  // Leads CME: oportunidades que o concessionário abre na plataforma BMW para adjudicar a
+  // instalação da wallbox. Controla a data de abertura por BEV em carteira (tabela leads_cme,
+  // chaveada pela ENC). 'view': consulta; 'edit': regista/limpa a data (RLS: migração leads_cme).
+  { key: 'leads-cme', label: 'Leads CME', path: '/leads-cme', area: 'vn' },
   // ── Vendas VU (em desenvolvimento) ──────────────────────────────────────────
   { key: 'wip', label: 'WIP', path: '/wip', area: 'vu' },
   { key: 'funil-vu', label: 'Funil', path: '/funil-vu', area: 'vu' },

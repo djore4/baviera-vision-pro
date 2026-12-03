@@ -2,6 +2,7 @@ import { supabase } from '@/integrations/supabase/client';
 import type { ControlRecord } from '@/types/data';
 import { isRetailType } from '@/lib/viaturas';
 import { chassisKey, type EntradasParque } from '@/lib/lead-time-entrega';
+import { encKey, type LeadsPorEnc } from '@/lib/leads-cme';
 import { isNotificationVisible, type Notification } from '@/lib/notifications';
 
 /* ── Painel do vendedor ──────────────────────────────────────────────────────
@@ -180,6 +181,8 @@ export interface ContextoPainel {
   entradas: EntradasParque | null;
   /** Eventos de preço/prémio; vazio se a migração ainda não foi aplicada. */
   eventos: EventoPainel[];
+  /** Leads CME já abertas (por ENC): o BEV com lead aberta deixa de gerar o aviso. Vazio/null = sem filtro. */
+  leadsCme?: LeadsPorEnc | null;
   /** Avisos a que já se deu baixa: `${regra}:${id do registo}` (ver chaveBaixa). */
   baixas?: Set<string>;
   /** Só os negócios deste comercial (iniciais); null = todos. Os eventos de Demos/Stock não têm dono. */
@@ -261,7 +264,7 @@ export function calcAlertas(control: ControlRecord[], ctx: ContextoPainel): Aler
     }
 
     // 5. BEV fechado há 30+ dias, ainda sem chassis → sugerir Lead CME.
-    if (r.bev === 1 && ABERTO.has(r.status) && !r.chas.trim() && diasNeg !== null && diasNeg >= PRAZOS.bevCmeDias && !baixado('bev-lead-cme', r)) {
+    if (r.bev === 1 && ABERTO.has(r.status) && !r.chas.trim() && diasNeg !== null && diasNeg >= PRAZOS.bevCmeDias && !ctx.leadsCme?.has(encKey(r.enc)) && !baixado('bev-lead-cme', r)) {
       out['bev-lead-cme'].push({
         ...base, id: `cme:${r.id ?? r.enc}`, regra: 'bev-lead-cme', severidade: 'media',
         titulo: descVeiculo(r), detalhe: `${descCliente(r)}${r.enc.trim() ? ` · enc. ${r.enc.trim()}` : ''}`, dias: diasNeg,
