@@ -9,6 +9,15 @@ import type { ControlRecord } from '@/types/data';
  * A data de retail real (298) só é usada como recurso quando MÊS1 não traz um
  * mês definido (formato AAAA/MM).
  */
+/** Ajustes excecionais à contagem de retails por mês ('AAAA/MM' → delta).
+ *  2026/12: problema num certificado de entrega; a contagem de dezembro arranca em -1 e não em 0. */
+export const AJUSTES_RETAILS: Record<string, number> = { '2026/12': -1 };
+
+/** Soma dos ajustes dos meses indicados; sem meses (conjunto vazio) = todos os meses. */
+export function ajusteRetails(meses: ReadonlySet<string>): number {
+  return Object.entries(AJUSTES_RETAILS).reduce((s, [k, d]) => s + (meses.size === 0 || meses.has(k) ? d : 0), 0);
+}
+
 export function getDeliveryMonth(record: ControlRecord): string {
   const mes1 = (record.mes1 || '').trim();
   const m1 = mes1.match(/^(\d{4})\/(\d{1,2})$/);
