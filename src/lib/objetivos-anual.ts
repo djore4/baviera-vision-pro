@@ -1,5 +1,5 @@
 import type { ControlRecord, ObjetivoResp, ObjetivoTotal } from '@/types/data';
-import { getDeliveryMonth, isRetailType } from '@/lib/viaturas';
+import { AJUSTES_RETAILS, getDeliveryMonth, isRetailType } from '@/lib/viaturas';
 
 /* Perspetiva anual dos objetivos VN: por mês, os objetivos (GSC/Caetano, BMW e a soma
  * dos vendedores) e os retails reais. Os retails contam como no gauge da WIP VN:
@@ -37,6 +37,8 @@ export function retailsPorMes(control: ControlRecord[]): Record<string, number> 
     const k = normKey(getDeliveryMonth(r));
     if (k) out[k] = (out[k] ?? 0) + 1;
   }
+  // Ajustes excecionais (ex.: dezembro de 2026 arranca em -1, problema num certificado de entrega).
+  for (const [k, d] of Object.entries(AJUSTES_RETAILS)) out[k] = (out[k] ?? 0) + d;
   return out;
 }
 

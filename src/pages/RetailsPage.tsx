@@ -8,7 +8,7 @@ import { PeriodFilter } from '@/components/PeriodFilter';
 import { FiltrosToggle } from '@/components/FiltrosToggle';
 import { RetomaFilter, FlagsFilter, GarantiaFilter, TipoFilter, StatusFilter } from '@/components/RetomaFilter';
 import { ParkFilter } from '@/components/ExtraFilters';
-import { formatDate, getCurrentWeek, getDeliveryMonth, isRetailType } from '@/lib/viaturas';
+import { ajusteRetails, formatDate, getCurrentWeek, getDeliveryMonth, isRetailType } from '@/lib/viaturas';
 import { seasonalFlags } from '@/lib/seasonal';
 import { ArrowUpDown, ArrowUp, ArrowDown, Search, Download } from 'lucide-react';
 import {
@@ -158,7 +158,7 @@ export default function RetailsPage() {
       && monthInPeriod(getDeliveryMonth(r));
 
     const faturas = data.control.filter(r => inPeriod(r.dfat)).length;                                  // todos (inclui VP)
-    const retails = data.control.filter(isRetailNoPeriodo).length;                                      // só VN/VD/RMK, estado Retail
+    const retails = data.control.filter(isRetailNoPeriodo).length + ajusteRetails(selectedMonthKeys); // inclui ajustes excecionais                                    // só VN/VD/RMK, estado Retail
     const faturasPrevisao = data.control.filter(inPrevisao).length;                                     // todos (inclui VP)
     const retailsPrevisao = data.control.filter(isRetailPrevisto).length;                               // só VN/VD/RMK
 

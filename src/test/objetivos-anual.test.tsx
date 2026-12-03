@@ -33,7 +33,12 @@ const HOJE = new Date(2026, 9, 31); // outubro de 2026
 
 describe('retailsPorMes', () => {
   it('conta VN, VD e RMK em Retail por mês de entrega; ignora VP e outros estados', () => {
-    expect(retailsPorMes(control)).toEqual({ '2026/10': 3, '2026/09': 1 });
+    expect(retailsPorMes(control)).toEqual({ '2026/10': 3, '2026/09': 1, '2026/12': -1 });
+  });
+
+  it('dezembro de 2026 arranca em -1 (ajuste excecional: problema num certificado de entrega)', () => {
+    expect(retailsPorMes([])['2026/12']).toBe(-1);
+    expect(buildAnual(2026, [], [], [], new Date(2026, 11, 3)).linhas[11].retails).toBe(-1);
   });
 });
 
