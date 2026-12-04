@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useData } from '@/contexts/DataContext';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { chassisKey } from '@/lib/lead-time-entrega';
+import { encKey, gravarLeadCme, limparLeadCme } from '@/lib/leads-cme';
 import { X, Check, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { vendedorInitials } from '@/lib/team';
@@ -187,6 +188,7 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
   const [confirmDelete, setConfirmDelete] = useState(false);
   // Entrada em parque (lead time de entrega): só o administrador a vê e corrige.
   const { isAdmin, canEdit } = usePermissions();
+  const podeLeadCme = canEdit('leads-cme');
   // Vendedor que só edita o Funil: escreve apenas negócios seus (RESP = as suas iniciais) e do funil
   // (Frio/Morno/Quente). Espelha a RLS de control_records (migração funil_vendedor_escrita).
   const soOsSeus = !(canEdit('dados') || canEdit('database')) && canEdit('funil');
@@ -199,6 +201,10 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
   }, [soOsSeus]);
   const [entradaParque, setEntradaParque] = useState('');
   const [entradaOriginal, setEntradaOriginal] = useState('');
+  // Lead CME (wallbox BMW) do BEV: data de abertura, guardada na tabela leads_cme (por ENC).
+  const [leadCme, setLeadCme] = useState('');
+  const [leadCmeOriginal, setLeadCmeOriginal] = useState('');
+  const [leadCmeEnc, setLeadCmeEnc] = useState('');
   // Viaturas demo para pré-preencher um VD (carregam-se na primeira vez que o tipo é VD).
   const [demos, setDemos] = useState<DemoVehicle[] | null>(null);
   const [demosError, setDemosError] = useState<string | null>(null);
@@ -233,7 +239,7 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
   const openEditor = useCallback(async (id: string) => {
     onCreatedRef.current = undefined;
     setEditId(id); setForm(EMPTY); setConfirmDelete(false); setDemoChassis(''); setOpen(true); setLoadingRow(true);
-    setEntradaParque(''); setEntradaOriginal('');
+    setEntradaParque(''); setEntradaOriginal(''); setLeadCme(''); setLeadCmeOriginal(''); setLeadCmeEnc('');
     const { data } = await supabase.from('control_records').select('*').eq('id', id).single();
     if (data) {
       const row = data as Record<string, unknown>;
@@ -242,6 +248,12 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
         if (row[k] !== undefined && row[k] !== null) next[k] = row[k];
       }
       setForm(next as unknown as RecordForm);
+      const ek = encKey(row.enc as string | null);
+      if (ek) {
+        const { data: lc } = await supabase.from('leads_cme').select('aberta_em').eq('enc', ek).maybeSingle();
+        const v = (lc as { aberta_em?: string } | null)?.aberta_em ?? '';
+        setLeadCme(v); setLeadCmeOriginal(v); setLeadCmeEnc(ek);
+      }
       const k = chassisKey(row.chas as string | null);
       if (k) {
         const { data: ent } = await supabase.from('parque_entradas').select('entrada_em').eq('chassis', k).maybeSingle();
@@ -287,6 +299,13 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
       const { error: e2 } = await supabase.from('parque_entradas')
         .upsert({ chassis: chassisKey(form.chas), entrada_em: entradaParque }, { onConflict: 'chassis' });
       if (e2) toast.error(`Registo gravado, mas a data de entrada em parque não: ${e2.message}`);
+    }
+    if (!error && podeLeadCme && leadCme !== leadCmeOriginal && encKey(form.enc)) {
+      try {
+        // Se a ENC mudou, a lead acompanha a nova ENC (a antiga é libertada).
+        if (leadCmeEnc && leadCmeEnc !== encKey(form.enc)) await limparLeadCme(leadCmeEnc);
+        if (leadCme) await gravarLeadCme(form.enc, leadCme); else await limparLeadCme(form.enc);
+      } catch (e) { toast.error(`Registo gravado, mas a Lead CME não: ${(e as Error).message}`); }
     }
     setSaving(false);
     if (error) { toast.error(`Não foi possível gravar o registo: ${error.message}`); return; }
@@ -424,6 +443,18 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
                     </div>
                   )}
                 </div>
+                {form.bev === 1 && (
+                  <div className="mt-3 max-w-[50%] pr-1.5">
+                    <label className={LABEL_CLS}>Lead CME — aberta em (wallbox BMW)</label>
+                    {!encKey(form.enc) ? (
+                      <p className="text-[10px] text-muted-foreground">Preenche a ENC para associar a Lead CME.</p>
+                    ) : podeLeadCme ? (
+                      <input type="date" max={hojeIso()} value={leadCme} onChange={e => setLeadCme(e.target.value)} className={FIELD_CLS} />
+                    ) : (
+                      <p className="text-xs">{leadCme ? leadCme.split('-').reverse().join('/') : 'Ainda por abrir'}</p>
+                    )}
+                  </div>
+                )}
                 <p className="text-[10px] text-muted-foreground mt-1.5">Ao passar o estado para Retail, a data 298 fica preenchida com a data de hoje; ao passar de Carteira para Matricula, a DMAT (podes alterá-las).</p>
               </div>
 

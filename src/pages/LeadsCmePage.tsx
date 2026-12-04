@@ -6,7 +6,7 @@ import { meuResp, nomeCurto } from '@/lib/painel';
 import { useData } from '@/contexts/DataContext';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import {
-  carregarLeadsCme, diasAntesDaEntrega, encKey, estadoLead, gravarLeadCme, isBevEmCarteira, abrirDesde,
+  carregarLeadsCme, ESTADO_LEAD, LEADS_CME_CHANGED_EVENT, diasAntesDaEntrega, encKey, estadoLead, gravarLeadCme, isBevEmCarteira, abrirDesde,
   LEAD_ANTECEDENCIA_MESES, limparLeadCme, resumoLeads, URGENCIA, type EstadoLead, type LeadsPorEnc,
 } from '@/lib/leads-cme';
 import { chip } from '@/lib/chip';
@@ -20,13 +20,7 @@ import { Input } from '@/components/ui/input';
  * 'view': consulta; 'edit': regista/limpa a data de abertura (tabela leads_cme, por ENC).
  * ──────────────────────────────────────────────────────────────────────────── */
 
-const ESTADOS: Record<EstadoLead, { label: string; cls: string }> = {
-  atrasada: { label: 'Atrasada', cls: 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300' },
-  abrir: { label: 'Abrir agora', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300' },
-  'sem-previsao': { label: 'Sem previsão', cls: 'bg-slate-100 text-slate-700 dark:bg-slate-500/20 dark:text-slate-300' },
-  aguarda: { label: 'Ainda cedo', cls: 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300' },
-  aberta: { label: 'Aberta', cls: 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-300' },
-};
+const ESTADOS = ESTADO_LEAD;
 
 type Filtro = EstadoLead | 'todas' | 'por-abrir';
 const FILTROS: { key: Filtro; label: string }[] = [
@@ -64,6 +58,12 @@ export default function LeadsCmePage() {
     setLeads(l ?? new Map());
   }, []);
   useEffect(() => { void carregar(); }, [carregar]);
+  // Alterações feitas noutros tabs (processo) ou no editor refletem-se aqui.
+  useEffect(() => {
+    const f = () => { void carregar(); };
+    window.addEventListener(LEADS_CME_CHANGED_EVENT, f);
+    return () => window.removeEventListener(LEADS_CME_CHANGED_EVENT, f);
+  }, [carregar]);
 
   const linhas = useMemo(() => (data?.control ?? []).filter(isBevEmCarteira).map(r => {
     const lead = leads?.get(encKey(r.enc));
