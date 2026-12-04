@@ -1444,6 +1444,34 @@ export type Database = {
         }
         Relationships: []
       }
+      leads_cme: {
+        Row: {
+          aberta_em: string
+          created_at: string
+          enc: string
+          notas: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          aberta_em: string
+          created_at?: string
+          enc: string
+          notas?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          aberta_em?: string
+          created_at?: string
+          enc?: string
+          notas?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       marketing_anexos: {
         Row: {
           categoria: string

@@ -53,8 +53,8 @@ export default function LeadsCmePage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<Filtro>('por-abrir');
   const [q, setQ] = useState('');
-  // As leads do próprio vendedor: o RESP são as suas iniciais (mesma regra do Diário).
-  const [soMinhas, setSoMinhas] = useState<boolean | null>(null);
+  // Filtro por responsável (RESP). undefined = por omissão (o próprio, se for comercial); null = todos.
+  const [respSel, setRespSel] = useState<string | null | undefined>(undefined);
   const hoje = useMemo(() => new Date(), []);
   const hojeIso = toLocalIsoDay(hoje);
 
@@ -74,9 +74,10 @@ export default function LeadsCmePage() {
 
   const email = effectiveEmail ?? session?.user.email ?? null;
   const eu = useMemo(() => meuResp(nomeCurto(me?.nome, email) || email, linhas.map(l => l.r.resp)), [me, email, linhas]);
+  const resps = useMemo(() => Array.from(new Set(linhas.map(l => l.r.resp.trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'pt')), [linhas]);
   // Por omissão, quem é comercial vê as suas; os restantes (chefia) veem todas.
-  const minhas = eu !== null && (soMinhas ?? true);
-  const doEscopo = useMemo(() => (minhas ? linhas.filter(l => l.r.resp === eu) : linhas), [minhas, linhas, eu]);
+  const resp = respSel === undefined ? eu : respSel;
+  const doEscopo = useMemo(() => (resp ? linhas.filter(l => l.r.resp.trim() === resp) : linhas), [resp, linhas]);
 
   const resumo = useMemo(() => resumoLeads(doEscopo.map(l => l.estado)), [doEscopo]);
 
@@ -129,12 +130,13 @@ export default function LeadsCmePage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {eu && (
-          <div className="mr-2 flex gap-1" role="group" aria-label="Âmbito">
-            <button className={chip(minhas)} onClick={() => setSoMinhas(true)}>As minhas</button>
-            <button className={chip(!minhas)} onClick={() => setSoMinhas(false)}>Equipa</button>
-          </div>
-        )}
+        <div className="mr-2 flex flex-wrap items-center gap-1" role="group" aria-label="Responsável">
+          <span className="mr-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Responsável</span>
+          <button className={chip(!resp)} onClick={() => setRespSel(null)}>Todos</button>
+          {resps.map(r => (
+            <button key={r} className={chip(resp === r)} onClick={() => setRespSel(r)}>{r}{r === eu ? ' (eu)' : ''}</button>
+          ))}
+        </div>
         {FILTROS.map(f => <button key={f.key} className={chip(filtro === f.key)} onClick={() => setFiltro(f.key)}>{f.label}</button>)}
         <div className="relative ml-auto w-full sm:w-64">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
