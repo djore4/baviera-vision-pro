@@ -36,7 +36,7 @@ const DESTINO: Record<RegraId, { tab: string; path: string; label: string }> = {
   'matriculado-sem-certificado': { tab: 'producao', path: '/producao', label: 'Produção' },
   'financiamento-bmw': { tab: 'carteira', path: '/carteira', label: 'Carteira' },
   'sem-bizagi': { tab: 'carteira', path: '/carteira', label: 'Carteira' },
-  'bev-lead-cme': { tab: 'carteira', path: '/carteira', label: 'Carteira' },
+  'bev-lead-cme': { tab: 'leads-cme', path: '/leads-cme', label: 'Leads CME' },
   'entrega-atrasada': { tab: 'carteira', path: '/carteira', label: 'Carteira' },
   'entrega-fim-mes': { tab: 'carteira', path: '/carteira', label: 'Carteira' },
   'reducao-preco': { tab: 'demos', path: '/demos', label: 'Demos' },

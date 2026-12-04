@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Loader2, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { useAuth } from '@/App';
+import { meuResp, nomeCurto } from '@/lib/painel';
 import { useData } from '@/contexts/DataContext';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import {
@@ -43,13 +45,16 @@ const fmtDia = (d: Date | null) => (d ? `${String(d.getMonth() + 1).padStart(2, 
 
 export default function LeadsCmePage() {
   const { data } = useData();
-  const { canEdit } = usePermissions();
+  const { session } = useAuth();
+  const { canEdit, me, effectiveEmail } = usePermissions();
   const gere = canEdit('leads-cme');
   const [leads, setLeads] = useState<LeadsPorEnc | null>(null);
   const [semTabela, setSemTabela] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<Filtro>('por-abrir');
   const [q, setQ] = useState('');
+  // As leads do próprio vendedor: o RESP são as suas iniciais (mesma regra do Diário).
+  const [soMinhas, setSoMinhas] = useState<boolean | null>(null);
   const hoje = useMemo(() => new Date(), []);
   const hojeIso = toLocalIsoDay(hoje);
 
@@ -67,14 +72,20 @@ export default function LeadsCmePage() {
     URGENCIA[a.estado] - URGENCIA[b.estado] || a.r.mes1.localeCompare(b.r.mes1) || a.r.resp.localeCompare(b.r.resp, 'pt')),
   [data, leads, hoje]);
 
-  const resumo = useMemo(() => resumoLeads(linhas.map(l => l.estado)), [linhas]);
+  const email = effectiveEmail ?? session?.user.email ?? null;
+  const eu = useMemo(() => meuResp(nomeCurto(me?.nome, email) || email, linhas.map(l => l.r.resp)), [me, email, linhas]);
+  // Por omissão, quem é comercial vê as suas; os restantes (chefia) veem todas.
+  const minhas = eu !== null && (soMinhas ?? true);
+  const doEscopo = useMemo(() => (minhas ? linhas.filter(l => l.r.resp === eu) : linhas), [minhas, linhas, eu]);
+
+  const resumo = useMemo(() => resumoLeads(doEscopo.map(l => l.estado)), [doEscopo]);
 
   const visiveis = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return linhas
+    return doEscopo
       .filter(l => filtro === 'todas' ? true : filtro === 'por-abrir' ? l.estado === 'atrasada' || l.estado === 'abrir' : l.estado === filtro)
       .filter(l => !t || `${l.r.cliente} ${l.r.enc} ${l.r.chas} ${l.r.model} ${l.r.version} ${l.r.resp}`.toLowerCase().includes(t));
-  }, [linhas, filtro, q]);
+  }, [doEscopo, filtro, q]);
 
   const guardar = async (enc: string, abertaEm: string | null) => {
     setBusy(enc);
@@ -118,6 +129,12 @@ export default function LeadsCmePage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        {eu && (
+          <div className="mr-2 flex gap-1" role="group" aria-label="Âmbito">
+            <button className={chip(minhas)} onClick={() => setSoMinhas(true)}>As minhas</button>
+            <button className={chip(!minhas)} onClick={() => setSoMinhas(false)}>Equipa</button>
+          </div>
+        )}
         {FILTROS.map(f => <button key={f.key} className={chip(filtro === f.key)} onClick={() => setFiltro(f.key)}>{f.label}</button>)}
         <div className="relative ml-auto w-full sm:w-64">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />

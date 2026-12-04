@@ -2,7 +2,7 @@ import { supabase } from '@/integrations/supabase/client';
 import type { ControlRecord } from '@/types/data';
 import { isRetailType } from '@/lib/viaturas';
 import { chassisKey, type EntradasParque } from '@/lib/lead-time-entrega';
-import { encKey, type LeadsPorEnc } from '@/lib/leads-cme';
+import { encKey, LEAD_ANTECEDENCIA_MESES, mesesAteEntrega, type LeadsPorEnc } from '@/lib/leads-cme';
 import { isNotificationVisible, type Notification } from '@/lib/notifications';
 
 /* ── Painel do vendedor ──────────────────────────────────────────────────────
@@ -18,7 +18,7 @@ export const PRAZOS = {
   certificadoDias: 2,
   /** Negócio fechado há N dias ou mais sem número Bizagi. */
   bizagiDias: 15,
-  /** BEV fechado há N dias ou mais sem chassis associado → sugerir Lead CME. */
+  /** BEV sem MÊS de entrega previsto: fechado há N dias ou mais → sugerir Lead CME (com MÊS, vale a janela de LEAD_ANTECEDENCIA_MESES). */
   bevCmeDias: 30,
   /** Quanto tempo uma redução de preço fica em destaque. */
   reducaoPrecoDias: 3,
@@ -82,8 +82,8 @@ export const REGRAS: Record<RegraId, RegraDef> = {
   },
   'bev-lead-cme': {
     id: 'bev-lead-cme', base: 'media', para: 'Vendedor',
-    titulo: 'BEV sem chassis: abrir Lead CME?',
-    acao: `Fechado há ${PRAZOS.bevCmeDias} dias ou mais e ainda sem chassis: sugerir a abertura de uma Lead CME.`,
+    titulo: 'BEV: abrir Lead CME',
+    acao: `Faltam ${LEAD_ANTECEDENCIA_MESES} meses ou menos para a entrega prevista e ainda não há data de abertura da Lead CME (wallbox BMW). Sem MÊS previsto: fechado há ${PRAZOS.bevCmeDias} dias ou mais.`,
   },
   'entrega-atrasada': {
     id: 'entrega-atrasada', base: 'media', para: 'Vendedor',
@@ -263,12 +263,19 @@ export function calcAlertas(control: ControlRecord[], ctx: ContextoPainel): Aler
       });
     }
 
-    // 5. BEV fechado há 30+ dias, ainda sem chassis → sugerir Lead CME.
-    if (r.bev === 1 && ABERTO.has(r.status) && !r.chas.trim() && diasNeg !== null && diasNeg >= PRAZOS.bevCmeDias && !ctx.leadsCme?.has(encKey(r.enc)) && !baixado('bev-lead-cme', r)) {
-      out['bev-lead-cme'].push({
-        ...base, id: `cme:${r.id ?? r.enc}`, regra: 'bev-lead-cme', severidade: 'media',
-        titulo: descVeiculo(r), detalhe: `${descCliente(r)}${r.enc.trim() ? ` · enc. ${r.enc.trim()}` : ''}`, dias: diasNeg,
-      });
+    // 5. BEV com a entrega prevista a ≤ 2 meses (ou já em atraso) e sem Lead CME aberta (tab Leads CME).
+    //    Sem MÊS previsto, recorre à regra antiga: fechado há 30+ dias.
+    if (r.bev === 1 && ABERTO.has(r.status) && !ctx.leadsCme?.has(encKey(r.enc)) && !baixado('bev-lead-cme', r)) {
+      const meses = mesesAteEntrega(r.mes1, hoje);
+      const naJanela = meses !== null ? meses <= LEAD_ANTECEDENCIA_MESES : diasNeg !== null && diasNeg >= PRAZOS.bevCmeDias;
+      if (naJanela) {
+        const previsto = r.mes1.trim() ? ` · entrega ${r.mes1.trim()}` : '';
+        out['bev-lead-cme'].push({
+          ...base, id: `cme:${r.id ?? r.enc}`, regra: 'bev-lead-cme',
+          severidade: meses !== null && meses <= 0 ? 'alta' : 'media',
+          titulo: descVeiculo(r), detalhe: `${descCliente(r)}${r.enc.trim() ? ` · enc. ${r.enc.trim()}` : ''}${previsto}`, dias: diasNeg,
+        });
+      }
     }
 
     // 8/9. Entregas por confirmar (o mês previsto, MÊS1, só tem precisão de mês).
