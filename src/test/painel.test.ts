@@ -120,17 +120,29 @@ describe('4. negócio fechado há 15+ dias sem Bizagi', () => {
   });
 });
 
-describe('5. BEV há 30+ dias sem chassis → Lead CME', () => {
-  it('assinala só BEV em carteira, sem chassis e com 30+ dias', () => {
+describe('5. BEV a ≤ 2 meses da entrega prevista sem Lead CME', () => {
+  const mes = (m: number) => `2026/${m}`; // HOJE = 17/11/2026
+  it('assinala só BEV em carteira com entrega prevista a 2 meses ou menos', () => {
     const control = [
-      rec({ bev: 1, chas: '', neg: dia(30) }),
-      rec({ bev: 1, chas: '', neg: dia(29) }),
-      rec({ bev: 1, chas: 'WBA9', neg: dia(60) }),
-      rec({ bev: 0, chas: '', neg: dia(60) }),
+      rec({ bev: 1, mes1: mes(11) }),            // este mês → alta
+      rec({ bev: 1, mes1: '2027/1' }),           // 2 meses → média
+      rec({ bev: 1, mes1: '2027/2' }),           // 3 meses → ainda cedo
+      rec({ bev: 0, mes1: mes(11) }),            // não é BEV
+      rec({ bev: 1, mes1: mes(11), status: 'Retail' }),
     ];
     const g = grupo(calc(control), 'bev-lead-cme');
-    expect(g.itens).toHaveLength(1);
-    expect(g.itens[0].dias).toBe(30);
+    expect(g.itens).toHaveLength(2);
+    expect(g.itens.map(i => i.severidade).sort()).toEqual(['alta', 'media']);
+  });
+  it('com lead aberta (por ENC) deixa de avisar', () => {
+    const r = rec({ bev: 1, enc: 'e1', mes1: mes(12) });
+    const leads = new Map([['E1', { enc: 'E1', aberta_em: '2026-11-10', notas: null }]]);
+    expect(grupo(calc([r]), 'bev-lead-cme').itens).toHaveLength(1);
+    expect(grupo(calc([r], { leadsCme: leads }), 'bev-lead-cme').itens).toHaveLength(0);
+  });
+  it('sem MÊS previsto recorre à regra dos 30 dias', () => {
+    const control = [rec({ bev: 1, mes1: '', neg: dia(30) }), rec({ bev: 1, mes1: '', neg: dia(29) })];
+    expect(grupo(calc(control), 'bev-lead-cme').itens).toHaveLength(1);
   });
 });
 
@@ -240,7 +252,7 @@ describe('nomeCurto', () => {
 
 describe('baixas', () => {
   it('um aviso com baixa sai da lista (por regra e registo); outras regras do mesmo registo mantêm-se', () => {
-    const r = rec({ bev: 1, chas: '', neg: dia(40), fin: 'PP' });
+    const r = rec({ bev: 1, chas: '', neg: dia(40), fin: 'PP', mes1: '2026/12' });
     const sem = calc([r]);
     expect(grupo(sem, 'bev-lead-cme').itens).toHaveLength(1);
     const com = calc([r], { baixas: new Set([chaveBaixa('bev-lead-cme', r.id)]) });

@@ -180,7 +180,7 @@ function Corpo({ item, email, podeEditor, onAbrirFicha, onClose, onFeito }: Omit
 
         {item.regra === 'bev-lead-cme' && (
           <div className="space-y-2">
-            <p className="text-sm text-muted-foreground">Abre a Lead CME para este cliente. Depois, dá baixa aqui para remover o aviso.</p>
+            <p className="text-sm text-muted-foreground">Abre a Lead CME para este cliente na plataforma BMW e regista a data de abertura no tab Leads CME (o aviso sai sozinho). Se preferires, dá baixa aqui.</p>
             {notaCampo}
             <Button className="w-full gap-2" disabled={busy} onClick={() => baixa('lead-aberta', 'Baixa registada: Lead CME aberta.')}>
               <CheckCircle2 className="h-4 w-4" /> Lead CME aberta — dar baixa
