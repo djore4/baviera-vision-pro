@@ -101,6 +101,43 @@ export type Database = {
         }
         Relationships: []
       }
+      app_roles_backup_matriz: {
+        Row: {
+          created_at: string | null
+          is_admin: boolean | null
+          modelo_matriz: boolean | null
+          name: string | null
+          permissions: Json | null
+          permissions_equipa: Json | null
+          permissions_local: Json | null
+          permissions_matriz: Json | null
+          updated_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string | null
+          is_admin?: boolean | null
+          modelo_matriz?: boolean | null
+          name?: string | null
+          permissions?: Json | null
+          permissions_equipa?: Json | null
+          permissions_local?: Json | null
+          permissions_matriz?: Json | null
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          is_admin?: boolean | null
+          modelo_matriz?: boolean | null
+          name?: string | null
+          permissions?: Json | null
+          permissions_equipa?: Json | null
+          permissions_local?: Json | null
+          permissions_matriz?: Json | null
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
       app_tabs_por_local: {
         Row: {
           tab: string
@@ -1444,6 +1481,34 @@ export type Database = {
         }
         Relationships: []
       }
+      leads_cme: {
+        Row: {
+          aberta_em: string
+          created_at: string
+          enc: string
+          notas: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          aberta_em: string
+          created_at?: string
+          enc: string
+          notas?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          aberta_em?: string
+          created_at?: string
+          enc?: string
+          notas?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       marketing_anexos: {
         Row: {
           categoria: string
@@ -1843,7 +1908,7 @@ export type Database = {
           created_at?: string
           created_by: string
           descricao?: string | null
-          id?: number
+          id?: never
           motivo: string
           nota?: string | null
           regra: string
@@ -1853,7 +1918,7 @@ export type Database = {
           created_at?: string
           created_by?: string
           descricao?: string | null
-          id?: number
+          id?: never
           motivo?: string
           nota?: string | null
           regra?: string
@@ -1862,9 +1927,9 @@ export type Database = {
       }
       painel_eventos: {
         Row: {
+          chave: string
           created_at: string
           created_by: string | null
-          chave: string
           descricao: string | null
           id: number
           origem: string
@@ -1874,22 +1939,22 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          chave: string
           created_at?: string
           created_by?: string | null
-          chave: string
           descricao?: string | null
-          id?: number
+          id?: never
           origem: string
           tipo: string
           valor_antes?: number | null
           valor_depois?: number | null
         }
         Update: {
+          chave?: string
           created_at?: string
           created_by?: string | null
-          chave?: string
           descricao?: string | null
-          id?: number
+          id?: never
           origem?: string
           tipo?: string
           valor_antes?: number | null
@@ -2747,6 +2812,7 @@ export type Database = {
         }[]
       }
       app_capabilities: { Args: Record<PropertyKey, never>; Returns: Json }
+      app_equipas: { Args: Record<PropertyKey, never>; Returns: string[] }
       app_locais: { Args: Record<PropertyKey, never>; Returns: string[] }
       can_write_excel_file: { Args: { p_name: string }; Returns: boolean }
       demos_arquivar_viatura: { Args: { p_chassis: string }; Returns: number }
@@ -2823,9 +2889,12 @@ export type Database = {
       eot_conta_bloqueada: { Args: Record<PropertyKey, never>; Returns: boolean }
       eot_contract_link: { Args: { p_contrato: string }; Returns: string }
       eot_my_team: { Args: Record<PropertyKey, never>; Returns: string[] }
+      funil_negocio_meu: { Args: { p_resp: string; p_status: string }; Returns: boolean }
+      guardar_perfil: { Args: { p_matriz: Json; p_nome: string }; Returns: undefined }
       has_access: { Args: { p_level?: string; p_tab: string }; Returns: boolean }
       has_any_access: { Args: { p_level?: string; p_tabs: string[] }; Returns: boolean }
       has_any_tab: { Args: Record<PropertyKey, never>; Returns: boolean }
+      iniciais_do_nome: { Args: { p_nome: string }; Returns: string }
       is_app_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_platform_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_platform_user: { Args: Record<PropertyKey, never>; Returns: boolean }
@@ -2844,24 +2913,21 @@ export type Database = {
           versao: string
         }[]
       }
+      minhas_iniciais: { Args: Record<PropertyKey, never>; Returns: string[] }
       my_access_exceptions: { Args: Record<PropertyKey, never>; Returns: Json }
+      painel_pvp_desc: { Args: { j: Json }; Returns: number }
+      painel_reagendar: { Args: { p_id: string; p_mes: string }; Returns: undefined }
+      painel_registar_biz: { Args: { p_biz: string; p_id: string }; Returns: undefined }
+      painel_registar_entrega: { Args: { p_data: string; p_id: string }; Returns: undefined }
+      renomear_perfil: { Args: { p_nome: string; p_novo: string }; Returns: undefined }
       replace_rows: {
         Args: { p_allow_empty?: boolean; p_rows: Json; p_table: string }
         Returns: number
       }
-      role_tab_level: {
-        Args: {
-          p_has_exception?: boolean
-          p_perms: Json
-          p_perms_local: Json
-          p_tab: string
-          p_user_local: Json
-        }
+      role_tab_level_matriz: {
+        Args: { p_equipa: string; p_matriz: Json; p_tab: string; p_user_local: Json }
         Returns: string
       }
-      painel_reagendar: { Args: { p_id: string; p_mes: string }; Returns: undefined }
-      painel_registar_biz: { Args: { p_biz: string; p_id: string }; Returns: undefined }
-      painel_registar_entrega: { Args: { p_data: string; p_id: string }; Returns: undefined }
       seguros_avisar_venda: { Args: { p_matricula: string; p_origem: string }; Returns: undefined }
       seguros_parque: {
         Args: Record<PropertyKey, never>
@@ -2895,9 +2961,6 @@ export type Database = {
       }
       sf_perfil_insercao: { Args: Record<PropertyKey, never>; Returns: Json }
       tabs_por_local: { Args: Record<PropertyKey, never>; Returns: string[] }
-      minhas_iniciais: { Args: Record<PropertyKey, never>; Returns: string[] }
-      guardar_perfil: { Args: { p_nome: string; p_matriz: Json }; Returns: undefined }
-      renomear_perfil: { Args: { p_nome: string; p_novo: string }; Returns: undefined }
       url_encode: { Args: { p_text: string }; Returns: string }
       viatura_do_meu_local: { Args: { p_chassis: string }; Returns: boolean }
       viatura_do_meu_local_pasta: { Args: { p_pasta: string }; Returns: boolean }
