@@ -2,6 +2,8 @@ import { useMemo, useState, useCallback, type MouseEvent as ReactMouseEvent } fr
 import { useData } from '@/contexts/DataContext';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { useRecordEditor } from '@/components/RecordEditor';
+import { LeadCmeCell } from '@/components/LeadCmeCell';
+import { useLeadsCme } from '@/hooks/useLeadsCme';
 import { RowDeleteButton } from '@/components/RowDeleteButton';
 import { toLocalIsoDay } from '@/lib/utils';
 import { formatDate, isRetailType } from '@/lib/viaturas';
@@ -24,6 +26,7 @@ type SortDir = 'asc' | 'desc';
 
 export default function CarteiraPage() {
   const { data } = useData();
+  const leadsCme = useLeadsCme();
   const { openEditor, openNew, deleteRecord } = useRecordEditor();
   // Espelha a política RLS de control_records: escreve quem edita Dados ou Database.
   const { canEdit } = usePermissions();
@@ -430,6 +433,7 @@ export default function CarteiraPage() {
                     <span className="inline-flex items-center">{label}<SortIcon col={key} /></span>
                   </th>
                 ))}
+                <th className="h-9 px-3 text-left align-middle font-medium text-muted-foreground whitespace-nowrap bg-card" title="Lead CME (wallbox BMW): só BEV">Lead CME</th>
                 {canEditRecords && <th className="h-9 w-8 bg-card" aria-label="Ações" />}
               </tr>
             </thead>
@@ -450,6 +454,7 @@ export default function CarteiraPage() {
                   <td className="px-3 py-1 whitespace-nowrap">{r.chas}</td>
                   <td className="px-3 py-1 whitespace-nowrap">{r.mat}</td>
                   <td className="px-3 py-1">{r.week198}</td>
+                  <td className="px-3 py-1 whitespace-nowrap"><LeadCmeCell record={r} leads={leadsCme} /></td>
                   {canEditRecords && <td className="px-2 py-1 text-right">{r.id && <RowDeleteButton onDelete={() => deleteRecord(r.id!)} />}</td>}
                 </tr>
               ))}

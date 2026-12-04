@@ -8,6 +8,8 @@ import { PeriodFilter } from '@/components/PeriodFilter';
 import { FiltrosToggle } from '@/components/FiltrosToggle';
 import { RetomaFilter, FlagsFilter, GarantiaFilter, TipoFilter, StatusFilter } from '@/components/RetomaFilter';
 import { ParkFilter } from '@/components/ExtraFilters';
+import { LeadCmeCell } from '@/components/LeadCmeCell';
+import { useLeadsCme } from '@/hooks/useLeadsCme';
 import { ajusteRetails, formatDate, getCurrentWeek, getDeliveryMonth, isRetailType } from '@/lib/viaturas';
 import { seasonalFlags } from '@/lib/seasonal';
 import { ArrowUpDown, ArrowUp, ArrowDown, Search, Download } from 'lucide-react';
@@ -547,6 +549,7 @@ function DetailTableBlock({ tableData, tableColumns, searchTerm, setSearchTerm, 
   toggleSort: (k: SortKey) => void; SortIcon: React.FC<{ col: SortKey }>; exportCSV: () => void;
   openEditor?: (id: string) => void;
 }) {
+  const leadsCme = useLeadsCme();
   return (
     <div className="bg-card border border-border rounded-lg">
       <div className="px-2 py-1.5 border-b border-border flex items-center justify-between gap-2 flex-wrap">
@@ -576,6 +579,7 @@ function DetailTableBlock({ tableData, tableColumns, searchTerm, setSearchTerm, 
                   <span className="inline-flex items-center">{label}<SortIcon col={key} /></span>
                 </th>
               ))}
+              <th className="h-9 px-3 text-left align-middle font-medium text-muted-foreground whitespace-nowrap bg-card" title="Lead CME (wallbox BMW): só BEV">Lead CME</th>
             </tr>
           </thead>
           <tbody>
@@ -611,6 +615,7 @@ function DetailTableBlock({ tableData, tableColumns, searchTerm, setSearchTerm, 
                 <td className="px-3 py-1 whitespace-nowrap">{formatDate(r.dmat)}</td>
                 <td className="px-3 py-1 whitespace-nowrap">{formatDate(r.date298)}</td>
                 <td className="px-3 py-1 whitespace-nowrap">{formatDate(r.dfat)}</td>
+                <td className="px-3 py-1 whitespace-nowrap"><LeadCmeCell record={r} leads={leadsCme} /></td>
               </tr>
             ))}
           </tbody>

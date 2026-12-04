@@ -19,6 +19,19 @@ const TABLE = 'leads_cme';
 /** Meses de antecedência com que se deve abrir a lead face à entrega prevista. */
 export const LEAD_ANTECEDENCIA_MESES = 2;
 
+/** Evento global emitido quando uma lead é gravada ou limpa (as listas recarregam). */
+export const LEADS_CME_CHANGED_EVENT = 'leads-cme-changed';
+const avisar = () => { if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(LEADS_CME_CHANGED_EVENT)); };
+
+/** Etiqueta e cores de cada estado da lead (tab Leads CME e tabelas de processos). */
+export const ESTADO_LEAD: Record<EstadoLead, { label: string; cls: string }> = {
+  atrasada: { label: 'Atrasada', cls: 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300' },
+  abrir: { label: 'Abrir agora', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300' },
+  'sem-previsao': { label: 'Sem previsão', cls: 'bg-slate-100 text-slate-700 dark:bg-slate-500/20 dark:text-slate-300' },
+  aguarda: { label: 'Ainda cedo', cls: 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300' },
+  aberta: { label: 'Aberta', cls: 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-300' },
+};
+
 /** Chave de cruzamento com leads_cme (igual à da BD: maiúsculas, sem espaços nas pontas). */
 export const encKey = (enc: string | null | undefined) => (enc ?? '').trim().toUpperCase();
 
@@ -111,10 +124,12 @@ export async function gravarLeadCme(enc: string, abertaEm: string, notas?: strin
   const { error } = await supabase.from(TABLE)
     .upsert({ enc: k, aberta_em: abertaEm, notas: notas?.trim() || null }, { onConflict: 'enc' });
   if (error) throw new Error(error.message);
+  avisar();
 }
 
 /** Remove a data (a lead deixa de constar como aberta). */
 export async function limparLeadCme(enc: string): Promise<void> {
   const { error } = await supabase.from(TABLE).delete().eq('enc', encKey(enc));
   if (error) throw new Error(error.message);
+  avisar();
 }
