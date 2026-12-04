@@ -16,7 +16,6 @@ update public.app_roles r
            from jsonb_each(r.permissions_matriz) l
        ),
        updated_at = now()
- where r.modelo_matriz
-   and not r.is_admin
+ where not r.is_admin
    and jsonb_typeof(r.permissions_matriz) = 'object'
    and r.permissions_matriz <> '{}'::jsonb;
