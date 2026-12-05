@@ -20,22 +20,21 @@ import {
 } from '@/lib/agenda';
 
 /* ── Tab Agenda (Vendas VN) ───────────────────────────────────────────────────
- * Ocupação das demos de Aveiro: uma coluna por viatura (matrícula e modelo) e, na
- * vertical, os dias (fins de semana realçados) com slots de 1 hora das 8h às 20h.
- * Clicar (ou arrastar na vertical) em slots livres cria uma reserva; clicar numa
- * reserva mostra os detalhes. Ver src/lib/agenda.ts.
+ * Ocupação das demos de Aveiro: uma linha por viatura (matrícula e versão) e, no
+ * topo, os dias (fins de semana realçados) com slots de 1 hora das 8h às 20h.
+ * Clicar (ou arrastar) em slots livres cria uma reserva; clicar numa reserva mostra
+ * os detalhes. Ver src/lib/agenda.ts.
  * ──────────────────────────────────────────────────────────────────────────── */
 
 const DIAS_SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const VISTAS = [
-  { dias: 3, slotH: 32, label: '3 dias' },
-  { dias: 7, slotH: 22, label: 'Semana' },
-  { dias: 14, slotH: 15, label: '2 semanas' },
+  { dias: 3, slotW: 40, label: '3 dias' },
+  { dias: 7, slotW: 22, label: 'Semana' },
+  { dias: 14, slotW: 13, label: '2 semanas' },
 ] as const;
-const DIA_H = 24;   // faixa com o nome do dia, no topo de cada bloco
-// Larguras (px): coluna das horas à esquerda e mínimo de cada coluna de viatura (cabe a matrícula).
-const MEDIDAS = { desktop: { horasW: 72, colMin: 58 }, mobile: { horasW: 52, colMin: 52 } };
-const SLOT_H_TOQUE = 30; // no telemóvel cada hora tem pelo menos isto de altura (alvo de toque)
+// Coluna das viaturas à esquerda (matrícula + versão) e altura de cada linha (px).
+const MEDIDAS = { desktop: { nomeW: 118, rowH: 40 }, mobile: { nomeW: 92, rowH: 44 } };
+const SLOT_W_TOQUE = 30; // no telemóvel cada hora tem pelo menos isto de largura (alvo de toque)
 
 interface Form {
   id: string | null;
@@ -52,7 +51,7 @@ interface Selecao { chassis: string; dia: number; a: number; b: number }
 
 const respKey = (r: Responsavel) => r.email ?? `nome:${r.nome}`;
 const tituloViatura = (v: ViaturaAgenda | undefined) => (v ? [v.modelo, v.versao].filter(Boolean).join(' ') || 'Sem modelo' : 'Viatura');
-/* Cabeçalho da coluna: só a versão (a matrícula, por cima, já identifica a viatura). */
+/* Nome da linha: só a versão (a matrícula, por cima, já identifica a viatura). */
 const versaoViatura = (v: ViaturaAgenda) => v.versao?.trim() || v.modelo?.trim() || '—';
 
 export default function AgendaPage() {
@@ -62,12 +61,12 @@ export default function AgendaPage() {
   const email = (effectiveEmail ?? session?.user.email ?? '').toLowerCase();
 
   const isMobile = useIsMobile();
-  const { horasW: HORAS_W, colMin: COL_MIN } = isMobile ? MEDIDAS.mobile : MEDIDAS.desktop;
+  const { nomeW: NOME_W, rowH: ROW_H } = isMobile ? MEDIDAS.mobile : MEDIDAS.desktop;
   // No telemóvel abre em 3 dias (até a pessoa escolher outra vista).
   const [vistaEscolhida, setVistaIdx] = useState<number | null>(null);
   const vistaIdx = vistaEscolhida ?? (isMobile ? 0 : 1);
   const v0 = VISTAS[vistaIdx];
-  const vista = { ...v0, slotH: isMobile ? Math.max(v0.slotH, SLOT_H_TOQUE) : v0.slotH };
+  const vista = { ...v0, slotW: isMobile ? Math.max(v0.slotW, SLOT_W_TOQUE) : v0.slotW };
   const [inicio, setInicio] = useState<Date>(() => segundaDaSemana(new Date()));
   const [viaturas, setViaturas] = useState<ViaturaAgenda[] | null>(null);
   const [reservas, setReservas] = useState<Reserva[]>([]);
@@ -85,9 +84,9 @@ export default function AgendaPage() {
 
   const dias = useMemo(() => Array.from({ length: vista.dias }, (_, i) => somaDias(inicio, i)), [inicio, vista.dias]);
   const fimJanela = useMemo(() => somaDias(inicio, vista.dias), [inicio, vista.dias]);
-  const blocoH = DIA_H + SLOTS_DIA * vista.slotH; // altura de um dia
-  const alturaTotal = blocoH * vista.dias;
-  const yHora = (dia: number, horas: number) => dia * blocoH + DIA_H + horas * vista.slotH;
+  const diaW = SLOTS_DIA * vista.slotW; // largura de um dia
+  const larguraTotal = diaW * vista.dias;
+  const xHora = (dia: number, horas: number) => dia * diaW + horas * vista.slotW;
 
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 60_000); return () => clearInterval(t); }, []);
 
@@ -119,8 +118,8 @@ export default function AgendaPage() {
     const el = scrollRef.current;
     if (!el || !viaturas) return;
     const i = dias.findIndex(d => d.getTime() === inicioDoDia(new Date()).getTime());
-    el.scrollTop = i > 0 ? i * blocoH : 0;
-  }, [viaturas, dias, blocoH]);
+    el.scrollLeft = i > 0 ? i * diaW : 0;
+  }, [viaturas, dias, diaW]);
 
   const visiveis = useMemo(() => {
     const t = q.trim().toLowerCase().replace(/-/g, '');
@@ -139,7 +138,7 @@ export default function AgendaPage() {
   const ocupadasAgora = useMemo(() => new Set(reservas.filter(r => ativaEm(r, now)).map(r => r.chassis)).size, [reservas, now]);
   const hojeIdx = dias.findIndex(d => d.getTime() === inicioDoDia(now).getTime());
   const horaAgora = horaNoDia(now);
-  const yAgora = hojeIdx >= 0 && horaAgora !== null ? yHora(hojeIdx, horaAgora) : null;
+  const xAgora = hojeIdx >= 0 && horaAgora !== null ? xHora(hojeIdx, horaAgora) : null;
 
   /* ── Formulário ── */
   const eu = useMemo<Responsavel>(() => ({ nome: nomeCurto(me?.nome, email) || email, email: email || null }), [me, email]);
@@ -212,10 +211,9 @@ export default function AgendaPage() {
   /* ── Seleção de slots (clicar ou arrastar numa linha) ── */
   function slotDoRato(e: React.PointerEvent<HTMLDivElement>): { dia: number; slot: number } {
     const rect = e.currentTarget.getBoundingClientRect();
-    const y = Math.max(0, Math.min(alturaTotal - 1, e.clientY - rect.top));
-    const dia = Math.floor(y / blocoH);
-    const dentro = y - dia * blocoH - DIA_H; // negativo = em cima da faixa do dia
-    return { dia, slot: Math.max(0, Math.min(SLOTS_DIA - 1, Math.floor(dentro / vista.slotH))) };
+    const x = Math.max(0, Math.min(larguraTotal - 1, e.clientX - rect.left));
+    const dia = Math.floor(x / diaW);
+    return { dia, slot: Math.max(0, Math.min(SLOTS_DIA - 1, Math.floor((x - dia * diaW) / vista.slotW))) };
   }
   // Rato: clicar ou arrastar seleciona horas. Toque: só um toque (1 hora) — deslizar o dedo continua a
   // fazer scroll da grelha (o browser cancela o ponteiro e a seleção desaparece).
@@ -268,7 +266,7 @@ export default function AgendaPage() {
           <h1 className="text-lg font-black">Agenda de demos</h1>
           <p className="hidden text-xs text-muted-foreground sm:block">
             Utilizações e empréstimos das demos de {AGENDA_LOCAL}, das {HORA_INI}h às {HORA_INI + SLOTS_DIA}h.
-            {pode ? ' Clica ou arrasta (na vertical) em slots livres para reservar; clica numa reserva para ver os detalhes.' : ' Clica numa reserva para ver os detalhes.'}
+            {pode ? ' Clica ou arrasta em slots livres para reservar; clica numa reserva para ver os detalhes.' : ' Clica numa reserva para ver os detalhes.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
@@ -314,99 +312,85 @@ export default function AgendaPage() {
           {q ? 'Nenhuma viatura corresponde à pesquisa.' : `Sem demos de ${AGENDA_LOCAL} no parque.`}
         </div>
       ) : (
-        <div ref={scrollRef} className="overflow-auto rounded-lg border bg-card" style={{ maxHeight: `calc(100dvh - ${isMobile ? 200 : 230}px)`, minHeight: 320 }}>
-          <div style={{ minWidth: HORAS_W + visiveis.length * COL_MIN }}>
-            {/* Cabeçalho: uma coluna por viatura */}
+        <div ref={scrollRef} className="overflow-auto rounded-lg border bg-card" style={{ maxHeight: `calc(100dvh - ${isMobile ? 200 : 230}px)`, minHeight: 240 }}>
+          <div className="relative" style={{ width: NOME_W + larguraTotal }}>
+            {/* Cabeçalho: dias e horas */}
             <div className="sticky top-0 z-20 flex border-b bg-card">
-              <div className="sticky left-0 z-30 shrink-0 border-r bg-card" style={{ width: HORAS_W }} />
-              {visiveis.map(v => {
-                const ocupada = (porViatura.get(v.chassis) ?? []).some(r => ativaEm(r, now));
+              <div className="sticky left-0 z-30 flex shrink-0 items-end border-r bg-card px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground" style={{ width: NOME_W }}>
+                Viatura
+              </div>
+              {dias.map((d, i) => {
+                const fds = isFimDeSemana(d);
+                const hoje = i === hojeIdx;
                 return (
-                  <div key={v.chassis} className={cn('min-w-0 flex-1 border-r border-t-[3px] px-0.5 pb-1.5 pt-1 text-center last:border-r-0', ocupada ? 'border-t-red-500' : 'border-t-emerald-500')}
-                    style={{ minWidth: COL_MIN }}
-                    title={`${tituloViatura(v)} · ${v.matricula ? formatMatricula(v.matricula) : 'sem matrícula'} · ${ocupada ? 'ocupada agora' : 'livre agora'}`}>
-                    <div className="whitespace-nowrap font-mono text-[10px] font-bold tracking-tighter">{v.matricula ? formatMatricula(v.matricula) : '—'}</div>
-                    <div className="truncate text-[10px] leading-tight text-muted-foreground">{versaoViatura(v)}</div>
+                  <div key={i} className={cn('shrink-0 border-r-2 border-border', fds && 'bg-amber-100 dark:bg-amber-500/20')} style={{ width: diaW }}>
+                    <div className={cn('sticky left-0 truncate px-1.5 pt-1 text-[11px] font-bold', fds && 'text-amber-800 dark:text-amber-200', hoje && 'text-primary')}>
+                      {DIAS_SEMANA[d.getDay()]} {d.getDate()}/{d.getMonth() + 1}{hoje && ' · hoje'}
+                    </div>
+                    <div className="flex">
+                      {Array.from({ length: SLOTS_DIA }, (_, h) => (
+                        <div key={h} className="shrink-0 border-l border-border/60 pb-0.5 pl-0.5 text-[9px] leading-tight text-muted-foreground" style={{ width: vista.slotW }}>
+                          {vista.slotW >= 20 || h % 2 === 0 ? HORA_INI + h : ''}
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 );
               })}
             </div>
 
-            {/* Corpo: horas à esquerda e uma coluna por viatura */}
-            <div className="relative flex" style={{ height: alturaTotal }}>
-              <div className="sticky left-0 z-10 shrink-0 border-r bg-card" style={{ width: HORAS_W }}>
-                {dias.map((d, i) => {
-                  const fds = isFimDeSemana(d);
-                  return (
-                    <div key={i} className={cn('border-b-2 border-border', fds && 'bg-amber-100 dark:bg-amber-500/20')} style={{ height: blocoH }}>
-                      <div className={cn('whitespace-nowrap px-1 font-bold sm:px-1.5', isMobile ? 'text-[10px]' : 'text-[11px]', fds && 'text-amber-800 dark:text-amber-200', i === hojeIdx && 'text-primary')}
-                        style={{ height: DIA_H, lineHeight: `${DIA_H}px` }}>
-                        {DIAS_SEMANA[d.getDay()]} {d.getDate()}/{d.getMonth() + 1}
-                      </div>
-                      {Array.from({ length: SLOTS_DIA }, (_, h) => (
-                        <div key={h} className="border-t border-border/60 pr-1 text-right text-[9px] sm:pr-1.5 leading-none text-muted-foreground" style={{ height: vista.slotH, paddingTop: 2 }}>
-                          {vista.slotH >= 18 || h % 2 === 0 ? `${HORA_INI + h}h` : ''}
-                        </div>
-                      ))}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Fundo comum: faixa do dia, fins de semana e linhas de hora */}
-              <div className="pointer-events-none absolute inset-y-0 right-0" style={{ left: HORAS_W }}>
-                {dias.map((d, i) => (
-                  <div key={i} className={cn('absolute inset-x-0 border-b-2 border-border', isFimDeSemana(d) && 'bg-amber-100/60 dark:bg-amber-500/10')}
-                    style={{ top: i * blocoH, height: blocoH }}>
-                    <div className={cn('border-b', isFimDeSemana(d) ? 'bg-amber-100 dark:bg-amber-500/20' : 'bg-muted/50', i === hojeIdx && 'bg-primary/10')} style={{ height: DIA_H }} />
-                    <div style={{ height: SLOTS_DIA * vista.slotH, backgroundImage: `repeating-linear-gradient(to bottom, hsl(var(--border) / 0.6) 0 1px, transparent 1px ${vista.slotH}px)` }} />
+            {/* Linhas: uma por viatura */}
+            {visiveis.map(v => {
+              const rs = porViatura.get(v.chassis) ?? [];
+              const ocupada = rs.some(r => ativaEm(r, now));
+              return (
+                <div key={v.chassis} className="flex border-b last:border-b-0" style={{ height: ROW_H }}>
+                  <div className={cn('sticky left-0 z-10 flex shrink-0 flex-col justify-center border-l-[3px] border-r bg-card px-2', ocupada ? 'border-l-red-500' : 'border-l-emerald-500')}
+                    style={{ width: NOME_W }}
+                    title={`${tituloViatura(v)} · ${v.matricula ? formatMatricula(v.matricula) : 'sem matrícula'} · ${ocupada ? 'ocupada agora' : 'livre agora'}`}>
+                    <div className="whitespace-nowrap font-mono text-[11px] font-bold tracking-tight">{v.matricula ? formatMatricula(v.matricula) : '—'}</div>
+                    <div className="truncate text-[10px] leading-tight text-muted-foreground">{versaoViatura(v)}</div>
                   </div>
-                ))}
-              </div>
-
-              {visiveis.map(v => {
-                const rs = porViatura.get(v.chassis) ?? [];
-                return (
                   <div
-                    key={v.chassis}
-                    className={cn('relative min-w-0 flex-1 touch-pan-x touch-pan-y select-none border-r last:border-r-0', pode && 'cursor-cell')}
-                    style={{ minWidth: COL_MIN }}
+                    className={cn('relative shrink-0 touch-pan-x touch-pan-y select-none', pode && 'cursor-cell')}
+                    style={{ width: larguraTotal, backgroundImage: `repeating-linear-gradient(to right, hsl(var(--border) / 0.6) 0 1px, transparent 1px ${vista.slotW}px)` }}
                     onPointerDown={e => onDown(v.chassis, e)}
                     onPointerMove={onMove}
                     onPointerUp={onUp}
                     onPointerCancel={() => { selRef.current = null; setSelecao(null); }}
                   >
+                    {dias.map((d, i) => (
+                      <div key={i} className={cn('pointer-events-none absolute inset-y-0 border-r-2 border-border', isFimDeSemana(d) && 'bg-amber-100/60 dark:bg-amber-500/10')}
+                        style={{ left: i * diaW, width: diaW }} />
+                    ))}
                     {selecao?.chassis === v.chassis && (
-                      <div className="pointer-events-none absolute inset-x-1 rounded bg-primary/25 ring-1 ring-primary"
-                        style={{ top: yHora(selecao.dia, Math.min(selecao.a, selecao.b)), height: (Math.abs(selecao.b - selecao.a) + 1) * vista.slotH }} />
+                      <div className="pointer-events-none absolute inset-y-1 rounded bg-primary/25 ring-1 ring-primary"
+                        style={{ left: xHora(selecao.dia, Math.min(selecao.a, selecao.b)), width: (Math.abs(selecao.b - selecao.a) + 1) * vista.slotW }} />
                     )}
                     {rs.flatMap(r => segmentos(new Date(r.inicio), new Date(r.fim), dias).map(s => {
-                      const top = yHora(s.dia, s.de);
-                      const height = Math.max(4, (s.ate - s.de) * vista.slotH);
+                      const left = xHora(s.dia, s.de);
+                      const width = Math.max(4, (s.ate - s.de) * vista.slotW);
                       const quem = r.tipo === 'cliente' ? r.cliente_nome ?? '' : r.responsavel_nome;
                       return (
                         <button
                           key={`${r.id}-${s.dia}`}
                           type="button"
-                          className={cn('absolute inset-x-1 z-[1] overflow-hidden px-1 py-0.5 text-left text-[10px] font-semibold leading-tight shadow-sm', TIPO_RESERVA[r.tipo].bar,
-                            s.primeiro ? 'rounded-t' : 'border-t-2 border-dashed border-white/70', s.ultimo ? 'rounded-b' : 'border-b-2 border-dashed border-white/70')}
-                          style={{ top, height }}
+                          className={cn('absolute inset-y-1 z-[1] overflow-hidden truncate px-1 text-left text-[10px] font-semibold shadow-sm', TIPO_RESERVA[r.tipo].bar,
+                            s.primeiro ? 'rounded-l' : 'border-l-2 border-dashed border-white/70', s.ultimo ? 'rounded-r' : 'border-r-2 border-dashed border-white/70')}
+                          style={{ left, width, lineHeight: `${ROW_H - 10}px` }}
                           title={`${fmtDiaHora(new Date(r.inicio))} → ${fmtDiaHora(new Date(r.fim))} · ${r.responsavel_nome}${r.cliente_nome ? ` · ${r.cliente_nome}` : ''}`}
                           onPointerDown={e => e.stopPropagation()}
                           onClick={() => setDetalhe(r)}
                         >
-                          {height >= 14 && <span className="line-clamp-3 break-words">{quem}</span>}
+                          {width >= 28 ? quem : ''}
                         </button>
                       );
                     }))}
+                    {xAgora !== null && <div className="pointer-events-none absolute inset-y-0 z-[2] w-0.5 bg-red-500" style={{ left: xAgora }} />}
                   </div>
-                );
-              })}
-
-              {yAgora !== null && (
-                <div className="pointer-events-none absolute right-0 z-[2] h-0.5 bg-red-500" style={{ top: yAgora, left: HORAS_W }} />
-              )}
-            </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
