@@ -3,6 +3,7 @@ import { CalendarPlus, ChevronLeft, ChevronRight, Loader2, Pencil, Search, Trash
 import { toast } from 'sonner';
 import { useAuth } from '@/App';
 import { usePermissions } from '@/contexts/PermissionsContext';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -32,8 +33,9 @@ const VISTAS = [
   { dias: 14, slotH: 15, label: '2 semanas' },
 ] as const;
 const DIA_H = 24;   // faixa com o nome do dia, no topo de cada bloco
-const HORAS_W = 72; // coluna das horas (esquerda)
-const COL_MIN = 58; // largura mínima de cada coluna de viatura (cabe a matrícula)
+// Larguras (px): coluna das horas à esquerda e mínimo de cada coluna de viatura (cabe a matrícula).
+const MEDIDAS = { desktop: { horasW: 72, colMin: 58 }, mobile: { horasW: 52, colMin: 52 } };
+const SLOT_H_TOQUE = 30; // no telemóvel cada hora tem pelo menos isto de altura (alvo de toque)
 
 interface Form {
   id: string | null;
@@ -50,6 +52,8 @@ interface Selecao { chassis: string; dia: number; a: number; b: number }
 
 const respKey = (r: Responsavel) => r.email ?? `nome:${r.nome}`;
 const tituloViatura = (v: ViaturaAgenda | undefined) => (v ? [v.modelo, v.versao].filter(Boolean).join(' ') || 'Sem modelo' : 'Viatura');
+/* Cabeçalho da coluna: só a versão (a matrícula, por cima, já identifica a viatura). */
+const versaoViatura = (v: ViaturaAgenda) => v.versao?.trim() || v.modelo?.trim() || '—';
 
 export default function AgendaPage() {
   const { session } = useAuth();
@@ -57,8 +61,13 @@ export default function AgendaPage() {
   const pode = canEdit('agenda');
   const email = (effectiveEmail ?? session?.user.email ?? '').toLowerCase();
 
-  const [vistaIdx, setVistaIdx] = useState(1);
-  const vista = VISTAS[vistaIdx];
+  const isMobile = useIsMobile();
+  const { horasW: HORAS_W, colMin: COL_MIN } = isMobile ? MEDIDAS.mobile : MEDIDAS.desktop;
+  // No telemóvel abre em 3 dias (até a pessoa escolher outra vista).
+  const [vistaEscolhida, setVistaIdx] = useState<number | null>(null);
+  const vistaIdx = vistaEscolhida ?? (isMobile ? 0 : 1);
+  const v0 = VISTAS[vistaIdx];
+  const vista = { ...v0, slotH: isMobile ? Math.max(v0.slotH, SLOT_H_TOQUE) : v0.slotH };
   const [inicio, setInicio] = useState<Date>(() => segundaDaSemana(new Date()));
   const [viaturas, setViaturas] = useState<ViaturaAgenda[] | null>(null);
   const [reservas, setReservas] = useState<Reserva[]>([]);
@@ -208,16 +217,18 @@ export default function AgendaPage() {
     const dentro = y - dia * blocoH - DIA_H; // negativo = em cima da faixa do dia
     return { dia, slot: Math.max(0, Math.min(SLOTS_DIA - 1, Math.floor(dentro / vista.slotH))) };
   }
+  // Rato: clicar ou arrastar seleciona horas. Toque: só um toque (1 hora) — deslizar o dedo continua a
+  // fazer scroll da grelha (o browser cancela o ponteiro e a seleção desaparece).
   function onDown(chassis: string, e: React.PointerEvent<HTMLDivElement>) {
     if (!pode || e.button !== 0) return;
     const { dia, slot } = slotDoRato(e);
     const s = { chassis, dia, a: slot, b: slot };
     selRef.current = s; setSelecao(s);
-    e.currentTarget.setPointerCapture(e.pointerId);
+    if (e.pointerType === 'mouse') e.currentTarget.setPointerCapture(e.pointerId);
   }
   function onMove(e: React.PointerEvent<HTMLDivElement>) {
     const s = selRef.current;
-    if (!s) return;
+    if (!s || e.pointerType !== 'mouse') return;
     const { dia, slot } = slotDoRato(e);
     // Arrastar para outro dia leva a seleção até ao fim/início do dia inicial.
     const b = dia === s.dia ? slot : dia > s.dia ? SLOTS_DIA - 1 : 0;
@@ -233,27 +244,40 @@ export default function AgendaPage() {
   }
 
   const navegar = (n: number) => setInicio(d => somaDias(d, n * vista.dias));
-  const irHoje = () => setInicio(vista.dias === 3 ? inicioDoDia(new Date()) : segundaDaSemana(new Date()));
+  const inicioDeHoje = (nDias: number) => (nDias === 3 ? inicioDoDia(new Date()) : segundaDaSemana(new Date()));
+  const irHoje = () => setInicio(inicioDeHoje(vista.dias));
+  // Ao mudar de vista (incl. a de 3 dias que o telemóvel usa por omissão), se a janela anterior tinha
+  // o dia de hoje, a nova também o tem; se a pessoa estava noutra semana, fica onde estava.
+  const diasAntes = useRef(vista.dias);
+  useEffect(() => {
+    const antes = diasAntes.current;
+    diasAntes.current = vista.dias;
+    if (antes === vista.dias) return;
+    setInicio(prev => {
+      const hoje = inicioDoDia(new Date()).getTime();
+      return hoje >= prev.getTime() && hoje < somaDias(prev, antes).getTime() ? inicioDeHoje(vista.dias) : prev;
+    });
+  }, [vista.dias]);
   const titulo = `${dias[0].toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' })} – ${dias[dias.length - 1].toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', year: 'numeric' })}`;
 
 
   return (
-    <div className="space-y-4 p-4 lg:p-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="space-y-3 p-3 sm:space-y-4 sm:p-4 lg:p-6">
+      <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1.5">
         <div>
           <h1 className="text-lg font-black">Agenda de demos</h1>
-          <p className="text-xs text-muted-foreground">
+          <p className="hidden text-xs text-muted-foreground sm:block">
             Utilizações e empréstimos das demos de {AGENDA_LOCAL}, das {HORA_INI}h às {HORA_INI + SLOTS_DIA}h.
             {pode ? ' Clica ou arrasta (na vertical) em slots livres para reservar; clica numa reserva para ver os detalhes.' : ' Clica numa reserva para ver os detalhes.'}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
           <span><b className="text-foreground">{viaturas?.length ?? '—'}</b> viaturas</span>
           <span className="inline-flex items-center gap-1"><span className="h-1 w-3 rounded-sm bg-red-500" /><b className="text-foreground">{ocupadasAgora}</b> ocupadas agora</span>
           {(Object.keys(TIPO_RESERVA) as TipoReserva[]).map(t => (
             <span key={t} className="inline-flex items-center gap-1"><span className={cn('h-2.5 w-2.5 rounded-sm', TIPO_RESERVA[t].dot)} />{TIPO_RESERVA[t].label}</span>
           ))}
-          <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-amber-200 dark:bg-amber-500/40" />Fim de semana</span>
+          <span className="hidden items-center gap-1 sm:inline-flex"><span className="h-2.5 w-2.5 rounded-sm bg-amber-200 dark:bg-amber-500/40" />Fim de semana</span>
         </div>
       </div>
 
@@ -266,18 +290,18 @@ export default function AgendaPage() {
         <button type="button" className={chip(false)} onClick={irHoje}>Hoje</button>
         <button type="button" className={chip(false)} onClick={() => navegar(1)} aria-label="Seguinte"><ChevronRight className="h-3.5 w-3.5" /></button>
         <span className="px-1 text-sm font-bold capitalize">{titulo}</span>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
           {VISTAS.map((v, i) => (
             <button key={v.dias} type="button" className={chip(i === vistaIdx)} onClick={() => setVistaIdx(i)}>{v.label}</button>
           ))}
-          <div className="relative">
+          <div className="relative min-w-[8rem] flex-1 sm:flex-none">
             <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Modelo ou matrícula" className="h-8 w-48 pl-7 text-xs" />
+            <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Versão ou matrícula" className="h-8 w-full pl-7 text-base sm:w-48 sm:text-xs" />
           </div>
           {pode && (
             <button type="button" className={btnPrimary} disabled={!visiveis.length}
               onClick={() => { const d = new Date(Math.max(Date.now(), inicio.getTime())); d.setMinutes(0, 0, 0); d.setHours(Math.max(HORA_INI, Math.min(d.getHours() + 1, HORA_INI + SLOTS_DIA - 1))); novaReserva(visiveis[0].chassis, d, new Date(d.getTime() + 3_600_000)); }}>
-              <CalendarPlus className="h-3.5 w-3.5" /> Nova reserva
+              <CalendarPlus className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Nova reserva</span><span className="sm:hidden">Reservar</span>
             </button>
           )}
         </div>
@@ -290,7 +314,7 @@ export default function AgendaPage() {
           {q ? 'Nenhuma viatura corresponde à pesquisa.' : `Sem demos de ${AGENDA_LOCAL} no parque.`}
         </div>
       ) : (
-        <div ref={scrollRef} className="overflow-auto rounded-lg border bg-card" style={{ maxHeight: 'calc(100vh - 230px)' }}>
+        <div ref={scrollRef} className="overflow-auto rounded-lg border bg-card" style={{ maxHeight: `calc(100dvh - ${isMobile ? 200 : 230}px)`, minHeight: 320 }}>
           <div style={{ minWidth: HORAS_W + visiveis.length * COL_MIN }}>
             {/* Cabeçalho: uma coluna por viatura */}
             <div className="sticky top-0 z-20 flex border-b bg-card">
@@ -302,7 +326,7 @@ export default function AgendaPage() {
                     style={{ minWidth: COL_MIN }}
                     title={`${tituloViatura(v)} · ${v.matricula ? formatMatricula(v.matricula) : 'sem matrícula'} · ${ocupada ? 'ocupada agora' : 'livre agora'}`}>
                     <div className="whitespace-nowrap font-mono text-[10px] font-bold tracking-tighter">{v.matricula ? formatMatricula(v.matricula) : '—'}</div>
-                    <div className="truncate text-[10px] leading-tight text-muted-foreground">{tituloViatura(v)}</div>
+                    <div className="truncate text-[10px] leading-tight text-muted-foreground">{versaoViatura(v)}</div>
                   </div>
                 );
               })}
@@ -315,12 +339,12 @@ export default function AgendaPage() {
                   const fds = isFimDeSemana(d);
                   return (
                     <div key={i} className={cn('border-b-2 border-border', fds && 'bg-amber-100 dark:bg-amber-500/20')} style={{ height: blocoH }}>
-                      <div className={cn('whitespace-nowrap px-1.5 text-[11px] font-bold', fds && 'text-amber-800 dark:text-amber-200', i === hojeIdx && 'text-primary')}
+                      <div className={cn('whitespace-nowrap px-1 font-bold sm:px-1.5', isMobile ? 'text-[10px]' : 'text-[11px]', fds && 'text-amber-800 dark:text-amber-200', i === hojeIdx && 'text-primary')}
                         style={{ height: DIA_H, lineHeight: `${DIA_H}px` }}>
                         {DIAS_SEMANA[d.getDay()]} {d.getDate()}/{d.getMonth() + 1}
                       </div>
                       {Array.from({ length: SLOTS_DIA }, (_, h) => (
-                        <div key={h} className="border-t border-border/60 pr-1.5 text-right text-[9px] leading-none text-muted-foreground" style={{ height: vista.slotH, paddingTop: 2 }}>
+                        <div key={h} className="border-t border-border/60 pr-1 text-right text-[9px] sm:pr-1.5 leading-none text-muted-foreground" style={{ height: vista.slotH, paddingTop: 2 }}>
                           {vista.slotH >= 18 || h % 2 === 0 ? `${HORA_INI + h}h` : ''}
                         </div>
                       ))}
@@ -345,7 +369,7 @@ export default function AgendaPage() {
                 return (
                   <div
                     key={v.chassis}
-                    className={cn('relative min-w-0 flex-1 touch-none select-none border-r last:border-r-0', pode && 'cursor-cell')}
+                    className={cn('relative min-w-0 flex-1 touch-pan-x touch-pan-y select-none border-r last:border-r-0', pode && 'cursor-cell')}
                     style={{ minWidth: COL_MIN }}
                     onPointerDown={e => onDown(v.chassis, e)}
                     onPointerMove={onMove}
@@ -389,7 +413,7 @@ export default function AgendaPage() {
 
       {/* Detalhes de uma reserva */}
       <Dialog open={!!detalhe} onOpenChange={o => { if (!o) setDetalhe(null); }}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-h-[90dvh] max-w-md overflow-y-auto">
           {detalhe && (() => {
             const v = viaturaDe.get(detalhe.chassis);
             const de = new Date(detalhe.inicio);
@@ -442,7 +466,7 @@ export default function AgendaPage() {
 
       {/* Criar / editar */}
       <Dialog open={!!form} onOpenChange={o => { if (!o && !aGravar) setForm(null); }}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-h-[90dvh] max-w-md overflow-y-auto">
           {form && (
             <>
               <DialogHeader>
@@ -452,7 +476,7 @@ export default function AgendaPage() {
               <div className="space-y-3">
                 <div className="space-y-1">
                   <Label htmlFor="ag-viatura" className="text-xs">Viatura</Label>
-                  <select id="ag-viatura" className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                  <select id="ag-viatura" className="h-10 w-full rounded-md border border-input bg-background px-2 text-base sm:h-9 sm:text-sm"
                     value={form.chassis} onChange={e => setForm({ ...form, chassis: e.target.value })}>
                     {(viaturas ?? []).map(v => (
                       <option key={v.chassis} value={v.chassis}>{tituloViatura(v)} · {v.matricula ? formatMatricula(v.matricula) : 'sem matrícula'}</option>
@@ -460,21 +484,21 @@ export default function AgendaPage() {
                     {!viaturaDe.has(form.chassis) && <option value={form.chassis}>{form.chassis} (fora do parque)</option>}
                   </select>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div className="space-y-1">
                     <Label htmlFor="ag-inicio" className="text-xs">Início</Label>
-                    <Input id="ag-inicio" type="datetime-local" step={900} value={form.inicio} className="text-sm"
+                    <Input id="ag-inicio" type="datetime-local" step={900} value={form.inicio} className="text-base sm:text-sm"
                       onChange={e => setForm({ ...form, inicio: e.target.value })} />
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor="ag-fim" className="text-xs">Fim</Label>
-                    <Input id="ag-fim" type="datetime-local" step={900} value={form.fim} className="text-sm"
+                    <Input id="ag-fim" type="datetime-local" step={900} value={form.fim} className="text-base sm:text-sm"
                       onChange={e => setForm({ ...form, fim: e.target.value })} />
                   </div>
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="ag-resp" className="text-xs">Responsável</Label>
-                  <select id="ag-resp" className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                  <select id="ag-resp" className="h-10 w-full rounded-md border border-input bg-background px-2 text-base sm:h-9 sm:text-sm"
                     value={form.responsavel} onChange={e => setForm({ ...form, responsavel: e.target.value })}>
                     {opcoesResp.map(r => <option key={respKey(r)} value={respKey(r)}>{r.nome}</option>)}
                   </select>
@@ -490,13 +514,13 @@ export default function AgendaPage() {
                 {form.tipo === 'cliente' && (
                   <div className="space-y-1">
                     <Label htmlFor="ag-cliente" className="text-xs">Nome do cliente</Label>
-                    <Input id="ag-cliente" value={form.cliente_nome} autoFocus className="text-sm"
+                    <Input id="ag-cliente" value={form.cliente_nome} autoFocus className="text-base sm:text-sm"
                       onChange={e => setForm({ ...form, cliente_nome: e.target.value })} />
                   </div>
                 )}
                 <div className="space-y-1">
                   <Label htmlFor="ag-notas" className="text-xs">Notas</Label>
-                  <Textarea id="ag-notas" rows={2} value={form.notas} className="text-sm"
+                  <Textarea id="ag-notas" rows={2} value={form.notas} className="text-base sm:text-sm"
                     onChange={e => setForm({ ...form, notas: e.target.value })} />
                 </div>
               </div>
