@@ -3,9 +3,9 @@ import { locaisDoPerfil } from '@/lib/locations';
 import { nomeCurto } from '@/lib/nome';
 
 /* ── Agenda de demos (Vendas VN) ──────────────────────────────────────────────
- * Grelha viatura × tempo: no eixo horizontal os dias, cada um partido em slots de
- * 1 hora entre HORA_INI e HORA_FIM; na vertical as demos de Aveiro (modelo e
- * matrícula). Cada reserva (tabela agenda_demos) guarda hora exata de início e fim
+ * Grelha tempo × viatura: uma coluna por demo de Aveiro (matrícula e modelo); na
+ * vertical os dias, um por baixo do outro, cada um partido em slots de 1 hora entre
+ * HORA_INI e HORA_FIM. Cada reserva (tabela agenda_demos) guarda hora exata de início e fim
  * e é desenhada como uma barra em cada dia que toca, cortada ao horário visível.
  * Acesso pela matriz (tab 'agenda'): 'view' consulta, 'edit' cria/altera/apaga.
  * A base de dados recusa reservas sobrepostas na mesma viatura.
