@@ -79,6 +79,10 @@ export default function PainelPage() {
   // "Hoje" refresca com os dados (a página pode ficar aberta de um dia para o outro).
   const [hoje, setHoje] = useState(() => new Date());
 
+  // Os carregamentos são assíncronos: ao sair da página (ou no fim de um teste) já não se escreve no estado.
+  const vivo = useRef(true);
+  useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
+
   const carregar = useCallback(async () => {
     const [ent, ev, notif, bx, lc] = await Promise.all([
       carregarEntradasParque().catch(() => null),
@@ -87,6 +91,7 @@ export default function PainelPage() {
       carregarBaixas().catch(() => [] as Baixa[]),
       carregarLeadsCme().catch(() => null),
     ]);
+    if (!vivo.current) return;
     setEntradas(ent); setEventos(ev); setNotificacoes(notif); setBaixas(bx); setLeadsCme(lc); setHoje(new Date());
   }, []);
 

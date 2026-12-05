@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CheckCircle2, Copy, ExternalLink, Loader2, Mail } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -68,12 +68,16 @@ function Corpo({ item, email, podeEditor, onAbrirFicha, onClose, onFeito }: Omit
   const [mes, setMes] = useState(() => proximosMeses()[1].valor);
   const [enviado, setEnviado] = useState(false);
 
+  // A gravação termina depois de a folha fechar: aí já não se escreve no estado.
+  const vivo = useRef(true);
+  useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
+
   /** Corre uma gravação: avisa, recarrega e fecha. */
   const correr = async (fn: () => Promise<void>, ok: string) => {
     setBusy(true);
     try { await fn(); toast.success(ok); await onFeito(); onClose(); }
     catch (e) { toast.error((e as Error).message); }
-    finally { setBusy(false); }
+    finally { if (vivo.current) setBusy(false); }
   };
   const baixa = (motivo: string, ok: string) => correr(
     () => darBaixa({ regra: item.regra, recordId: r.id!, motivo, nota, descricao: `${item.titulo} · ${item.detalhe}`, email: email ?? '' }), ok);

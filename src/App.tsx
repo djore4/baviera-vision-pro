@@ -25,6 +25,7 @@ import LoginPage from "./pages/LoginPage";
 import DatabasePage from "./pages/DatabasePage";
 import FichaMargemPage from "./pages/FichaMargemPage";
 import DemosPage from "./pages/DemosPage";
+import AgendaPage from "./pages/AgendaPage";
 import EmprestimosPage from "./pages/EmprestimosPage";
 import ObjetivosPage from "./pages/ObjetivosPage";
 import VendedoresPage from "./pages/VendedoresPage";
@@ -123,6 +124,7 @@ const App = () => (
               <Route path="/dados" element={tab('dados', <DadosPage />)} />
               <Route path="/database" element={tab('database', <DatabasePage />)} />
               <Route path="/demos" element={tab('demos', <DemosPage />)} />
+              <Route path="/agenda" element={tab('agenda', <AgendaPage />)} />
               <Route path="/objetivos" element={tab('objetivos', <ObjetivosPage />)} />
               <Route path="/vendedores" element={tab('vendedores', <VendedoresPage />)} />
               <Route path="/lavagem" element={tab('lavagem', <LavagemPage />)} />
