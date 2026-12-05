@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { nomeCurto } from '@/lib/nome';
 import { useAuth } from '@/App';
 import { usePermissions } from '@/contexts/PermissionsContext';
-import { eotIsDirector, eotIsLocalLead, eotCanSeeUsersTab } from '@/lib/eot-access';
+import { eotIsDirector, eotIsLocalLead, eotCanSeeUsersTab, eotHasAdminRights } from '@/lib/eot-access';
 import type { Scope } from '@/lib/eot';
 
 /* Escopo de acesso ao End-of-Term:
@@ -28,8 +28,11 @@ export function useEotScope() {
   // Quem pode atribuir contratos e gerir responsáveis (e o mapa de nomes do Excel).
   const canManage = isDirector || isLocalLead;
 
+  // Administrador, ou Supervisor EoT (só neste tab): filtro por vendedor.
+  const hasAdminRights = eotHasAdminRights({ isAdmin, roleName });
+
   // Separador Users: exclui o perfil Supervisor EoT (ver eotCanSeeUsersTab).
   const canSeeUsersTab = eotCanSeeUsersTab({ isAdmin, roleName, canManage });
 
-  return { scope, isDirector, isLocalLead, canManage, canSeeUsersTab, isAdmin, myEmail: email, myNome: nome };
+  return { scope, isDirector, isLocalLead, canManage, canSeeUsersTab, isAdmin, hasAdminRights, myEmail: email, myNome: nome };
 }
