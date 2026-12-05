@@ -8,6 +8,55 @@ export type Database = {
   }
   public: {
     Tables: {
+      agenda_demos: {
+        Row: {
+          chassis: string
+          cliente_nome: string | null
+          created_at: string
+          created_by: string | null
+          fim: string
+          id: string
+          inicio: string
+          notas: string | null
+          responsavel_email: string | null
+          responsavel_nome: string
+          tipo: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          chassis: string
+          cliente_nome?: string | null
+          created_at?: string
+          created_by?: string | null
+          fim: string
+          id?: string
+          inicio: string
+          notas?: string | null
+          responsavel_email?: string | null
+          responsavel_nome: string
+          tipo?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          chassis?: string
+          cliente_nome?: string | null
+          created_at?: string
+          created_by?: string | null
+          fim?: string
+          id?: string
+          inicio?: string
+          notas?: string | null
+          responsavel_email?: string | null
+          responsavel_nome?: string
+          tipo?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       angariacoes_vu: {
         Row: {
           angar: string | null
@@ -2809,6 +2858,15 @@ export type Database = {
           sessoes: number
           ultima_atividade: string
           ultimo_login: string
+        }[]
+      }
+      agenda_viaturas: {
+        Args: { p_local?: string }
+        Returns: {
+          chassis: string
+          matricula: string
+          modelo: string
+          versao: string
         }[]
       }
       app_capabilities: { Args: Record<PropertyKey, never>; Returns: Json }

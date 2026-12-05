@@ -66,6 +66,9 @@ const ALL_TABS: TabDef[] = [
   // Acesso pela matriz de funções; quem gere os preços do seu local atribui-se aí
   // ('demos:precos': janela de preço da viatura).
   { key: 'demos', label: 'Demos', path: '/demos', area: 'vn' },
+  // Agenda das demos de Aveiro: utilizações internas e empréstimos a clientes, por hora (tabela
+  // agenda_demos). 'view': consulta; 'edit': cria, altera e apaga reservas (RLS: migração agenda_demos).
+  { key: 'agenda', label: 'Agenda', path: '/agenda', area: 'vn' },
   // Multas de equipa. 'view': consulta; 'edit': lança multas. Gerir o catálogo, reiniciar o
   // ciclo e apagar multas lançadas é só do administrador (UI e RLS: migração multas_gestao_admin).
   { key: 'multas', label: 'Multas', path: '/multas', area: 'vn' },
