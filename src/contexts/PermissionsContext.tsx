@@ -112,6 +112,10 @@ export function PermissionsProvider({ children }: { children: React.ReactNode })
           getAppCapabilities().catch((): AppCapabilities => ({ ...NO_CAPABILITIES })),
         ]);
         if (!alive) return;
+        // Com sessão válida há sempre perfis a ler. Lista vazia (sem ser administrador da
+        // plataforma) quer dizer que a base de dados não reconheceu a sessão — p.ex. token
+        // expirado sem erro explícito: é uma falha, não "sem acesso".
+        if (rs.length === 0 && !pa) throw new Error('Permissões: nenhum perfil devolvido (sessão não reconhecida?)');
         setLoadError(false);
         setPlatformAdmin(pa);
         setExceptions(ex);
@@ -219,6 +223,7 @@ function PermissionsLoadError({ onRetry }: { onRetry: () => void }) {
  * Se não houver acesso, encaminha para o primeiro tab acessível. */
 export function RequireTab({ tab, children }: { tab: string; children: React.ReactNode }) {
   const { canView, viewingAs } = usePermissions();
+  const { session } = useAuth();
   if (canView(tab)) return <>{children}</>;
 
   const target = TABS.find(t => canView(t.key));
@@ -236,6 +241,16 @@ export function RequireTab({ tab, children }: { tab: string; children: React.Rea
                 ? 'O utilizador simulado não tem acesso a nenhuma área.'
                 : 'O seu perfil não tem acesso a nenhuma área. Contacte um administrador.'}
             </p>
+            {!viewingAs && session?.user.email && (
+              <p className="text-sm text-muted-foreground">
+                Sessão iniciada como <span className="font-medium text-foreground break-all">{session.user.email}</span>
+              </p>
+            )}
+            {!viewingAs && (
+              <Button type="button" variant="outline" size="sm" onClick={() => { void supabase.auth.signOut(); }}>
+                Terminar sessão
+              </Button>
+            )}
           </div>
         </div>
       </div>
