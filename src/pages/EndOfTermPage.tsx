@@ -32,7 +32,7 @@ type SortKey = 'cliente' | 'viatura' | 'resp' | 'fim' | 'fase' | 'temp' | 'proxi
 type SortState = { key: SortKey; dir: 'asc' | 'desc' } | null;
 
 export default function EndOfTermPage() {
-  const { scope, isDirector, isLocalLead, canManage, canSeeUsersTab, isAdmin, myEmail, myNome } = useEotScope();
+  const { scope, isDirector, isLocalLead, canManage, canSeeUsersTab, hasAdminRights, myEmail, myNome } = useEotScope();
   const { canEdit, capabilities, me } = usePermissions();
   // Gestão de responsáveis e do mapa de nomes: só com a migração aplicada (a tabela existir).
   const ownersEnabled = !!capabilities?.eotResponsaveis;
@@ -287,8 +287,8 @@ export default function EndOfTermPage() {
               {locals.map(l => <SelectItem key={l} value={l}>{l}</SelectItem>)}
             </SelectContent>
           </Select>
-          {/* Vendedor (do mapa): só o administrador. Os restantes filtram por Responsável. */}
-          {isAdmin && (
+          {/* Vendedor (do mapa): administrador e Supervisor EoT. Os restantes filtram por Responsável. */}
+          {hasAdminRights && (
             <Select value={vendedor} onValueChange={setVendedor}>
               <SelectTrigger className="h-9 w-full sm:w-auto sm:min-w-[140px] gap-1"><FilterIcon className="h-3.5 w-3.5 shrink-0" /><SelectValue placeholder="Vendedor" /></SelectTrigger>
               <SelectContent>
