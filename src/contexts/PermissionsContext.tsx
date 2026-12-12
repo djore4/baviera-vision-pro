@@ -10,6 +10,8 @@ import { client } from '@/clients';
 import { eotAccountBlocked } from '@/lib/eot-access';
 import { locaisDoPerfil } from '@/lib/locations';
 import { ViewAsBanner } from '@/components/ViewAsBanner';
+import { Button } from '@/components/ui/button';
+import { supabase } from '@/integrations/supabase/client';
 
 /* Tabs restritos a administradores (fora da matriz de funções). */
 const ADMIN_ONLY_TABS = new Set(ADMIN_ONLY_TAB_KEYS);
@@ -83,8 +85,17 @@ export function PermissionsProvider({ children }: { children: React.ReactNode })
   const [capabilities, setCapabilities] = useState<AppCapabilities>(NO_CAPABILITIES);
   const [allUsers, setAllUsers] = useState<AppUser[]>([]);
   const [viewAsEmail, setViewAsEmail] = useState<string | null>(() => readViewAs(email));
+  // A leitura das permissões falhou (rede, sessão expirada, base de dados): não é o mesmo
+  // que "sem acesso", por isso mostra-se um ecrã próprio com "Tentar de novo".
+  const [loadError, setLoadError] = useState(false);
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick(t => t + 1), []);
+  const retry = useCallback(() => {
+    setLoadError(false);
+    setRoles(null);
+    setMe(undefined);
+    setTick(t => t + 1);
+  }, []);
   const setViewAs = useCallback((as: string | null) => {
     const v = as ? as.toLowerCase() : null;
     writeViewAs(email, v);
@@ -101,6 +112,11 @@ export function PermissionsProvider({ children }: { children: React.ReactNode })
           getAppCapabilities().catch((): AppCapabilities => ({ ...NO_CAPABILITIES })),
         ]);
         if (!alive) return;
+        // Com sessão válida há sempre perfis a ler. Lista vazia (sem ser administrador da
+        // plataforma) quer dizer que a base de dados não reconheceu a sessão — p.ex. token
+        // expirado sem erro explícito: é uma falha, não "sem acesso".
+        if (rs.length === 0 && !pa) throw new Error('Permissões: nenhum perfil devolvido (sessão não reconhecida?)');
+        setLoadError(false);
         setPlatformAdmin(pa);
         setExceptions(ex);
         setCapabilities(caps);
@@ -109,10 +125,10 @@ export function PermissionsProvider({ children }: { children: React.ReactNode })
         setMe(us.find(u => (u.email ?? '').toLowerCase() === email) ?? null);
       } catch (e) {
         if (!alive) return;
-        // Em caso de falha, não bloquear o utilizador (fallback legado).
         console.error(e);
-        setRoles([]);
-        setMe(null);
+        // Numa recarga (reload) com dados já carregados, mantêm-se as permissões que havia.
+        // Na primeira carga não há nada a mostrar: ecrã de erro com "Tentar de novo".
+        setLoadError(true);
       }
     })();
     return () => { alive = false; };
@@ -179,15 +195,35 @@ export function PermissionsProvider({ children }: { children: React.ReactNode })
     };
   }, [roles, me, platformAdmin, exceptions, capabilities, reload, allUsers, viewAsEmail, setViewAs, email]);
 
-  if (value.loading) return null;
+  if (value.loading) return loadError ? <PermissionsLoadError onRetry={retry} /> : null;
 
   return <PermissionsContext.Provider value={value}>{children}</PermissionsContext.Provider>;
+}
+
+/* Falha ao ler as permissões. Diz a verdade (é um erro, não falta de acesso) e dá saída:
+ * tentar de novo, ou terminar sessão se o problema for uma sessão expirada. */
+function PermissionsLoadError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert" className="min-h-screen flex items-center justify-center p-6 text-center">
+      <div className="max-w-sm space-y-3">
+        <h1 className="text-lg font-semibold">Não foi possível carregar as permissões</h1>
+        <p className="text-sm text-muted-foreground">
+          Verifique a ligação à internet e tente de novo. Se o problema continuar, termine a sessão e volte a entrar.
+        </p>
+        <div className="flex justify-center gap-2">
+          <Button type="button" onClick={onRetry}>Tentar de novo</Button>
+          <Button type="button" variant="outline" onClick={() => { void supabase.auth.signOut(); }}>Terminar sessão</Button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /* Guarda de rota: exige, pelo menos, acesso de consulta ao tab.
  * Se não houver acesso, encaminha para o primeiro tab acessível. */
 export function RequireTab({ tab, children }: { tab: string; children: React.ReactNode }) {
   const { canView, viewingAs } = usePermissions();
+  const { session } = useAuth();
   if (canView(tab)) return <>{children}</>;
 
   const target = TABS.find(t => canView(t.key));
@@ -205,6 +241,16 @@ export function RequireTab({ tab, children }: { tab: string; children: React.Rea
                 ? 'O utilizador simulado não tem acesso a nenhuma área.'
                 : 'O seu perfil não tem acesso a nenhuma área. Contacte um administrador.'}
             </p>
+            {!viewingAs && session?.user.email && (
+              <p className="text-sm text-muted-foreground">
+                Sessão iniciada como <span className="font-medium text-foreground break-all">{session.user.email}</span>
+              </p>
+            )}
+            {!viewingAs && (
+              <Button type="button" variant="outline" size="sm" onClick={() => { void supabase.auth.signOut(); }}>
+                Terminar sessão
+              </Button>
+            )}
           </div>
         </div>
       </div>
