@@ -3,7 +3,8 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 
 import {
-  HORA_INI, SLOTS_DIA, duracao, horaNoDia, isFimDeSemana, responsaveisDoLocal, segmentos, segundaDaSemana, slotParaData, somaDias,
+  HORA_INI, SLOTS_DIA, duracao, estadoParque, horaNoDia, isFimDeSemana, pessoasDaAgenda, quartoDeHora, responsaveisDoLocal, segmentos,
+  segundaDaSemana, slotParaData, somaDias, type Reserva, type ViaturaAgenda,
 } from '@/lib/agenda';
 
 const d = (s: string) => new Date(s); // hora local
@@ -52,12 +53,54 @@ describe('agenda: geometria', () => {
 describe('agenda: responsáveis', () => {
   it('só os utilizadores do local, nome curto, sem repetidos, por ordem', () => {
     const r = responsaveisDoLocal([
-      { nome: 'Rui Pedro Costa', email: 'RUI@x.pt', local: ['Aveiro'] },
-      { nome: 'Ana Maria Lopes', email: 'ana@x.pt', local: ['Aveiro', 'Porto'] },
+      { nome: 'Rui Pedro Costa', email: 'RUI@x.pt', local: ['Aveiro'], equipa: 'BMW VN' },
+      { nome: 'Ana Maria Lopes', email: 'ana@x.pt', local: ['Aveiro', 'Porto'], negocio: ['VU'] },
       { nome: 'Rui Costa', email: 'rui@x.pt', local: ['Aveiro'] },
       { nome: 'Zé Porto', email: 'ze@x.pt', local: ['Porto'] },
       { nome: 'Sem Local', email: 'sl@x.pt', local: null },
     ]);
-    expect(r).toEqual([{ nome: 'Ana Lopes', email: 'ana@x.pt' }, { nome: 'Rui Costa', email: 'rui@x.pt' }]);
+    expect(r).toEqual([{ nome: 'Ana Lopes', email: 'ana@x.pt', vn: false }, { nome: 'Rui Costa', email: 'rui@x.pt', vn: true }]);
+  });
+});
+
+describe('agenda: quem tem que carro', () => {
+  const v = (chassis: string): ViaturaAgenda => ({ chassis, matricula: chassis, modelo: 'X1', versao: null });
+  const r = (id: string, chassis: string, de: string, ate: string, email: string, tipo: Reserva['tipo'] = 'interno'): Reserva => ({
+    id, chassis, inicio: d(de).toISOString(), fim: d(ate).toISOString(), tipo, responsavel_nome: email.split('@')[0], responsavel_email: email,
+    cliente_nome: tipo === 'cliente' ? 'Cliente' : null, notas: null, created_by: null, updated_by: null, created_at: '', updated_at: '',
+  });
+  const ana = { nome: 'ana', email: 'ana@x.pt', vn: true };
+  const rui = { nome: 'rui', email: 'rui@x.pt', vn: true };
+  const ze = { nome: 'ze', email: 'ze@x.pt', vn: true };
+  const t = d('2027-01-05T12:00');
+  const reservas = [
+    r('1', 'A', '2027-01-04T09:00', '2027-01-06T18:00', 'ana@x.pt'),           // Ana tem A agora
+    r('2', 'B', '2027-01-05T11:00', '2027-01-05T13:00', 'rui@x.pt', 'cliente'), // B com cliente: Rui não "tem" carro
+    r('3', 'C', '2027-01-03T09:00', '2027-01-04T18:00', 'rui@x.pt'),           // Rui largou C ontem
+    r('4', 'C', '2027-01-07T09:00', '2027-01-07T18:00', 'ze@x.pt'),            // Zé recebe C quinta
+  ];
+  const e = estadoParque([v('A'), v('B'), v('C'), v('D')], reservas, [ana, rui, ze], t);
+
+  it('livres: sem reserva a decorrer, com a próxima reserva; primeiro as livres mais tempo', () => {
+    expect(e.ocupadas.map(o => o.viatura.chassis)).toEqual(['A', 'B']);
+    expect(e.livres.map(l => [l.viatura.chassis, l.ate?.getDate() ?? null])).toEqual([['D', null], ['C', 7]]);
+  });
+
+  it('sem carro: quem não tem utilização interna a decorrer (empréstimo a cliente não conta)', () => {
+    expect(e.comCarro.map(c => c.pessoa.nome)).toEqual(['ana']);
+    const sem = Object.fromEntries(e.semCarro.map(s => [s.pessoa.nome, s]));
+    expect(Object.keys(sem)).toEqual(['rui', 'ze']);
+    expect(sem.rui.desde?.getDate()).toBe(4);
+    expect(sem.ze.proxima?.id).toBe('4');
+  });
+
+  it('vista por pessoa: a equipa VN e quem tiver reservas', () => {
+    const outro = { nome: 'outro', email: 'o@x.pt', vn: false };
+    expect(pessoasDaAgenda([ana, outro], reservas, true).map(p => p.nome)).toEqual(['ana', 'rui', 'ze']);
+    expect(pessoasDaAgenda([ana, outro], [], false).map(p => p.nome)).toEqual(['ana', 'outro']);
+  });
+
+  it('trocas ao quarto de hora', () => {
+    expect(quartoDeHora(d('2027-01-05T10:44:31')).getMinutes()).toBe(30);
   });
 });

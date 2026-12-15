@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarPlus, ChevronLeft, ChevronRight, Loader2, Pencil, Search, Trash2, User, Users } from 'lucide-react';
+import { ArrowRightLeft, Car, CalendarPlus, ChevronLeft, ChevronRight, CornerDownLeft, Loader2, Pencil, Search, Trash2, User, UserX, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/App';
 import { usePermissions } from '@/contexts/PermissionsContext';
@@ -14,16 +14,19 @@ import { formatMatricula } from '@/lib/viaturaFormat';
 import { nomeCurto } from '@/lib/nome';
 import {
   AGENDA_LOCAL, HORA_INI, SLOTS_DIA, TIPO_RESERVA, apagarReserva, ativaEm, carregarReservas, carregarResponsaveis,
-  carregarViaturasAgenda, duracao, fmtDiaHora, gravarReserva, horaNoDia, isFimDeSemana, paraInputLocal, segmentos,
+  carregarViaturasAgenda, chavePessoa, chaveResponsavel, devolverViatura, duracao, estadoParque, fmtDiaHora, fmtHora,
+  gravarReserva, horaNoDia, isFimDeSemana, paraInputLocal, passarViatura, pessoasDaAgenda, quartoDeHora, segmentos,
   segundaDaSemana, slotParaData, somaDias, inicioDoDia,
   type Reserva, type Responsavel, type TipoReserva, type ViaturaAgenda,
 } from '@/lib/agenda';
 
 /* ── Tab Agenda (Vendas VN) ───────────────────────────────────────────────────
- * Ocupação das demos de Aveiro: uma linha por viatura (matrícula e versão) e, no
- * topo, os dias (fins de semana realçados) com slots de 1 hora das 8h às 20h.
- * Clicar (ou arrastar) em slots livres cria uma reserva; clicar numa reserva mostra
- * os detalhes. Ver src/lib/agenda.ts.
+ * Quem tem que demo de Aveiro, e quando. No topo, o estado de agora: viaturas
+ * livres e colegas da equipa VN sem carro (clicar num deles começa a reserva).
+ * A grelha mostra uma linha por viatura ou uma linha por pessoa e, no topo, os dias
+ * (fins de semana realçados) com slots de 1 hora das 8h às 20h. Clicar (ou arrastar)
+ * em slots livres cria uma reserva; clicar numa reserva mostra os detalhes e deixa
+ * passar a viatura a um colega ou devolvê-la. Ver src/lib/agenda.ts.
  * ──────────────────────────────────────────────────────────────────────────── */
 
 const DIAS_SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -47,9 +50,25 @@ interface Form {
   notas: string;
 }
 
-interface Selecao { chassis: string; dia: number; a: number; b: number }
+interface Selecao { linha: string; dia: number; a: number; b: number }
+interface Troca { reserva: Reserva; para: string; momento: string }
+type Modo = 'viaturas' | 'pessoas';
+
+/* Uma linha da grelha: uma viatura ou uma pessoa. */
+interface Linha {
+  key: string;
+  titulo: string;
+  sub: string;
+  mono: boolean;
+  estado: 'ocupada' | 'livre' | 'com' | 'sem';
+  tooltip: string;
+  reservas: Reserva[];
+  criar: (de: Date, ate: Date) => void;
+}
 
 const respKey = (r: Responsavel) => r.email ?? `nome:${r.nome}`;
+const matriculaDe = (v: ViaturaAgenda | undefined, chassis: string) => (v?.matricula ? formatMatricula(v.matricula) : v ? 'sem matrícula' : chassis);
+const JANELA_ESTADO_DIAS = 14; // o painel de agora olha 14 dias para trás (desde quando) e para a frente (próximas)
 const tituloViatura = (v: ViaturaAgenda | undefined) => (v ? [v.modelo, v.versao].filter(Boolean).join(' ') || 'Sem modelo' : 'Viatura');
 /* Nome da linha: só a versão (a matrícula, por cima, já identifica a viatura). */
 const versaoViatura = (v: ViaturaAgenda) => v.versao?.trim() || v.modelo?.trim() || '—';
@@ -79,6 +98,10 @@ export default function AgendaPage() {
   const [form, setForm] = useState<Form | null>(null);
   const [aGravar, setAGravar] = useState(false);
   const [selecao, setSelecao] = useState<Selecao | null>(null);
+  const [modo, setModo] = useState<Modo>('viaturas');
+  const [soVN, setSoVN] = useState(true);
+  const [proximas, setProximas] = useState<Reserva[]>([]); // à volta de agora, para o painel de estado
+  const [troca, setTroca] = useState<Troca | null>(null);
   const selRef = useRef<Selecao | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -101,7 +124,16 @@ export default function AgendaPage() {
   }, []);
 
   const recarregar = useCallback(async () => {
-    try { setReservas(await carregarReservas(inicio, fimJanela)); }
+    try {
+      const t = new Date();
+      const [rs, ps] = await Promise.all([
+        carregarReservas(inicio, fimJanela),
+        carregarReservas(somaDias(t, -JANELA_ESTADO_DIAS), somaDias(t, JANELA_ESTADO_DIAS + 1)),
+      ]);
+      setReservas(rs);
+      setProximas(ps);
+      setNow(t);
+    }
     catch (e) { setErro((e as { message?: string }).message ?? 'Erro ao carregar as reservas.'); }
   }, [inicio, fimJanela]);
   useEffect(() => { void recarregar(); }, [recarregar]);
@@ -121,21 +153,28 @@ export default function AgendaPage() {
     el.scrollLeft = i > 0 ? i * diaW : 0;
   }, [viaturas, dias, diaW]);
 
+  const viaturaDe = useMemo(() => new Map((viaturas ?? []).map(v => [v.chassis, v])), [viaturas]);
   const visiveis = useMemo(() => {
     const t = q.trim().toLowerCase().replace(/-/g, '');
     if (!viaturas) return [];
-    if (!t) return viaturas;
+    if (!t || modo === 'pessoas') return viaturas;
     return viaturas.filter(v => `${v.modelo ?? ''} ${v.versao ?? ''} ${v.matricula ?? ''}`.toLowerCase().replace(/-/g, '').includes(t));
-  }, [viaturas, q]);
+  }, [viaturas, q, modo]);
 
   const porViatura = useMemo(() => {
     const m = new Map<string, Reserva[]>();
     for (const r of reservas) { if (!m.has(r.chassis)) m.set(r.chassis, []); m.get(r.chassis)!.push(r); }
     return m;
   }, [reservas]);
-  const viaturaDe = useMemo(() => new Map((viaturas ?? []).map(v => [v.chassis, v])), [viaturas]);
-
-  const ocupadasAgora = useMemo(() => new Set(reservas.filter(r => ativaEm(r, now)).map(r => r.chassis)).size, [reservas, now]);
+  const porPessoa = useMemo(() => {
+    const m = new Map<string, Reserva[]>();
+    for (const r of reservas) { const k = chaveResponsavel(r); if (!m.has(k)) m.set(k, []); m.get(k)!.push(r); }
+    return m;
+  }, [reservas]);
+  // Equipa VN (ou todos os do local) e quem tiver reservas na janela.
+  const pessoas = useMemo(() => pessoasDaAgenda(responsaveis, reservas, soVN), [responsaveis, reservas, soVN]);
+  const equipa = useMemo(() => responsaveis.filter(p => !soVN || p.vn), [responsaveis, soVN]);
+  const estado = useMemo(() => estadoParque(viaturas ?? [], proximas, equipa, now), [viaturas, proximas, equipa, now]);
   const hojeIdx = dias.findIndex(d => d.getTime() === inicioDoDia(now).getTime());
   const horaAgora = horaNoDia(now);
   const xAgora = hojeIdx >= 0 && horaAgora !== null ? xHora(hojeIdx, horaAgora) : null;
@@ -152,13 +191,58 @@ export default function AgendaPage() {
     return l;
   }, [responsaveis, eu, form, reservas]);
 
-  function novaReserva(chassis: string, de: Date, ate: Date) {
+  function novaReserva(chassis: string, de: Date, ate: Date, resp: Responsavel = eu) {
     if (!pode) return;
     setForm({
       id: null, chassis, inicio: paraInputLocal(de), fim: paraInputLocal(ate), tipo: 'interno',
-      responsavel: respKey(eu), cliente_nome: '', notas: '',
+      responsavel: respKey(resp), cliente_nome: '', notas: '',
     });
   }
+
+  /* Primeira viatura sem reservas em [de, ate) (pelas reservas carregadas), senão a primeira. */
+  function viaturaLivre(de: Date, ate: Date): string | null {
+    const todas = [...reservas, ...proximas];
+    const livre = (viaturas ?? []).find(v => !todas.some(r => r.chassis === v.chassis && Date.parse(r.inicio) < ate.getTime() && Date.parse(r.fim) > de.getTime()));
+    return (livre ?? viaturas?.[0])?.chassis ?? null;
+  }
+
+  /* Do painel de agora: daqui (quarto de hora) até ao fim do dia seguinte. */
+  function reservarJa(chassis: string | null, resp: Responsavel = eu) {
+    const de = quartoDeHora(new Date());
+    const ate = slotParaData(somaDias(de, 1), SLOTS_DIA);
+    const c = chassis ?? viaturaLivre(de, ate);
+    if (c) novaReserva(c, de, ate, resp);
+  }
+
+  const linhas: Linha[] = (() => {
+    if (modo === 'viaturas') {
+      return visiveis.map(v => {
+        const ocupada = (porViatura.get(v.chassis) ?? []).some(r => ativaEm(r, now)) || proximas.some(r => r.chassis === v.chassis && ativaEm(r, now));
+        return {
+          key: v.chassis, titulo: v.matricula ? formatMatricula(v.matricula) : '—', sub: versaoViatura(v), mono: true,
+          estado: ocupada ? 'ocupada' : 'livre',
+          tooltip: `${tituloViatura(v)} · ${matriculaDe(v, v.chassis)} · ${ocupada ? 'ocupada agora' : 'livre agora'}`,
+          reservas: porViatura.get(v.chassis) ?? [],
+          criar: (de: Date, ate: Date) => novaReserva(v.chassis, de, ate),
+        };
+      });
+    }
+    const t = q.trim().toLowerCase();
+    const com = new Map(estado.comCarro.map(c => [chavePessoa(c.pessoa), c.reserva]));
+    return pessoas.filter(p => !t || p.nome.toLowerCase().includes(t)).map(p => {
+      const k = chavePessoa(p);
+      const atual = com.get(k) ?? proximas.find(r => r.tipo === 'interno' && chaveResponsavel(r) === k && ativaEm(r, now));
+      const carro = atual ? matriculaDe(viaturaDe.get(atual.chassis), atual.chassis) : null;
+      return {
+        key: k, titulo: p.nome, sub: carro ?? 'sem carro', mono: false,
+        estado: atual ? 'com' : 'sem',
+        tooltip: `${p.nome} · ${carro ? `com ${carro}` : 'sem carro agora'}`,
+        reservas: porPessoa.get(k) ?? [],
+        criar: (de: Date, ate: Date) => { const c = viaturaLivre(de, ate); if (c) novaReserva(c, de, ate, p); },
+      };
+    });
+  })();
+  const linhaDe = new Map(linhas.map(l => [l.key, l]));
 
   function editar(r: Reserva) {
     setDetalhe(null);
@@ -208,6 +292,58 @@ export default function AgendaPage() {
     }
   }
 
+  /* ── Trocas e devoluções ── */
+  const semCarroKeys = useMemo(() => new Set(estado.semCarro.map(x => chavePessoa(x.pessoa))), [estado]);
+  // Quem não tem carro primeiro (é para quem a viatura normalmente vai), depois os restantes.
+  const opcoesTroca = useMemo(() => {
+    if (!troca) return [];
+    const atual = chaveResponsavel(troca.reserva);
+    const l = opcoesResp.filter(p => chavePessoa(p) !== atual);
+    return [...l.filter(p => semCarroKeys.has(chavePessoa(p))), ...l.filter(p => !semCarroKeys.has(chavePessoa(p)))];
+  }, [troca, opcoesResp, semCarroKeys]);
+
+  function abrirTroca(r: Reserva) {
+    const ini = Date.parse(r.inicio);
+    const fim = Date.parse(r.fim);
+    let m = quartoDeHora(now).getTime();
+    if (m <= ini) m = Math.min(ini + 15 * 60_000, fim - 60_000);
+    setDetalhe(null);
+    setTroca({ reserva: r, para: '', momento: paraInputLocal(new Date(m)) });
+  }
+
+  async function confirmarTroca() {
+    if (!troca) return;
+    const para = opcoesTroca.find(p => respKey(p) === troca.para);
+    const m = new Date(troca.momento);
+    if (!para) { toast.error('Escolhe o colega.'); return; }
+    if (Number.isNaN(m.getTime())) { toast.error('Indica o momento da troca.'); return; }
+    setAGravar(true);
+    try {
+      await passarViatura(troca.reserva.id, m, para);
+      toast.success(`Viatura passada a ${para.nome}.`);
+      setTroca(null);
+      await recarregar();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setAGravar(false);
+    }
+  }
+
+  async function devolver(r: Reserva) {
+    const m = new Date(Math.max(Date.parse(r.inicio) + 60_000, Date.now()));
+    m.setSeconds(0, 0);
+    if (!window.confirm(`Devolver ${matriculaDe(viaturaDe.get(r.chassis), r.chassis)} agora (${fmtHora(m)})? A viatura fica livre.`)) return;
+    try {
+      await devolverViatura(r.id, m);
+      toast.success('Viatura devolvida.');
+      setDetalhe(null);
+      await recarregar();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
+
   /* ── Seleção de slots (clicar ou arrastar numa linha) ── */
   function slotDoRato(e: React.PointerEvent<HTMLDivElement>): { dia: number; slot: number } {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -217,10 +353,10 @@ export default function AgendaPage() {
   }
   // Rato: clicar ou arrastar seleciona horas. Toque: só um toque (1 hora) — deslizar o dedo continua a
   // fazer scroll da grelha (o browser cancela o ponteiro e a seleção desaparece).
-  function onDown(chassis: string, e: React.PointerEvent<HTMLDivElement>) {
+  function onDown(linha: string, e: React.PointerEvent<HTMLDivElement>) {
     if (!pode || e.button !== 0) return;
     const { dia, slot } = slotDoRato(e);
-    const s = { chassis, dia, a: slot, b: slot };
+    const s = { linha, dia, a: slot, b: slot };
     selRef.current = s; setSelecao(s);
     if (e.pointerType === 'mouse') e.currentTarget.setPointerCapture(e.pointerId);
   }
@@ -238,7 +374,7 @@ export default function AgendaPage() {
     if (!s) return;
     const lo = Math.min(s.a, s.b);
     const hi = Math.max(s.a, s.b);
-    novaReserva(s.chassis, slotParaData(dias[s.dia], lo), slotParaData(dias[s.dia], hi + 1));
+    linhaDe.get(s.linha)?.criar(slotParaData(dias[s.dia], lo), slotParaData(dias[s.dia], hi + 1));
   }
 
   const navegar = (n: number) => setInicio(d => somaDias(d, n * vista.dias));
@@ -265,13 +401,13 @@ export default function AgendaPage() {
         <div>
           <h1 className="text-lg font-black">Agenda de demos</h1>
           <p className="hidden text-xs text-muted-foreground sm:block">
-            Utilizações e empréstimos das demos de {AGENDA_LOCAL}, das {HORA_INI}h às {HORA_INI + SLOTS_DIA}h.
+            Quem tem que demo de {AGENDA_LOCAL} e quando, das {HORA_INI}h às {HORA_INI + SLOTS_DIA}h.
             {pode ? ' Clica ou arrasta em slots livres para reservar; clica numa reserva para ver os detalhes.' : ' Clica numa reserva para ver os detalhes.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
           <span><b className="text-foreground">{viaturas?.length ?? '—'}</b> viaturas</span>
-          <span className="inline-flex items-center gap-1"><span className="h-1 w-3 rounded-sm bg-red-500" /><b className="text-foreground">{ocupadasAgora}</b> ocupadas agora</span>
+          <span className="inline-flex items-center gap-1"><span className="h-1 w-3 rounded-sm bg-red-500" /><b className="text-foreground">{estado.ocupadas.length}</b> ocupadas agora</span>
           {(Object.keys(TIPO_RESERVA) as TipoReserva[]).map(t => (
             <span key={t} className="inline-flex items-center gap-1"><span className={cn('h-2.5 w-2.5 rounded-sm', TIPO_RESERVA[t].dot)} />{TIPO_RESERVA[t].label}</span>
           ))}
@@ -283,7 +419,22 @@ export default function AgendaPage() {
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">{erro}</div>
       )}
 
+
+      {viaturas !== null && viaturas.length > 0 && (
+        <PainelAgora key={isMobile ? 'm' : 'd'} recolhido={isMobile} estado={estado} pode={pode} viaturaDe={viaturaDe} now={now} soVN={soVN}
+          onViatura={c => reservarJa(c)} onPessoa={p => reservarJa(null, p)}
+          onReserva={setDetalhe} />
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
+        <div className="flex overflow-hidden rounded-md border">
+          {([['viaturas', 'Viaturas', Car], ['pessoas', 'Pessoas', Users]] as const).map(([m, label, Icone]) => (
+            <button key={m} type="button" onClick={() => setModo(m)}
+              className={cn('inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold', modo === m ? 'bg-primary text-primary-foreground' : 'bg-card hover:bg-muted')}>
+              <Icone className="h-3.5 w-3.5" />{label}
+            </button>
+          ))}
+        </div>
         <button type="button" className={chip(false)} onClick={() => navegar(-1)} aria-label="Anterior"><ChevronLeft className="h-3.5 w-3.5" /></button>
         <button type="button" className={chip(false)} onClick={irHoje}>Hoje</button>
         <button type="button" className={chip(false)} onClick={() => navegar(1)} aria-label="Seguinte"><ChevronRight className="h-3.5 w-3.5" /></button>
@@ -292,13 +443,15 @@ export default function AgendaPage() {
           {VISTAS.map((v, i) => (
             <button key={v.dias} type="button" className={chip(i === vistaIdx)} onClick={() => setVistaIdx(i)}>{v.label}</button>
           ))}
+          <button type="button" className={chip(soVN)} onClick={() => setSoVN(x => !x)}
+            title="Pessoas consideradas no painel e na vista por pessoa">{soVN ? 'Equipa VN' : 'Todos do local'}</button>
           <div className="relative min-w-[8rem] flex-1 sm:flex-none">
             <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Versão ou matrícula" className="h-8 w-full pl-7 text-base sm:w-48 sm:text-xs" />
+            <Input value={q} onChange={e => setQ(e.target.value)} placeholder={modo === 'viaturas' ? 'Versão ou matrícula' : 'Nome'} className="h-8 w-full pl-7 text-base sm:w-48 sm:text-xs" />
           </div>
           {pode && (
-            <button type="button" className={btnPrimary} disabled={!visiveis.length}
-              onClick={() => { const d = new Date(Math.max(Date.now(), inicio.getTime())); d.setMinutes(0, 0, 0); d.setHours(Math.max(HORA_INI, Math.min(d.getHours() + 1, HORA_INI + SLOTS_DIA - 1))); novaReserva(visiveis[0].chassis, d, new Date(d.getTime() + 3_600_000)); }}>
+            <button type="button" className={btnPrimary} disabled={!viaturas?.length}
+              onClick={() => { const d = new Date(Math.max(Date.now(), inicio.getTime())); d.setMinutes(0, 0, 0); d.setHours(Math.max(HORA_INI, Math.min(d.getHours() + 1, HORA_INI + SLOTS_DIA - 1))); const ate = new Date(d.getTime() + 3_600_000); const c = viaturaLivre(d, ate); if (c) novaReserva(c, d, ate); }}>
               <CalendarPlus className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Nova reserva</span><span className="sm:hidden">Reservar</span>
             </button>
           )}
@@ -307,9 +460,9 @@ export default function AgendaPage() {
 
       {viaturas === null ? (
         <div className="flex items-center gap-2 py-10 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> A carregar…</div>
-      ) : visiveis.length === 0 ? (
+      ) : linhas.length === 0 ? (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-          {q ? 'Nenhuma viatura corresponde à pesquisa.' : `Sem demos de ${AGENDA_LOCAL} no parque.`}
+          {q ? 'Nada corresponde à pesquisa.' : modo === 'pessoas' ? 'Sem pessoas da equipa VN neste local (escolhe "Todos do local").' : `Sem demos de ${AGENDA_LOCAL} no parque.`}
         </div>
       ) : (
         <div ref={scrollRef} className="overflow-auto rounded-lg border bg-card" style={{ maxHeight: `calc(100dvh - ${isMobile ? 200 : 230}px)`, minHeight: 240 }}>
@@ -317,7 +470,7 @@ export default function AgendaPage() {
             {/* Cabeçalho: dias e horas */}
             <div className="sticky top-0 z-20 flex border-b bg-card">
               <div className="sticky left-0 z-30 flex shrink-0 items-end border-r bg-card px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground" style={{ width: NOME_W }}>
-                Viatura
+                {modo === 'viaturas' ? 'Viatura' : 'Pessoa'}
               </div>
               {dias.map((d, i) => {
                 const fds = isFimDeSemana(d);
@@ -340,21 +493,22 @@ export default function AgendaPage() {
             </div>
 
             {/* Linhas: uma por viatura */}
-            {visiveis.map(v => {
-              const rs = porViatura.get(v.chassis) ?? [];
-              const ocupada = rs.some(r => ativaEm(r, now));
+            {linhas.map(l => {
+              const rs = l.reservas;
+              const vermelho = l.estado === 'ocupada' || l.estado === 'sem';
               return (
-                <div key={v.chassis} className="flex border-b last:border-b-0" style={{ height: ROW_H }}>
-                  <div className={cn('sticky left-0 z-10 flex shrink-0 flex-col justify-center border-l-[3px] border-r bg-card px-2', ocupada ? 'border-l-red-500' : 'border-l-emerald-500')}
+                <div key={l.key} className="flex border-b last:border-b-0" style={{ height: ROW_H }}>
+                  <div className={cn('sticky left-0 z-10 flex shrink-0 flex-col justify-center border-l-[3px] border-r bg-card px-2',
+                    l.estado === 'ocupada' ? 'border-l-red-500' : l.estado === 'sem' ? 'border-l-amber-500' : 'border-l-emerald-500')}
                     style={{ width: NOME_W }}
-                    title={`${tituloViatura(v)} · ${v.matricula ? formatMatricula(v.matricula) : 'sem matrícula'} · ${ocupada ? 'ocupada agora' : 'livre agora'}`}>
-                    <div className="whitespace-nowrap font-mono text-[11px] font-bold tracking-tight">{v.matricula ? formatMatricula(v.matricula) : '—'}</div>
-                    <div className="truncate text-[10px] leading-tight text-muted-foreground">{versaoViatura(v)}</div>
+                    title={l.tooltip}>
+                    <div className={cn('truncate text-[11px] font-bold tracking-tight', l.mono && 'whitespace-nowrap font-mono')}>{l.titulo}</div>
+                    <div className={cn('truncate text-[10px] leading-tight', modo === 'pessoas' && vermelho ? 'font-semibold text-amber-700 dark:text-amber-300' : 'text-muted-foreground', modo === 'pessoas' && !vermelho && 'font-mono')}>{l.sub}</div>
                   </div>
                   <div
                     className={cn('relative shrink-0 touch-pan-x touch-pan-y select-none', pode && 'cursor-cell')}
                     style={{ width: larguraTotal, backgroundImage: `repeating-linear-gradient(to right, hsl(var(--border) / 0.6) 0 1px, transparent 1px ${vista.slotW}px)` }}
-                    onPointerDown={e => onDown(v.chassis, e)}
+                    onPointerDown={e => onDown(l.key, e)}
                     onPointerMove={onMove}
                     onPointerUp={onUp}
                     onPointerCancel={() => { selRef.current = null; setSelecao(null); }}
@@ -363,14 +517,16 @@ export default function AgendaPage() {
                       <div key={i} className={cn('pointer-events-none absolute inset-y-0 border-r-2 border-border', isFimDeSemana(d) && 'bg-amber-100/60 dark:bg-amber-500/10')}
                         style={{ left: i * diaW, width: diaW }} />
                     ))}
-                    {selecao?.chassis === v.chassis && (
+                    {selecao?.linha === l.key && (
                       <div className="pointer-events-none absolute inset-y-1 rounded bg-primary/25 ring-1 ring-primary"
                         style={{ left: xHora(selecao.dia, Math.min(selecao.a, selecao.b)), width: (Math.abs(selecao.b - selecao.a) + 1) * vista.slotW }} />
                     )}
                     {rs.flatMap(r => segmentos(new Date(r.inicio), new Date(r.fim), dias).map(s => {
                       const left = xHora(s.dia, s.de);
                       const width = Math.max(4, (s.ate - s.de) * vista.slotW);
-                      const quem = r.tipo === 'cliente' ? r.cliente_nome ?? '' : r.responsavel_nome;
+                      const quem = modo === 'pessoas'
+                        ? `${matriculaDe(viaturaDe.get(r.chassis), r.chassis)}${r.tipo === 'cliente' && r.cliente_nome ? ` · ${r.cliente_nome}` : ''}`
+                        : r.tipo === 'cliente' ? r.cliente_nome ?? '' : r.responsavel_nome;
                       return (
                         <button
                           key={`${r.id}-${s.dia}`}
@@ -378,7 +534,7 @@ export default function AgendaPage() {
                           className={cn('absolute inset-y-1 z-[1] overflow-hidden truncate px-1 text-left text-[10px] font-semibold shadow-sm', TIPO_RESERVA[r.tipo].bar,
                             s.primeiro ? 'rounded-l' : 'border-l-2 border-dashed border-white/70', s.ultimo ? 'rounded-r' : 'border-r-2 border-dashed border-white/70')}
                           style={{ left, width, lineHeight: `${ROW_H - 10}px` }}
-                          title={`${fmtDiaHora(new Date(r.inicio))} → ${fmtDiaHora(new Date(r.fim))} · ${r.responsavel_nome}${r.cliente_nome ? ` · ${r.cliente_nome}` : ''}`}
+                          title={`${fmtDiaHora(new Date(r.inicio))} → ${fmtDiaHora(new Date(r.fim))} · ${matriculaDe(viaturaDe.get(r.chassis), r.chassis)} · ${r.responsavel_nome}${r.cliente_nome ? ` · ${r.cliente_nome}` : ''}`}
                           onPointerDown={e => e.stopPropagation()}
                           onClick={() => setDetalhe(r)}
                         >
@@ -436,10 +592,22 @@ export default function AgendaPage() {
                   Criada por {detalhe.created_by || '—'} em {new Date(detalhe.created_at).toLocaleString('pt-PT')}
                   {detalhe.updated_at !== detalhe.created_at && ` · alterada por ${detalhe.updated_by || '—'} em ${new Date(detalhe.updated_at).toLocaleString('pt-PT')}`}
                 </p>
+                {pode && Date.parse(detalhe.fim) > now.getTime() && (
+                  <div className="flex flex-wrap gap-2 rounded-lg border bg-muted/40 p-2">
+                    <button type="button" className={btnPrimary} onClick={() => abrirTroca(detalhe)}>
+                      <ArrowRightLeft className="h-3.5 w-3.5" /> Passar a colega
+                    </button>
+                    {ativaEm(detalhe, now) && (
+                      <button type="button" className={btnSecondary} onClick={() => void devolver(detalhe)}>
+                        <CornerDownLeft className="h-3.5 w-3.5" /> Devolver agora
+                      </button>
+                    )}
+                  </div>
+                )}
                 {pode && (
                   <DialogFooter className="gap-2 sm:gap-2">
                     <button type="button" className={cn(btnSecondary, 'text-destructive')} onClick={() => apagar(detalhe)}><Trash2 className="h-3.5 w-3.5" /> Apagar</button>
-                    <button type="button" className={btnPrimary} onClick={() => editar(detalhe)}><Pencil className="h-3.5 w-3.5" /> Editar</button>
+                    <button type="button" className={btnSecondary} onClick={() => editar(detalhe)}><Pencil className="h-3.5 w-3.5" /> Editar</button>
                   </DialogFooter>
                 )}
               </>
@@ -524,6 +692,48 @@ export default function AgendaPage() {
           )}
         </DialogContent>
       </Dialog>
+      {/* Passar a viatura a um colega */}
+      <Dialog open={!!troca} onOpenChange={o => { if (!o && !aGravar) setTroca(null); }}>
+        <DialogContent className="max-h-[90dvh] max-w-md overflow-y-auto">
+          {troca && (() => {
+            const r = troca.reserva;
+            const v = viaturaDe.get(r.chassis);
+            return (
+              <>
+                <DialogHeader>
+                  <DialogTitle>Passar {matriculaDe(v, r.chassis)}</DialogTitle>
+                  <DialogDescription>
+                    A reserva de <b>{r.responsavel_nome}</b> termina no momento da troca e a viatura fica com o colega até {fmtDiaHora(new Date(r.fim))}.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="ag-para" className="text-xs">Para</Label>
+                    <select id="ag-para" className="h-10 w-full rounded-md border border-input bg-background px-2 text-base sm:h-9 sm:text-sm"
+                      value={troca.para} onChange={e => setTroca({ ...troca, para: e.target.value })}>
+                      <option value="">Escolhe…</option>
+                      {opcoesTroca.map(p => (
+                        <option key={respKey(p)} value={respKey(p)}>{p.nome}{semCarroKeys.has(chavePessoa(p)) ? ' · sem carro' : ''}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="ag-momento" className="text-xs">Quando</Label>
+                    <Input id="ag-momento" type="datetime-local" step={900} value={troca.momento} className="text-base sm:text-sm"
+                      onChange={e => setTroca({ ...troca, momento: e.target.value })} />
+                  </div>
+                </div>
+                <DialogFooter className="gap-2 sm:gap-2">
+                  <button type="button" className={btnSecondary} disabled={aGravar} onClick={() => setTroca(null)}>Cancelar</button>
+                  <button type="button" className={btnPrimary} disabled={aGravar || !troca.para} onClick={() => void confirmarTroca()}>
+                    {aGravar ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRightLeft className="h-3.5 w-3.5" />} Passar
+                  </button>
+                </DialogFooter>
+              </>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -533,4 +743,106 @@ function detalheResp(form: Form, reservas: Reserva[]): Responsavel | null {
   if (!form.id) return null;
   const r = reservas.find(x => x.id === form.id);
   return r ? { nome: r.responsavel_nome, email: r.responsavel_email } : null;
+}
+
+/* ── Painel de agora: viaturas livres e colegas sem carro ─────────────────────
+ * O que se procura quando há uma troca: que carro está livre (e até quando) e quem
+ * ficou sem carro (e desde quando). Clicar começa uma reserva já preenchida.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+const fmtQuando = (d: Date, now: Date) => {
+  const dias = Math.round((inicioDoDia(d).getTime() - inicioDoDia(now).getTime()) / 86_400_000);
+  if (dias === 0) return `hoje ${fmtHora(d)}`;
+  if (dias === 1) return `amanhã ${fmtHora(d)}`;
+  if (dias === -1) return `ontem ${fmtHora(d)}`;
+  return `${DIAS_SEMANA[d.getDay()].toLowerCase()} ${d.getDate()}/${d.getMonth() + 1}`;
+};
+
+function PainelAgora({ recolhido, estado, pode, viaturaDe, now, soVN, onViatura, onPessoa, onReserva }: {
+  recolhido: boolean; // no telemóvel abre só com os totais
+  estado: ReturnType<typeof estadoParque>;
+  pode: boolean;
+  viaturaDe: Map<string, ViaturaAgenda>;
+  now: Date;
+  soVN: boolean;
+  onViatura: (chassis: string) => void;
+  onPessoa: (p: Responsavel) => void;
+  onReserva: (r: Reserva) => void;
+}) {
+  const [aberto, setAberto] = useState(!recolhido);
+  const total = estado.livres.length + estado.ocupadas.length;
+  const cartao = 'flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-1 text-left text-[11px] leading-tight transition-colors';
+  return (
+    <div className="rounded-lg border bg-card">
+      <button type="button" onClick={() => setAberto(a => !a)}
+        className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-left text-xs">
+        <span className="font-bold uppercase tracking-wider text-muted-foreground">Agora · {fmtHora(now)}</span>
+        <span className="inline-flex items-center gap-1"><Car className="h-3.5 w-3.5 text-emerald-600" /><b>{estado.livres.length}</b> de {total} livres</span>
+        <span className="inline-flex items-center gap-1"><UserX className="h-3.5 w-3.5 text-amber-600" /><b>{estado.semCarro.length}</b> {soVN ? 'da equipa VN' : 'pessoas'} sem carro</span>
+        <span className="ml-auto text-[10px] text-muted-foreground">{aberto ? 'esconder' : 'mostrar'}</span>
+      </button>
+      {aberto && (
+        <div className="grid gap-3 border-t p-3 md:grid-cols-2">
+          <section className="min-w-0 space-y-1.5">
+            <h2 className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">Viaturas livres</h2>
+            {estado.livres.length === 0 ? <p className="text-[11px] text-muted-foreground">Todas as demos estão ocupadas.</p> : (
+              <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
+                {estado.livres.map(({ viatura: v, ate }) => (
+                  <button key={v.chassis} type="button" disabled={!pode} onClick={() => onViatura(v.chassis)}
+                    title={pode ? 'Reservar esta viatura' : undefined}
+                    className={cn(cartao, 'border-emerald-300 bg-emerald-50 enabled:hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-500/10 dark:enabled:hover:bg-emerald-500/20')}>
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+                    <span className="min-w-0">
+                      <span className="block whitespace-nowrap font-mono font-bold">{v.matricula ? formatMatricula(v.matricula) : '—'}</span>
+                      <span className="block max-w-[9rem] truncate text-[10px] text-muted-foreground">
+                        {versaoViatura(v)} · {ate ? `até ${fmtQuando(ate, now)}` : 'livre'}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+          <section className="min-w-0 space-y-1.5">
+            <h2 className="text-[11px] font-bold text-amber-700 dark:text-amber-400">Sem carro</h2>
+            {estado.semCarro.length === 0 ? <p className="text-[11px] text-muted-foreground">Toda a gente tem carro.</p> : (
+              <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
+                {estado.semCarro.map(({ pessoa: p, desde, proxima }) => (
+                  <button key={chavePessoa(p)} type="button" disabled={!pode} onClick={() => onPessoa(p)}
+                    title={pode ? `Dar uma viatura a ${p.nome}` : undefined}
+                    className={cn(cartao, 'border-amber-300 bg-amber-50 enabled:hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-500/10 dark:enabled:hover:bg-amber-500/20')}>
+                    <UserX className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold">{p.nome}</span>
+                      <span className="block max-w-[10rem] truncate text-[10px] text-muted-foreground">
+                        {proxima
+                          ? `recebe ${matriculaDe(viaturaDe.get(proxima.chassis), proxima.chassis)} ${fmtQuando(new Date(proxima.inicio), now)}`
+                          : desde ? `desde ${fmtQuando(desde, now)}` : 'sem reservas recentes'}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+          {estado.comCarro.length > 0 && (
+            <section className="min-w-0 space-y-1.5 md:col-span-2">
+              <h2 className="text-[11px] font-bold text-muted-foreground">Com carro</h2>
+              <div className="flex flex-wrap gap-1.5">
+                {estado.comCarro.map(({ pessoa: p, reserva: r }) => (
+                  <button key={chavePessoa(p)} type="button" onClick={() => onReserva(r)}
+                    title={`Até ${fmtDiaHora(new Date(r.fim))} · clica para passar ou devolver`}
+                    className={cn(cartao, 'hover:bg-muted')}>
+                    <span className="font-semibold">{p.nome}</span>
+                    <span className="font-mono text-muted-foreground">{matriculaDe(viaturaDe.get(r.chassis), r.chassis)}</span>
+                    <span className="text-[10px] text-muted-foreground">até {fmtQuando(new Date(r.fim), now)}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
