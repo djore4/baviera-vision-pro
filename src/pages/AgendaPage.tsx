@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { useAuth } from '@/App';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { useIsMobile } from '@/hooks/use-mobile';
-import DemosNav from '@/components/demos/DemosNav';
+import { DemosHeader } from '@/components/demos/DemosNav';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -402,25 +402,14 @@ export default function AgendaPage() {
 
 
   return (
-    <div className="space-y-3 p-3 sm:space-y-4 sm:p-4 lg:p-6">
-      <DemosNav atual="agenda" />
-      <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1.5">
-        <div>
-          <h1 className="text-lg font-black">Agenda de demos</h1>
-          <p className="hidden text-xs text-muted-foreground sm:block">
-            Quem tem que demo de {AGENDA_LOCAL} e quando, das {HORA_INI}h às {HORA_INI + SLOTS_DIA}h.
-            {pode ? ' Clica ou arrasta em slots livres para reservar; clica numa reserva para ver os detalhes.' : ' Clica numa reserva para ver os detalhes.'}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-          <span><b className="text-foreground">{viaturas?.length ?? '—'}</b> viaturas</span>
-          <span className="inline-flex items-center gap-1"><span className="h-1 w-3 rounded-sm bg-red-500" /><b className="text-foreground">{estado.ocupadas.length}</b> ocupadas agora</span>
-          {(Object.keys(TIPO_RESERVA) as TipoReserva[]).map(t => (
-            <span key={t} className="inline-flex items-center gap-1"><span className={cn('h-2.5 w-2.5 rounded-sm', TIPO_RESERVA[t].dot)} />{TIPO_RESERVA[t].label}</span>
-          ))}
-          <span className="hidden items-center gap-1 sm:inline-flex"><span className="h-2.5 w-2.5 rounded-sm bg-amber-200 dark:bg-amber-500/40" />Fim de semana</span>
-        </div>
-      </div>
+    <div className="min-w-0 space-y-3">
+      {/* Cabeçalho comum às vistas Parque | Agenda | Vendidas (ver DemosNav). */}
+      <DemosHeader atual="agenda" acoes={pode && (
+        <button type="button" className={btnPrimary} disabled={!viaturas?.length} aria-label="Nova reserva" title="Nova reserva"
+          onClick={() => { const d = new Date(Math.max(Date.now(), inicio.getTime())); d.setMinutes(0, 0, 0); d.setHours(Math.max(HORA_INI, Math.min(d.getHours() + 1, HORA_INI + SLOTS_DIA - 1))); const ate = new Date(d.getTime() + 3_600_000); const c = viaturaLivre(d, ate); if (c) novaReserva(c, d, ate); }}>
+          <CalendarPlus className="h-3.5 w-3.5" /><span className="hidden sm:inline"> Nova reserva</span>
+        </button>
+      )} />
 
       {erro && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">{erro}</div>
@@ -459,13 +448,16 @@ export default function AgendaPage() {
             <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input value={q} onChange={e => setQ(e.target.value)} placeholder={modo === 'viaturas' ? 'Versão ou matrícula' : 'Nome'} className="h-8 w-full pl-7 text-base sm:w-48 sm:text-xs" />
           </div>
-          {pode && (
-            <button type="button" className={btnPrimary} disabled={!viaturas?.length}
-              onClick={() => { const d = new Date(Math.max(Date.now(), inicio.getTime())); d.setMinutes(0, 0, 0); d.setHours(Math.max(HORA_INI, Math.min(d.getHours() + 1, HORA_INI + SLOTS_DIA - 1))); const ate = new Date(d.getTime() + 3_600_000); const c = viaturaLivre(d, ate); if (c) novaReserva(c, d, ate); }}>
-              <CalendarPlus className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Nova reserva</span><span className="sm:hidden">Reservar</span>
-            </button>
-          )}
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+        {(Object.keys(TIPO_RESERVA) as TipoReserva[]).map(t => (
+          <span key={t} className="inline-flex items-center gap-1"><span className={cn('h-2.5 w-2.5 rounded-sm', TIPO_RESERVA[t].dot)} />{TIPO_RESERVA[t].label}</span>
+        ))}
+        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-amber-200 dark:bg-amber-500/40" />Fim de semana</span>
+        <span className="inline-flex items-center gap-1"><span className="h-3 w-0.5 bg-red-500" />Agora</span>
+        <span className="hidden sm:inline">· {HORA_INI}h–{HORA_INI + SLOTS_DIA}h · {pode ? 'clica ou arrasta em slots livres para reservar; clica numa reserva para ver os detalhes' : 'clica numa reserva para ver os detalhes'}</span>
       </div>
 
       {viaturas === null ? (

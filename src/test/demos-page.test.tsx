@@ -224,7 +224,7 @@ describe('tab Demos: cartões em telemóvel', () => {
 });
 
 describe('tab Demos: botões e colunas fixas', () => {
-  it('as vistas Parque | Agenda | Vendidas ficam numa barra; Adicionar viatura continua à esquerda', async () => {
+  it('as vistas Parque | Agenda | Vendidas ficam numa barra; Adicionar viatura fica nas ações do cabeçalho, à direita', async () => {
     perfil({ canEdit: () => true, capabilities: { demosPrecos: true, demosGestao: true } });
     render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
@@ -233,14 +233,28 @@ describe('tab Demos: botões e colunas fixas', () => {
     expect(within(nav).getByRole('link', { name: 'Parque' })).toHaveAttribute('aria-current', 'page');
     expect(within(nav).getByRole('link', { name: 'Vendidas' })).toHaveAttribute('href', '/demos?vista=vendidas');
     const add = screen.getByRole('button', { name: /Adicionar viatura/ });
-    expect(add.parentElement?.className).not.toMatch(/ml-auto/);
+    expect(add.closest('header')).toBe(nav.closest('header'));
+    expect(add.parentElement?.className).toMatch(/ml-auto/);
   });
 
-  it('sem gestão nem agenda, não há barra de vistas (só o parque)', async () => {
+  it('sem gestão nem agenda, a barra mostra só o Parque (o topo mantém a mesma forma)', async () => {
     perfil({ canView: (t: string) => t === 'demos' });
     render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
-    expect(screen.queryByRole('navigation', { name: 'Vistas das demos' })).toBeNull();
+    const nav = screen.getByRole('navigation', { name: 'Vistas das demos' });
+    expect(within(nav).getAllByRole('link').map(l => l.textContent)).toEqual(['Parque']);
+  });
+
+  it('Parque e Vendidas têm o mesmo cabeçalho (barra de vistas e descrição); a ação muda à direita', async () => {
+    perfil({ canEdit: () => true, capabilities: { demosPrecos: true, demosGestao: true } });
+    render(<DemosPage />, { wrapper: MemoryRouter });
+    await linha();
+    const topo = () => screen.getByRole('navigation', { name: 'Vistas das demos' }).closest('header')!;
+    expect(within(topo()).getByRole('button', { name: /Adicionar viatura/ })).toBeTruthy();
+    fireEvent.click(within(topo()).getByRole('link', { name: /Vendidas/ }));
+    expect(await screen.findByRole('heading', { name: 'Viaturas vendidas' })).toBeTruthy();
+    expect(within(topo()).getByText(/Arquivo: dados e preço/)).toBeTruthy();
+    expect(within(topo()).queryByRole('button', { name: /Adicionar viatura/ })).toBeNull();
   });
 
   it('?vista=vendidas abre o arquivo a quem gere preços', async () => {
