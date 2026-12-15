@@ -23,5 +23,10 @@ export const opcoesFiltro = (conhecidas: readonly string[], presentes: Iterable<
   return [...conhecidas, ...extra];
 };
 
-/** Concessão inicial: a do perfil se for só uma; com várias (ou nenhuma) mostra todas. */
-export const concessaoInicial = (locaisDoPerfil: string[]): string => (locaisDoPerfil.length === 1 ? locaisDoPerfil[0] : TODAS);
+/** Concessão pré-selecionada para o administrador (não tem local próprio). */
+export const CONCESSAO_ADMIN = 'Aveiro';
+
+/** Concessão inicial: a do perfil (com vários locais, o primeiro, que é o principal); o
+ *  administrador abre em CONCESSAO_ADMIN; sem local definido mostra todas. */
+export const concessaoInicial = (locaisDoPerfil: string[], isAdmin = false): string =>
+  isAdmin ? CONCESSAO_ADMIN : locaisDoPerfil[0] ?? TODAS;

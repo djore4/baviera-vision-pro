@@ -379,7 +379,13 @@ export default function DemosPage() {
   const [search, setSearch] = useState('');
   // Filtros de escolha única (Concessão, Tipo, Marca), como na Gestão VD da Sales Force.
   // Por defeito, o parque abre na concessão do perfil (escolhida em Utilizadores), se for só uma.
-  const [fLocal, setFLocal] = useState<string>(() => concessaoInicial(locaisDoPerfil(me?.local)));
+  // Concessão pré-selecionada: o local da pessoa (o admin abre em Aveiro). Acompanha o perfil enquanto
+  // ele carrega (ou muda, em "ver como") até a pessoa escolher outra concessão à mão.
+  const concessaoPerfil = concessaoInicial(locaisDoPerfil(me?.local), isAdmin);
+  const [fLocal, setFLocalEstado] = useState<string>(concessaoPerfil);
+  const localEscolhido = useRef(false);
+  const setFLocal = useCallback((v: string) => { localEscolhido.current = true; setFLocalEstado(v); }, []);
+  useEffect(() => { if (!localEscolhido.current) setFLocalEstado(concessaoPerfil); }, [concessaoPerfil]);
   const [fTipo, setFTipo] = useState<string>(TODOS);
   const [fMarca, setFMarca] = useState<string>(TODAS);
   const [fModelos, setFModelos] = useState<Set<string>>(new Set());
@@ -442,7 +448,7 @@ export default function DemosPage() {
   useEffect(() => {
     if (localInit.current || rows.length === 0) return;
     localInit.current = true;
-    setFLocal(prev => (prev === TODAS || locais.includes(prev) ? prev : TODAS));
+    setFLocalEstado(prev => (prev === TODAS || locais.includes(prev) ? prev : TODAS));
   }, [rows, locais]);
 
   const viewRows = useMemo(() => rows.map(r => ({ ...r, _premio: premios[r.chassis] ?? 0 })), [rows, premios]);

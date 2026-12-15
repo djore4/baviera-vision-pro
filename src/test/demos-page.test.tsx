@@ -50,9 +50,11 @@ beforeEach(() => {
 describe('tab Demos', () => {
   it('mostra as mesmas colunas a todos os perfis, sem grupos colapsáveis nem custo/margem', async () => {
     for (const p of [{}, { isAdmin: true, canEdit: () => true }]) {
-      perfil({ ...p, me: { local: [] } }); // sem filtro de local: a coluna Local aparece
+      perfil({ ...p, me: { local: [] } });
       const { unmount } = render(<DemosPage />, { wrapper: MemoryRouter });
       await linha();
+      // Sem filtro de local, a coluna Local aparece (o admin abre em Aveiro: passa a Todas).
+      fireEvent.click(within(screen.getByRole('group', { name: 'Concessão' })).getByRole('button', { name: 'Todas' }));
       const h = cabecalhos();
       for (const c of ['Local', 'Tipo / Marca', 'Modelo', 'Versão', 'Enc', 'Chassis', 'Matrícula', 'Data', 'Idade', 'Tipo', 'PVP', 'PVP Desc', 'PVP s/IVA']) expect(h, c).toContain(c);
       for (const c of ['PVB', 'OPC', 'MGB', 'DSC €', 'P Custo', 'DEP', 'Margem']) expect(h, c).not.toContain(c);
@@ -385,11 +387,39 @@ describe('tab Demos: filtros da Gestão VD (escolha única)', () => {
     expect(modelos().sort()).toEqual(['R 1250', 'i4']);
   });
 
-  it('com várias concessões no perfil (ou nenhuma) abre em "Todas"', async () => {
+  it('com várias concessões no perfil abre na primeira (a principal); sem nenhuma, em "Todas"', async () => {
     perfil({ me: { local: ['Porto', 'Gaia'] } }); tres();
+    const a = render(<DemosPage />, { wrapper: MemoryRouter });
+    await linha('i4');
+    expect(grupo('Concessão').getByRole('button', { name: 'Porto' }).getAttribute('aria-pressed')).toBe('true');
+    a.unmount();
+
+    perfil({ me: { local: [] } }); tres();
     render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
     expect(grupo('Concessão').getByRole('button', { name: 'Todas' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('o administrador abre em Aveiro', async () => {
+    perfil({ isAdmin: true, me: { local: ['Porto'] } }); tres();
+    render(<DemosPage />, { wrapper: MemoryRouter });
+    await linha();
+    expect(grupo('Concessão').getByRole('button', { name: 'Aveiro' }).getAttribute('aria-pressed')).toBe('true');
+    expect(modelos()).toEqual(['iX1']);
+  });
+
+  it('se o perfil chega depois de abrir, a concessão acompanha-o; escolhida à mão, já não muda', async () => {
+    perfil({ me: null }); tres();
+    const r = render(<DemosPage />, { wrapper: MemoryRouter });
+    await linha();
+    expect(grupo('Concessão').getByRole('button', { name: 'Todas' }).getAttribute('aria-pressed')).toBe('true');
+    perfil({ me: { local: ['Porto'] } });
+    r.rerender(<DemosPage />);
+    await waitFor(() => expect(grupo('Concessão').getByRole('button', { name: 'Porto' }).getAttribute('aria-pressed')).toBe('true'));
+    fireEvent.click(grupo('Concessão').getByRole('button', { name: 'Aveiro' }));
+    perfil({ me: { local: ['Gaia'] } });
+    r.rerender(<DemosPage />);
+    expect(grupo('Concessão').getByRole('button', { name: 'Aveiro' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('se a concessão do perfil não tem viaturas, passa a "Todas" em vez de uma tabela vazia', async () => {
