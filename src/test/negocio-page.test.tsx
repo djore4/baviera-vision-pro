@@ -97,10 +97,21 @@ describe('Negócio VN', () => {
   it('gauges QoR e BEV contra os objetivos próprios', () => {
     render(<NegocioPage />);
     // n1 é retail QoR e BEV em dezembro: QoR 1/2 = 50%, BEV 1/4 = 25%.
-    expect(screen.getByText('QoR')).toBeTruthy();
-    expect(screen.getByText('BEV')).toBeTruthy();
+    expect(screen.getAllByText('QoR').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('BEV').length).toBeGreaterThan(0);
     expect(screen.getByText('50%')).toBeTruthy();
     expect(screen.getByText('25%')).toBeTruthy();
+  });
+
+  it('cartões QoR / BEV / M da WIP: contam e filtram a página', () => {
+    render(<NegocioPage />);
+    // Dezembro (entregas): n1 (QoR e BEV) e n2 → QoR 1 de 2.
+    const qor = screen.getAllByText('QoR').map(e => e.closest('div.cursor-pointer')).find(Boolean) as HTMLElement;
+    expect(within(qor).getByText('1')).toBeTruthy();
+    expect(within(qor).getByText('50% do total')).toBeTruthy();
+    fireEvent.click(qor);
+    expect(screen.getByRole('button', { name: /Limpar filtro QoR/ })).toBeTruthy();
+    expect(screen.getByText(/Negócios do período \(1\)/)).toBeTruthy();
   });
 
   it('o método de pagamento filtra a página', () => {

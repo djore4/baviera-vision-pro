@@ -5,6 +5,7 @@ import { useData } from '@/contexts/DataContext';
 import { useRecordEditor } from '@/components/RecordEditor';
 import { DetalheNegocios } from '@/components/wip/DetalheNegocios';
 import { RealizacaoCard } from '@/components/wip/RealizacaoObjetivo';
+import { ClickableDonutCard } from '@/components/wip/ClickableDonutCard';
 import { calcRealizacao } from '@/lib/realizacao';
 import { ajusteRetails } from '@/lib/viaturas';
 import { STATUS_COLORS, finCor } from '@/lib/estados-vn';
@@ -58,17 +59,31 @@ const EIXO: Record<Modo, string> = {
 
 /* ── Filtros cruzados ─────────────────────────────────────────────────────── */
 
-interface Filtros { resp: Set<string>; cat: Set<Cat>; model: Set<string>; fin: Set<string>; mes: Set<string> }
+interface Filtros {
+  resp: Set<string>; cat: Set<Cat>; model: Set<string>; fin: Set<string>; mes: Set<string>;
+  /** Marcas QoR / BEV / M (valor '1' quando ativas), como nos cartões da WIP VN. */
+  qor: Set<string>; bev: Set<string>; m: Set<string>;
+}
 type Dim = keyof Filtros;
-const VAZIO: Filtros = { resp: new Set(), cat: new Set(), model: new Set(), fin: new Set(), mes: new Set() };
+type Marca = 'qor' | 'bev' | 'm';
+const MARCAS: { dim: Marca; label: string; cor: string }[] = [
+  { dim: 'qor', label: 'QoR', cor: '#F59E0B' },
+  { dim: 'bev', label: 'BEV', cor: '#16A34A' },
+  { dim: 'm', label: 'M', cor: '#8B5CF6' },
+];
+const VAZIO: Filtros = { resp: new Set(), cat: new Set(), model: new Set(), fin: new Set(), mes: new Set(), qor: new Set(), bev: new Set(), m: new Set() };
 const valor: Record<Dim, (r: ControlRecord) => string> = {
   resp: r => r.resp || '—',
   cat: categoria,
   model: r => r.model || '—',
   fin: r => (r.fin || '').trim() || 'N/A',
   mes: r => mesEntrega(r) || '—',
+  qor: r => (r.qor === 1 ? '1' : '0'),
+  bev: r => (r.bev === 1 ? '1' : '0'),
+  m: r => (r.mPerf === 1 ? '1' : '0'),
 };
-const DIM_LABEL: Record<Dim, string> = { resp: 'Vendedor', cat: 'Estado', model: 'Modelo', fin: 'Pagamento', mes: 'Entrega' };
+const DIM_LABEL: Record<Dim, string> = { resp: 'Vendedor', cat: 'Estado', model: 'Modelo', fin: 'Pagamento', mes: 'Entrega', qor: 'QoR', bev: 'BEV', m: 'M' };
+const isMarca = (d: Dim): d is Marca => d === 'qor' || d === 'bev' || d === 'm';
 
 /** Aplica os filtros todos menos `excl` (o do próprio gráfico). */
 function aplicar(list: ControlRecord[], f: Filtros, excl?: Dim): ControlRecord[] {
@@ -227,6 +242,33 @@ function Pagamento({ ctx }: { ctx: Ctx }) {
   );
 }
 
+/** Cartões QoR / BEV / M da WIP VN: quantos negócios têm a marca; clicar filtra a página. */
+function Marcas({ ctx }: { ctx: Ctx }) {
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      {MARCAS.map(({ dim, label, cor }) => {
+        const list = ctx.por(dim);
+        const ativo = ctx.f[dim].has('1');
+        return (
+          <ClickableDonutCard key={dim} title={label} color={cor} isActive={ativo}
+            count={list.filter(r => valor[dim](r) === '1').length} total={list.length}
+            onClick={() => ctx.definir(dim, ativo ? [] : ['1'])} />
+        );
+      })}
+    </div>
+  );
+}
+
+/** Método de pagamento com os cartões QoR / BEV / M por baixo. */
+function Indicadores({ ctx }: { ctx: Ctx }) {
+  return (
+    <div className="space-y-2">
+      <Pagamento ctx={ctx} />
+      <Marcas ctx={ctx} />
+    </div>
+  );
+}
+
 /* ── Página ───────────────────────────────────────────────────────────────── */
 
 export default function NegocioPage() {
@@ -304,7 +346,7 @@ export default function NegocioPage() {
           {ativos.map(d => (
             <button key={d} type="button" onClick={() => limpar(d)} aria-label={`Limpar filtro ${DIM_LABEL[d]}`}
               className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground hover:bg-primary/90">
-              {DIM_LABEL[d]}: {[...(f[d] as Set<string>)].map(v => fmtValor(d, v)).join(', ')}<X className="h-3 w-3" />
+              {isMarca(d) ? DIM_LABEL[d] : <>{DIM_LABEL[d]}: {[...(f[d] as Set<string>)].map(v => fmtValor(d, v)).join(', ')}</>}<X className="h-3 w-3" />
             </button>
           ))}
           <button type="button" onClick={() => limpar()} className="ml-auto text-[11px] font-medium text-primary hover:underline">Limpar tudo</button>
@@ -417,7 +459,7 @@ function Entregas({ ctx, set, hoje, control, objetivos }: {
         <ModeloCard ctx={sub} cats={cats} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-        <Pagamento ctx={sub} />
+        <Indicadores ctx={sub} />
       </div>
       <DetalheNegocios titulo="Negócios do período" rows={[...pendentes, ...entregues]} openEditor={ctx.onOpen} csvNome="negocio_vn_entregas" />
     </div>
@@ -450,7 +492,7 @@ function Entradas({ ctx, set }: { ctx: Ctx; set: Set<string> }) {
       <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3 items-start">
         <VendedorCard ctx={sub} cats={cats} />
         <ModeloCard ctx={sub} cats={cats} />
-        <Pagamento ctx={sub} />
+        <Indicadores ctx={sub} />
       </div>
       <DetalheNegocios titulo="Negócios fechados no período" rows={ent} openEditor={ctx.onOpen} defaultSort="neg" csvNome="negocio_vn_entradas" />
     </div>
@@ -512,7 +554,7 @@ function Carteira({ ctx, hoje }: { ctx: Ctx; hoje: string }) {
           </div>
           <LegendaCat cats={cats} ctx={ctx} />
         </Card>
-        <Pagamento ctx={sub} />
+        <Indicadores ctx={sub} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2 items-start">
         <VendedorCard ctx={sub} cats={cats} />
