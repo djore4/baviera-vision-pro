@@ -137,3 +137,18 @@ describe('getAppCapabilities', () => {
     expect(await getAppCapabilities()).toEqual({ lavagemGranular: false, eotGranular: false, eotResponsaveis: false, viaturasLocal: false, demosPrecos: false, demosGestao: false, demosReservas: false });
   });
 });
+
+describe('Agenda como vista do tab Demos', () => {
+  it('não tem item próprio no menu; o Demos aparece a quem vê o parque ou só a agenda', async () => {
+    const { TABS, veNoMenu, navTabOf, PERMISSION_TABS } = await import('@/lib/permissions');
+    const demos = TABS.find(t => t.key === 'demos')!;
+    const agenda = TABS.find(t => t.key === 'agenda')!;
+    const so = (...k: string[]) => (key: string) => k.includes(key);
+    expect(veNoMenu(agenda, so('agenda'))).toBe(false);
+    expect(veNoMenu(demos, so('agenda'))).toBe(true);
+    expect(veNoMenu(demos, so('demos'))).toBe(true);
+    expect(veNoMenu(demos, so('retails'))).toBe(false);
+    expect(navTabOf(agenda).key).toBe('demos');
+    expect(PERMISSION_TABS.some(t => t.key === 'agenda')).toBe(true); // continua na matriz
+  });
+});

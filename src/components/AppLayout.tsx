@@ -3,7 +3,7 @@ import { BarChart3, TrendingUp, Briefcase, Menu, X, Database, CalendarDays, Cale
 import { useData } from '@/contexts/DataContext';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { useProspec } from '@/contexts/ProspecContext';
-import { AREAS, TABS, ARCHIVED_TAB_KEYS, navAreaFor } from '@/lib/permissions';
+import { AREAS, TABS, ARCHIVED_TAB_KEYS, navAreaFor, navTabOf, veNoMenu } from '@/lib/permissions';
 import { useState, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { InstallBanner } from '@/components/InstallBanner';
@@ -73,7 +73,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const sections = AREAS
     .map(area => ({
       area,
-      items: TABS.filter(t => navAreaFor(t, canView) === area.key && !ARCHIVED.has(t.key) && canView(t.key)),
+      items: TABS.filter(t => navAreaFor(t, canView) === area.key && !ARCHIVED.has(t.key) && veNoMenu(t, canView)),
     }))
     .filter(s => s.items.length > 0);
 
@@ -95,7 +95,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       return next;
     });
   };
-  const activeTab = TABS.find(t => t.path === location.pathname);
+  // Uma vista (ex.: /agenda) acende o item do tab pai (Demos).
+  const rotaTab = TABS.find(t => t.path === location.pathname);
+  const activeTab = rotaTab ? navTabOf(rotaTab) : undefined;
   const activeArea = activeTab ? navAreaFor(activeTab, canView) : null;
 
   // Easter egg: clicar no logo várias vezes seguidas faz "vrum".
@@ -167,7 +169,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   {area.label}
                 </button>
                 {isOpen && items.map(item => {
-                  const active = location.pathname === item.path;
+                  const active = activeTab?.key === item.key;
                   const Icon = TAB_ICONS[item.key];
                   const badge = item.key === 'prospecao' && prospecOverdue > 0 ? prospecOverdue : null;
                   const cls = isAdminArea
@@ -212,7 +214,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </button>
             <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
               {(location.pathname === SETTINGS_PATH ? SETTINGS_LABEL : null)
-                || TABS.find(t => t.path === location.pathname)?.label
+                || activeTab?.label
                 || 'Dashboard'}
             </span>
           </div>

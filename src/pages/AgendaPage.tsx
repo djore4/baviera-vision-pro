@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useAuth } from '@/App';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { useIsMobile } from '@/hooks/use-mobile';
+import DemosNav from '@/components/demos/DemosNav';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -402,6 +403,7 @@ export default function AgendaPage() {
 
   return (
     <div className="space-y-3 p-3 sm:space-y-4 sm:p-4 lg:p-6">
+      <DemosNav atual="agenda" />
       <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1.5">
         <div>
           <h1 className="text-lg font-black">Agenda de demos</h1>
