@@ -207,6 +207,9 @@ export interface EstadoParque {
   ocupadas: { viatura: ViaturaAgenda; reserva: Reserva }[];
   comCarro: { pessoa: Responsavel; reserva: Reserva }[];
   semCarro: { pessoa: Responsavel; desde: Date | null; proxima: Reserva | null }[];
+  /** Resumo por viatura: com quem está agora (null = livre) e a próxima reserva. Ocupadas
+   *  primeiro; dentro de cada grupo, pela matrícula. */
+  porViatura: { viatura: ViaturaAgenda; atual: Reserva | null; proxima: Reserva | null }[];
 }
 
 /** Estado no instante `t` para as `pessoas` dadas (normalmente a equipa VN). Puro. */
@@ -217,14 +220,16 @@ export function estadoParque(viaturas: ViaturaAgenda[], reservas: Reserva[], pes
 
   const livres: EstadoParque['livres'] = [];
   const ocupadas: EstadoParque['ocupadas'] = [];
+  const porViatura: EstadoParque['porViatura'] = [];
   for (const v of viaturas) {
     const r = ativaDaViatura.get(v.chassis);
+    const prox = futuras.find(f => f.chassis === v.chassis) ?? null;
+    porViatura.push({ viatura: v, atual: r ?? null, proxima: prox });
     if (r) ocupadas.push({ viatura: v, reserva: r });
-    else {
-      const prox = futuras.find(f => f.chassis === v.chassis);
-      livres.push({ viatura: v, ate: prox ? new Date(prox.inicio) : null });
-    }
+    else livres.push({ viatura: v, ate: prox ? new Date(prox.inicio) : null });
   }
+  porViatura.sort((a, b) => Number(!a.atual) - Number(!b.atual)
+    || (a.viatura.matricula || '~').localeCompare(b.viatura.matricula || '~', 'pt'));
   // Primeiro as que estão livres mais tempo.
   livres.sort((a, b) => (b.ate?.getTime() ?? Infinity) - (a.ate?.getTime() ?? Infinity));
 
@@ -242,7 +247,7 @@ export function estadoParque(viaturas: ViaturaAgenda[], reservas: Reserva[], pes
     const proxima = minhas.filter(x => Date.parse(x.inicio) > t.getTime()).sort((a, b) => Date.parse(a.inicio) - Date.parse(b.inicio))[0] ?? null;
     semCarro.push({ pessoa: p, desde, proxima });
   }
-  return { livres, ocupadas, comCarro, semCarro };
+  return { livres, ocupadas, comCarro, semCarro, porViatura };
 }
 
 /** Pessoas a mostrar na vista por pessoa: as da lista da agenda e quem tiver reservas, por nome. */

@@ -840,19 +840,57 @@ function PainelAgora({ recolhido, estado, pode, viaturaDe, now, semLista, isAdmi
               </div>
             )}
           </section>
-          {estado.comCarro.length > 0 && (
-            <section className="min-w-0 space-y-1.5 md:col-span-2">
-              <h2 className="text-[11px] font-bold text-muted-foreground">Com carro</h2>
-              <div className="flex flex-wrap gap-1.5">
-                {estado.comCarro.map(({ pessoa: p, reserva: r }) => (
-                  <button key={chavePessoa(p)} type="button" onClick={() => onReserva(r)}
-                    title={`Até ${fmtDiaHora(new Date(r.fim))} · clica para passar ou devolver`}
-                    className={cn(cartao, 'hover:bg-muted')}>
-                    <span className="font-semibold">{p.nome}</span>
-                    <span className="font-mono text-muted-foreground">{matriculaDe(viaturaDe.get(r.chassis), r.chassis)}</span>
-                    <span className="text-[10px] text-muted-foreground">até {fmtQuando(new Date(r.fim), now)}</span>
-                  </button>
-                ))}
+          {estado.porViatura.length > 0 && (
+            <section className="min-w-0 space-y-1.5 md:col-span-2" aria-label="Quem tem cada viatura">
+              <h2 className="text-[11px] font-bold text-muted-foreground">Quem tem cada viatura</h2>
+              <div className="max-h-72 overflow-auto rounded-md border">
+                <table className="w-full min-w-[560px] text-[11px]">
+                  <thead className="sticky top-0 bg-card shadow-[0_1px_0_0_hsl(var(--border))]">
+                    <tr className="text-left text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                      <th className="px-2 py-1.5">Viatura</th><th className="px-2 py-1.5">Com quem</th>
+                      <th className="px-2 py-1.5">Até</th><th className="px-2 py-1.5">A seguir</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {estado.porViatura.map(({ viatura: v, atual, proxima }) => {
+                      const clicavel = !!atual || pode;
+                      const abrir = () => (atual ? onReserva(atual) : pode && onViatura(v.chassis));
+                      return (
+                        <tr key={v.chassis} onClick={clicavel ? abrir : undefined}
+                          onKeyDown={clicavel ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrir(); } } : undefined}
+                          tabIndex={clicavel ? 0 : undefined}
+                          title={atual ? 'Clica para passar ou devolver' : pode ? 'Clica para reservar' : undefined}
+                          className={cn('border-b last:border-0', clicavel && 'cursor-pointer hover:bg-muted focus-visible:bg-muted focus-visible:outline-none')}>
+                          <td className="px-2 py-1.5">
+                            <span className="font-mono font-bold">{v.matricula ? formatMatricula(v.matricula) : '—'}</span>
+                            <span className="ml-1.5 text-muted-foreground">{versaoViatura(v)}</span>
+                          </td>
+                          <td className="px-2 py-1.5">
+                            {atual ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                <span className={cn('h-2 w-2 shrink-0 rounded-full', TIPO_RESERVA[atual.tipo].dot)} />
+                                <span className="font-semibold">{atual.responsavel_nome}</span>
+                                {atual.tipo === 'cliente' && (
+                                  <span className="text-muted-foreground">· cliente{atual.cliente_nome ? ` ${atual.cliente_nome}` : ''}</span>
+                                )}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400">
+                                <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />Livre
+                              </span>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-2 py-1.5 tabular-nums text-muted-foreground">
+                            {atual ? fmtQuando(new Date(atual.fim), now) : '—'}
+                          </td>
+                          <td className="px-2 py-1.5 text-muted-foreground">
+                            {proxima ? `${proxima.responsavel_nome}${proxima.tipo === 'cliente' ? ' (cliente)' : ''} · ${fmtQuando(new Date(proxima.inicio), now)}` : '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             </section>
           )}

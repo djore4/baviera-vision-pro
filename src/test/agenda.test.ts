@@ -94,6 +94,11 @@ describe('agenda: quem tem que carro', () => {
     expect(sem.ze.proxima?.id).toBe('4');
   });
 
+  it('resumo por viatura: com quem está agora e a seguir; ocupadas primeiro', () => {
+    expect(e.porViatura.map(x => [x.viatura.chassis, x.atual?.id ?? null, x.proxima?.id ?? null]))
+      .toEqual([['A', '1', null], ['B', '2', null], ['C', null, '4'], ['D', null, null]]);
+  });
+
   it('vista por pessoa: as pessoas da agenda e quem tiver reservas', () => {
     const outro = { nome: 'outro', email: 'o@x.pt' };
     expect(pessoasDaAgenda([ana], reservas).map(p => p.nome)).toEqual(['ana', 'rui', 'ze']);
