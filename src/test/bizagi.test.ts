@@ -40,8 +40,17 @@ describe('Bizagi: urgência e ordem', () => {
     expect(l.map(x => [x.r.enc, x.dias, x.urgencia])).toEqual([['b', 44, 'atrasado'], ['a', 0, 'recente']]);
   });
 
-  it('conta por responsável, do maior para o menor', () => {
-    const l = linhasSemBizagi([rec({ resp: 'PM' }), rec({ resp: 'BR' }), rec({ resp: 'PM' })], new Date(2026, 11, 15));
-    expect(porResponsavel(l)).toEqual([{ resp: 'PM', n: 2 }, { resp: 'BR', n: 1 }]);
+  it('conta por responsável e por antiguidade, do pior para o melhor', () => {
+    const hoje = new Date(2026, 11, 15);
+    const l = linhasSemBizagi([
+      rec({ resp: 'PM', neg: new Date(2026, 11, 10) }), rec({ resp: 'PM', neg: new Date(2026, 10, 1) }),
+      rec({ resp: 'BR', neg: new Date(2026, 10, 25) }),
+      rec({ resp: 'NC', neg: new Date(2026, 10, 1) }),
+    ], hoje);
+    expect(porResponsavel(l)).toEqual([
+      { resp: 'PM', n: 2, recente: 1, aviso: 0, atrasado: 1 },
+      { resp: 'NC', n: 1, recente: 0, aviso: 0, atrasado: 1 }, // empate em n: mais antigos primeiro
+      { resp: 'BR', n: 1, recente: 0, aviso: 1, atrasado: 0 },
+    ]);
   });
 });

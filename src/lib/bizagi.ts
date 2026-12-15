@@ -40,9 +40,25 @@ export function linhasSemBizagi(control: ControlRecord[], hoje: Date): LinhaBiza
   }).sort((a, b) => b.dias - a.dias || a.r.resp.localeCompare(b.r.resp, 'pt'));
 }
 
-/** Contagem por responsável, do que tem mais para o que tem menos. */
-export function porResponsavel(linhas: LinhaBizagi[]): { resp: string; n: number }[] {
-  const m = new Map<string, number>();
-  for (const l of linhas) { const k = l.r.resp.trim() || '—'; m.set(k, (m.get(k) ?? 0) + 1); }
-  return [...m].map(([resp, n]) => ({ resp, n })).sort((a, b) => b.n - a.n || a.resp.localeCompare(b.resp, 'pt'));
+export interface ContagemResp {
+  resp: string;
+  n: number;
+  /** Por antiguidade: menos de 15 dias, 15+ e 30+ (somam n). */
+  recente: number;
+  aviso: number;
+  atrasado: number;
+}
+
+/** Contagem por responsável, do pior para o melhor: mais processos primeiro e, em empate,
+ *  mais processos antigos (30+, depois 15+). */
+export function porResponsavel(linhas: LinhaBizagi[]): ContagemResp[] {
+  const m = new Map<string, ContagemResp>();
+  for (const l of linhas) {
+    const k = l.r.resp.trim() || '—';
+    const c = m.get(k) ?? { resp: k, n: 0, recente: 0, aviso: 0, atrasado: 0 };
+    c.n += 1; c[l.urgencia] += 1;
+    m.set(k, c);
+  }
+  return [...m.values()].sort((a, b) =>
+    b.n - a.n || b.atrasado - a.atrasado || b.aviso - a.aviso || a.resp.localeCompare(b.resp, 'pt'));
 }
