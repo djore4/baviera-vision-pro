@@ -94,6 +94,32 @@ select t.check('troca: só com edit',
   t.sqlstate_of($q$ select public.agenda_passar((select id from public.agenda_demos where chassis = 'AG-AV1' limit 1), now(), 'X') $q$) = '42501');
 select t.back(); commit;
 
+
+-- Pessoas da agenda: só o administrador gere a lista
+insert into public.app_roles (name, is_admin, permissions_matriz) values ('Agenda Admin', true, '{}')
+  on conflict (name) do update set is_admin = true;
+insert into public.app_users (nome, email, perfil, local) values ('Ag Admin', 'ag_admin@x.pt', 'Agenda Admin', '["Aveiro"]');
+delete from public.agenda_pessoas where email like 'ag\_%@x.pt';
+begin; select t.as_user('ag_admin@x.pt');
+select t.check('pessoas: admin acrescenta (email normalizado, autor)',
+  t.sqlstate_of($q$ insert into public.agenda_pessoas (email, nome) values (' AG_View@x.pt ', ' Ag View ') $q$) = 'ok');
+select t.check('pessoas: admin remove',
+  t.sqlstate_of($q$ insert into public.agenda_pessoas (email, nome) values ('ag_nada@x.pt', 'Ag Nada') $q$) = 'ok'
+  and t.dml($q$ delete from public.agenda_pessoas where email = 'ag_nada@x.pt' $q$) = 1);
+select t.back(); commit;
+select t.check('pessoas: gravado normalizado',
+  (select nome = 'Ag View' and created_by = 'ag_admin@x.pt' from public.agenda_pessoas where email = 'ag_view@x.pt'));
+begin; select t.as_user('ag_edit@x.pt');
+select t.check('pessoas: quem edita a agenda lê mas não mexe na lista',
+  (select count(*) from public.agenda_pessoas where email like 'ag\_%@x.pt') = 1
+  and t.sqlstate_of($q$ insert into public.agenda_pessoas (email, nome) values ('ag_edit@x.pt', 'Ag Edit') $q$) = '42501'
+  and t.dml($q$ delete from public.agenda_pessoas where email like 'ag\_%@x.pt' $q$) = 0);
+select t.back(); commit;
+begin; select t.as_user('ag_nada@x.pt');
+select t.check('pessoas: sem acesso à agenda não lê', (select count(*) from public.agenda_pessoas) = 0);
+select t.back(); commit;
+delete from public.agenda_pessoas where email like 'ag\_%@x.pt';
+
 -- Só consulta
 begin; select t.as_user('ag_view@x.pt');
 select t.check('view: lê as reservas', (select count(*) from public.agenda_demos where chassis like 'AG-%') = 2);

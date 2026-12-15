@@ -1,7 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
 import { locaisDoPerfil } from '@/lib/locations';
 import { nomeCurto } from '@/lib/nome';
-import { equipaDe } from '@/lib/cartao-go';
 
 /* ── Agenda de demos (Vendas VN) ──────────────────────────────────────────────
  * Grelha viatura × tempo: uma linha por demo de Aveiro (matrícula e versão); no
@@ -12,7 +11,7 @@ import { equipaDe } from '@/lib/cartao-go';
  * ──────────────────────────────────────────────────────────────────────────── */
 
 export const AGENDA_LOCAL = 'Aveiro';
-export const HORA_INI = 8;
+export const HORA_INI = 9;
 export const HORA_FIM = 20;
 export const SLOTS_DIA = HORA_FIM - HORA_INI;
 
@@ -48,8 +47,8 @@ export interface Reserva {
 
 export type ReservaInput = Pick<Reserva, 'chassis' | 'inicio' | 'fim' | 'tipo' | 'responsavel_nome' | 'responsavel_email' | 'cliente_nome' | 'notas'>;
 
-/** Responsável possível. `vn`: equipa BMW VN — quem anda de demo e conta para "sem carro". */
-export interface Responsavel { nome: string; email: string | null; vn?: boolean }
+/** Responsável possível de uma reserva. */
+export interface Responsavel { nome: string; email: string | null }
 
 /** Chave de uma pessoa: o email; sem email, o nome. */
 export const chavePessoa = (p: { email: string | null; nome: string }) => p.email?.toLowerCase() || `nome:${p.nome}`;
@@ -175,12 +174,12 @@ export async function apagarReserva(id: string): Promise<void> {
 
 /** Utilizadores da plataforma do local (responsáveis possíveis), por nome. */
 export async function carregarResponsaveis(local = AGENDA_LOCAL): Promise<Responsavel[]> {
-  const { data, error } = await supabase.from('app_users').select('nome, email, local, equipa, negocio, marca');
+  const { data, error } = await supabase.from('app_users').select('nome, email, local');
   if (error) throw error;
   return responsaveisDoLocal((data ?? []) as UtilizadorAgenda[], local);
 }
 
-interface UtilizadorAgenda { nome: string | null; email: string | null; local: unknown; equipa?: string | null; negocio?: unknown; marca?: unknown }
+export interface UtilizadorAgenda { nome: string | null; email: string | null; local: unknown }
 
 export function responsaveisDoLocal(rows: UtilizadorAgenda[], local = AGENDA_LOCAL): Responsavel[] {
   const vistos = new Set<string>();
@@ -192,7 +191,7 @@ export function responsaveisDoLocal(rows: UtilizadorAgenda[], local = AGENDA_LOC
     const k = (u.email ?? nome).toLowerCase();
     if (vistos.has(k)) continue;
     vistos.add(k);
-    out.push({ nome, email: u.email?.toLowerCase() ?? null, vn: equipaDe(u) === 'BMW VN' });
+    out.push({ nome, email: u.email?.toLowerCase() ?? null });
   }
   return out.sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
 }
@@ -246,13 +245,13 @@ export function estadoParque(viaturas: ViaturaAgenda[], reservas: Reserva[], pes
   return { livres, ocupadas, comCarro, semCarro };
 }
 
-/** Pessoas a mostrar na vista por pessoa: a equipa VN (ou todos) e quem tiver reservas, por nome. */
-export function pessoasDaAgenda(responsaveis: Responsavel[], reservas: Reserva[], soVN: boolean): Responsavel[] {
+/** Pessoas a mostrar na vista por pessoa: as da lista da agenda e quem tiver reservas, por nome. */
+export function pessoasDaAgenda(lista: Responsavel[], reservas: Reserva[]): Responsavel[] {
   const out = new Map<string, Responsavel>();
-  for (const p of responsaveis) if (!soVN || p.vn) out.set(chavePessoa(p), p);
+  for (const p of lista) out.set(chavePessoa(p), p);
   for (const r of reservas) {
     const k = chaveResponsavel(r);
-    if (!out.has(k)) out.set(k, responsaveis.find(p => chavePessoa(p) === k) ?? { nome: r.responsavel_nome, email: r.responsavel_email });
+    if (!out.has(k)) out.set(k, { nome: r.responsavel_nome, email: r.responsavel_email });
   }
   return [...out.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
 }
@@ -280,4 +279,41 @@ export async function passarViatura(id: string, momento: Date, para: Responsavel
 export async function devolverViatura(id: string, momento: Date): Promise<void> {
   const { error } = await supabase.from('agenda_demos').update({ fim: momento.toISOString() }).eq('id', id);
   if (error) throw new Error(erroReserva(error));
+}
+
+/* ── Pessoas da agenda ─────────────────────────────────────────────────────────
+ * Lista explícita de quem anda de demo (tabela agenda_pessoas), mantida só pelo
+ * administrador. Define quem conta para "sem carro", as linhas da vista por pessoa
+ * e os responsáveis possíveis. Vazia: os responsáveis são os utilizadores do local.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+export async function carregarPessoasAgenda(): Promise<Responsavel[]> {
+  const { data, error } = await supabase.from('agenda_pessoas').select('email, nome').order('nome');
+  if (error) throw error;
+  return ((data ?? []) as { email: string; nome: string }[]).map(p => ({ nome: p.nome, email: p.email }));
+}
+
+export async function adicionarPessoaAgenda(p: { nome: string; email: string }): Promise<void> {
+  const { error } = await supabase.from('agenda_pessoas').upsert({ email: p.email.trim().toLowerCase(), nome: p.nome.trim() });
+  if (error) throw new Error(error.code === '42501' ? 'Só o administrador gere as pessoas da agenda.' : error.message);
+}
+
+export async function removerPessoaAgenda(email: string): Promise<void> {
+  const { error } = await supabase.from('agenda_pessoas').delete().eq('email', email.toLowerCase());
+  if (error) throw new Error(error.code === '42501' ? 'Só o administrador gere as pessoas da agenda.' : error.message);
+}
+
+/** Todos os utilizadores da plataforma com email (para o administrador escolher), por nome. */
+export async function carregarUtilizadores(): Promise<{ nome: string; email: string; locais: string[] }[]> {
+  const { data, error } = await supabase.from('app_users').select('nome, email, local');
+  if (error) throw error;
+  const vistos = new Set<string>();
+  const out: { nome: string; email: string; locais: string[] }[] = [];
+  for (const u of (data ?? []) as UtilizadorAgenda[]) {
+    const email = u.email?.trim().toLowerCase();
+    if (!email || vistos.has(email)) continue;
+    vistos.add(email);
+    out.push({ nome: nomeCurto(u.nome, email) || email, email, locais: locaisDoPerfil(u.local) });
+  }
+  return out.sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
 }
