@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { formatDate, isRetailType } from '@/lib/viaturas';
+import { MULTAS_CHANGED_EVENT } from '@/lib/kaizen';
 
 interface Infraction {
   id: string;
@@ -66,7 +67,8 @@ export default function MultasPage() {
 
   useEffect(() => { loadData(); }, []);
 
-  async function loadData() {
+  // `notificar`: depois de uma alteração, avisa o resumo do Kaizen para se recarregar.
+  async function loadData(notificar = false) {
     setLoading(true);
     const [infRes, penRes, cycRes] = await Promise.all([
       supabase.from('infractions').select('*').eq('active', true).order('name'),
@@ -77,6 +79,7 @@ export default function MultasPage() {
     if (penRes.data) setPenalties(penRes.data);
     if (cycRes.data?.[0]) setCurrentCycle(cycRes.data[0].id);
     setLoading(false);
+    if (notificar) window.dispatchEvent(new Event(MULTAS_CHANGED_EVENT));
   }
 
   async function submitPenalty() {
@@ -98,7 +101,7 @@ export default function MultasPage() {
     setRegisteredBy('');
     setSubmitting(false);
     setLastPenalty({ resp: selectedResp, infraction: inf.name, value: inf.value });
-    await loadData();
+    await loadData(true);
   }
 
   const parseValue = (v: string) => Number(v.replace(',', '.').trim());
@@ -111,7 +114,7 @@ export default function MultasPage() {
     if (error) { toast.error('Não foi possível adicionar a multa'); return; }
     setNewName(''); setNewValue('');
     toast.success('Multa adicionada');
-    await loadData();
+    await loadData(true);
   }
 
   async function saveInfraction(id: string) {
@@ -121,7 +124,7 @@ export default function MultasPage() {
     if (error) { toast.error('Não foi possível guardar a alteração'); return; }
     setEditingId(null);
     toast.success('Multa atualizada');
-    await loadData();
+    await loadData(true);
   }
 
   // "Remover" desativa a multa (o histórico de penalizações mantém a referência).
@@ -130,7 +133,7 @@ export default function MultasPage() {
     if (error) { toast.error('Não foi possível remover a multa'); return; }
     setRemovingId(null);
     toast.success('Multa removida');
-    await loadData();
+    await loadData(true);
   }
 
   async function deletePenalty(id: string) {
@@ -138,7 +141,7 @@ export default function MultasPage() {
     if (error || !removed?.length) { toast.error('Não foi possível remover a multa lançada'); return; }
     setDeletingPenaltyId(null);
     toast.success('Multa lançada removida');
-    await loadData();
+    await loadData(true);
   }
 
   async function doReset() {
@@ -147,7 +150,7 @@ export default function MultasPage() {
     await supabase.from('penalty_cycles').insert({ id: newCycleId });
     setCurrentCycle(newCycleId);
     setConfirmReset(false);
-    await loadData();
+    await loadData(true);
   }
 
   const currentPenalties = penalties.filter(p => p.cycle_id === currentCycle);

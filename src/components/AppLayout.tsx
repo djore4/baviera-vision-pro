@@ -1,9 +1,10 @@
 import { Link, useLocation } from 'react-router-dom';
-import { BarChart3, TrendingUp, Briefcase, Menu, X, Database, CalendarDays, CalendarClock, CalendarRange, Filter, Calculator, Users, Droplets, Building2, Package, UserCog, Archive, Target, Car, CarFront, ClipboardList, Handshake, Lightbulb, ScrollText, Sparkles, ChevronDown, Coins, ShieldCheck, CreditCard, LayoutDashboard, Zap, Wrench, Layers, type LucideIcon } from 'lucide-react';
+import { BarChart3, TrendingUp, Briefcase, Menu, X, Database, CalendarDays, CalendarClock, CalendarRange, Filter, Calculator, Users, Droplets, Building2, Package, UserCog, Archive, Target, Car, CarFront, ClipboardList, Handshake, Lightbulb, ScrollText, Sparkles, ChevronDown, ShieldCheck, CreditCard, LayoutDashboard, Wrench, Gauge, Layers, type LucideIcon } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { useProspec } from '@/contexts/ProspecContext';
-import { AREAS, TABS, ARCHIVED_TAB_KEYS, navAreaFor, navTabOf, veNoMenu } from '@/lib/permissions';
+import { AREAS, TABS, ARCHIVED_TAB_KEYS, KAIZEN, isKaizenTab, navAreaFor, navTabOf, veNoMenu, type TabDef } from '@/lib/permissions';
+import { useResumoLeadsCme } from '@/hooks/useKaizen';
 import { useState, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { InstallBanner } from '@/components/InstallBanner';
@@ -26,12 +27,10 @@ const TAB_ICONS: Record<string, LucideIcon> = {
   negocio: Layers,
   'end-of-term': CalendarClock,
   'ficha-margem': Calculator,
-  escala: CalendarDays,
+  kaizen: Gauge,
   vendedores: Users,
   demos: CarFront,
   agenda: CalendarRange,
-  multas: Coins,
-  'leads-cme': Zap,
   prospecao: Target,
   wip: ClipboardList,
   objetivos: Target,
@@ -71,12 +70,22 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
   // Navegação agrupada por área macro. Exclui os tabs arrumados no Arquivo e os
   // que o utilizador não pode ver; áreas sem tabs visíveis não são mostradas.
+  // Os sub-tabs do Kaizen (Leads CME, Multas, Escala) aparecem como um só item, no lugar
+  // do primeiro deles que a pessoa vê; cada um continua com a sua permissão.
   const sections = AREAS
-    .map(area => ({
-      area,
-      items: TABS.filter(t => navAreaFor(t, canView) === area.key && !ARCHIVED.has(t.key) && veNoMenu(t, canView)),
-    }))
+    .map(area => {
+      const visiveis = TABS.filter(t => navAreaFor(t, canView) === area.key && !ARCHIVED.has(t.key) && veNoMenu(t, canView));
+      const items: TabDef[] = [];
+      for (const t of visiveis) {
+        if (!isKaizenTab(t.key)) items.push(t);
+        else if (!items.some(i => i.key === KAIZEN.key)) items.push({ ...KAIZEN, area: t.area });
+      }
+      return { area, items };
+    })
     .filter(s => s.items.length > 0);
+  // Leads CME atrasadas (do próprio, se for comercial): contador vermelho no Kaizen.
+  const leadsResumo = useResumoLeadsCme();
+  const kaizenAtrasadas = leadsResumo?.atrasada ?? 0;
 
   // Secções de área colapsáveis. O estado (áreas recolhidas) é uma conveniência
   // por utilizador — guardado em localStorage, tolerante a falhas. A área que
@@ -170,9 +179,13 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   {area.label}
                 </button>
                 {isOpen && items.map(item => {
-                  const active = activeTab?.key === item.key;
+                  const active = item.key === KAIZEN.key
+                    ? !!activeTab && isKaizenTab(activeTab.key)
+                    : activeTab?.key === item.key;
                   const Icon = TAB_ICONS[item.key];
-                  const badge = item.key === 'prospecao' && prospecOverdue > 0 ? prospecOverdue : null;
+                  const badge = item.key === 'prospecao' && prospecOverdue > 0 ? prospecOverdue
+                    : item.key === KAIZEN.key && kaizenAtrasadas > 0 ? kaizenAtrasadas
+                    : null;
                   const cls = isAdminArea
                     ? (active ? 'bg-amber-500 text-black' : 'text-amber-400/70 hover:text-amber-400 hover:bg-white/5')
                     : (active ? 'bg-brand-primary text-white' : 'text-white/60 hover:text-white hover:bg-white/5');
@@ -185,7 +198,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                       {Icon && <Icon className="h-4 w-4" />}
                       {item.label.toUpperCase()}
                       {badge !== null && (
-                        <span className="ml-auto rounded-full bg-destructive text-destructive-foreground text-[10px] font-semibold px-1.5 py-0.5 leading-none" title={`${badge} em atraso`}>
+                        <span className="ml-auto rounded-full bg-destructive text-destructive-foreground text-[10px] font-semibold px-1.5 py-0.5 leading-none" title={item.key === KAIZEN.key ? `${badge} lead${badge === 1 ? '' : 's'} CME atrasada${badge === 1 ? '' : 's'}` : `${badge} em atraso`}>
                           {badge}
                         </span>
                       )}
@@ -215,7 +228,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </button>
             <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
               {(location.pathname === SETTINGS_PATH ? SETTINGS_LABEL : null)
-                || activeTab?.label
+                || (activeTab && isKaizenTab(activeTab.key) ? `${KAIZEN.label} · ${activeTab.label}` : activeTab?.label)
                 || 'Dashboard'}
             </span>
           </div>

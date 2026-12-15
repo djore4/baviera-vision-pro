@@ -65,7 +65,17 @@ const ALL_TABS: TabDef[] = [
   { key: 'negocio', label: 'Negócio VN', path: '/negocio', area: 'vn', adminOnly: true },
   { key: 'end-of-term', label: 'End-of-Term', path: '/end-of-term', area: 'vn' },
   { key: 'ficha-margem', label: 'Ficha Margem', path: '/ficha-margem', area: 'vn' },
-  { key: 'escala', label: 'Escala', path: '/escala', area: 'vn' },
+  // ── Kaizen: o que se controla de perto e é lateral à operação. Na barra lateral os três
+  // aparecem como um só item (KAIZEN), com sub-tabs; nas permissões continuam três tabs
+  // independentes (as chaves são as que a RLS usa). Ver KAIZEN_TAB_KEYS.
+  // Leads CME: oportunidades que o concessionário abre na plataforma BMW para adjudicar a
+  // instalação da wallbox. Controla a data de abertura por BEV em carteira (tabela leads_cme,
+  // chaveada pela ENC). 'view': consulta; 'edit': regista/limpa a data (RLS: migração leads_cme).
+  { key: 'leads-cme', label: 'Leads CME', path: '/kaizen/leads-cme', area: 'vn' },
+  // Multas de equipa. 'view': consulta; 'edit': lança multas. Gerir o catálogo, reiniciar o
+  // ciclo e apagar multas lançadas é só do administrador (UI e RLS: migração multas_gestao_admin).
+  { key: 'multas', label: 'Multas', path: '/kaizen/multas', area: 'vn' },
+  { key: 'escala', label: 'Escala', path: '/kaizen/escala', area: 'vn' },
   { key: 'vendedores', label: 'Performance', path: '/vendedores', area: 'vn' },
   // Visão do vendedor face aos colegas, em todos os KPIs. Só administradores "para já":
   // fora da matriz de funções até se decidir quem o pode ver (ver TabDef.adminOnly).
@@ -77,13 +87,6 @@ const ALL_TABS: TabDef[] = [
   // agenda_demos). 'view': consulta; 'edit': cria, altera e apaga reservas (RLS: migração agenda_demos).
   // É uma vista do tab Demos (Parque | Agenda | Vendidas), com permissão própria na matriz.
   { key: 'agenda', label: 'Demos · Agenda', path: '/agenda', area: 'vn', navParent: 'demos' },
-  // Multas de equipa. 'view': consulta; 'edit': lança multas. Gerir o catálogo, reiniciar o
-  // ciclo e apagar multas lançadas é só do administrador (UI e RLS: migração multas_gestao_admin).
-  { key: 'multas', label: 'Multas', path: '/multas', area: 'vn' },
-  // Leads CME: oportunidades que o concessionário abre na plataforma BMW para adjudicar a
-  // instalação da wallbox. Controla a data de abertura por BEV em carteira (tabela leads_cme,
-  // chaveada pela ENC). 'view': consulta; 'edit': regista/limpa a data (RLS: migração leads_cme).
-  { key: 'leads-cme', label: 'Leads CME', path: '/leads-cme', area: 'vn' },
   // ── Vendas VU (em desenvolvimento) ──────────────────────────────────────────
   { key: 'wip', label: 'WIP', path: '/wip', area: 'vu' },
   { key: 'funil-vu', label: 'Funil', path: '/funil-vu', area: 'vu' },
@@ -148,6 +151,21 @@ export const navTabOf = (tab: TabDef): TabDef => (tab.navParent && TABS.find(t =
 /* O item de um tab aparece na barra lateral a quem vê o tab ou alguma das suas vistas. */
 export const veNoMenu = (tab: TabDef, canView: (key: string) => boolean): boolean =>
   !tab.navParent && (canView(tab.key) || TABS.some(t => t.navParent === tab.key && canView(t.key)));
+
+/* ── Kaizen ────────────────────────────────────────────────────────────────────
+ * Agrupador de navegação, NÃO de permissão: não é chave da matriz nem da RLS. Mostra-se
+ * a quem vê pelo menos um dos seus sub-tabs, e cada sub-tab continua a exigir o seu acesso.
+ * A ordem de KAIZEN_TAB_KEYS é a ordem dos sub-tabs. As rotas antigas (/leads-cme, /multas,
+ * /escala) redirecionam para /kaizen/… (ver App.tsx). */
+export const KAIZEN = { key: 'kaizen', label: 'Kaizen', path: '/kaizen' } as const;
+export const KAIZEN_TAB_KEYS = ['leads-cme', 'multas', 'escala'];
+export const isKaizenTab = (key: string) => KAIZEN_TAB_KEYS.includes(key);
+/** Caminhos antigos dos sub-tabs, para redirecionar favoritos e ligações guardadas. */
+export const KAIZEN_LEGACY_PATHS: Record<string, string> = {
+  '/leads-cme': '/kaizen/leads-cme',
+  '/multas': '/kaizen/multas',
+  '/escala': '/kaizen/escala',
+};
 
 /* Tabs "arrumados" dentro do Arquivo (não aparecem diretamente na barra lateral). */
 export const ARCHIVED_TAB_KEYS = ['pendentes', 'escala-repsol', 'emprestimos', 'database', 'prospecao'];
