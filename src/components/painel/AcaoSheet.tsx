@@ -22,6 +22,8 @@ interface Props {
   email: string | null;
   /** Pode abrir a ficha completa (edita Dados/Database). */
   podeEditor: boolean;
+  /** Administrador: pode dar baixa sem registar a entrega (p. ex. negócio só faturado, entregue por outra concessão). */
+  isAdmin?: boolean;
   onAbrirFicha: (recordId: string) => void;
   onClose: () => void;
   /** Depois de gravar: recarregar dados e baixas. */
@@ -38,12 +40,12 @@ export function proximosMeses(hoje: Date = new Date(), n = 7): { valor: string; 
   });
 }
 
-export function AcaoSheet({ item, email, podeEditor, onAbrirFicha, onClose, onFeito }: Props) {
+export function AcaoSheet({ item, email, podeEditor, isAdmin, onAbrirFicha, onClose, onFeito }: Props) {
   return (
     <Sheet open={!!item} onOpenChange={o => { if (!o) onClose(); }}>
       <SheetContent className="w-full overflow-y-auto sm:max-w-md">
         {item?.registo && (
-          <Corpo key={item.id} item={item} email={email} podeEditor={podeEditor}
+          <Corpo key={item.id} item={item} email={email} podeEditor={podeEditor} isAdmin={isAdmin}
             onAbrirFicha={onAbrirFicha} onClose={onClose} onFeito={onFeito} />
         )}
       </SheetContent>
@@ -56,7 +58,7 @@ function Linha({ k, v }: { k: string; v: string }) {
   return <div className="flex justify-between gap-3 py-1 text-sm"><dt className="text-muted-foreground">{k}</dt><dd className="text-right font-medium">{v}</dd></div>;
 }
 
-function Corpo({ item, email, podeEditor, onAbrirFicha, onClose, onFeito }: Omit<Props, 'item'> & { item: AlertaItem }) {
+function Corpo({ item, email, podeEditor, isAdmin, onAbrirFicha, onClose, onFeito }: Omit<Props, 'item'> & { item: AlertaItem }) {
   const r = item.registo!;
   const regra = REGRAS[item.regra];
   const Icon = REGRA_ICONS[item.regra];
@@ -151,6 +153,18 @@ function Corpo({ item, email, podeEditor, onAbrirFicha, onClose, onFeito }: Omit
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Registar entrega (certificado emitido)
             </Button>
             <p className="text-[11px] text-muted-foreground">Passa o negócio a Retail com esta data.</p>
+            {isAdmin && (
+              <div className="space-y-2 rounded-lg border border-dashed border-border p-3" data-testid="acao-so-fatura">
+                <p className="text-xs text-muted-foreground">
+                  Não é Retail nosso (p. ex. só fatura e o certificado de entrega conta para outra concessão)? Tira o aviso sem registar data: o negócio fica como está.
+                </p>
+                {notaCampo}
+                <Button variant="outline" className="w-full" disabled={busy}
+                  onClick={() => baixa('so-fatura', 'Aviso removido: só fatura, sem entrega nossa.')}>
+                  Só fatura — prosseguir sem data
+                </Button>
+              </div>
+            )}
           </div>
         )}
 

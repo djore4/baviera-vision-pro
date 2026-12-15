@@ -125,7 +125,7 @@ function Corpo({ grupo, email, onClose, onFeito }: Omit<Props, 'grupo'> & { grup
   const descricaoModo = {
     baixa: 'Escolhe os avisos a limpar. Saem do Diário para toda a equipa e ficam em "Baixas recentes" (podem ser repostos).',
     bizagi: 'Indica o nº Bizagi de cada negócio. Se não se aplicar, marca "Não aplicável" (o aviso sai, mas o Bizagi continua vazio).',
-    certificado: 'Indica a data do certificado de entrega (passa o negócio a Retail). Se não se aplicar, marca "Não aplicável".',
+    certificado: 'Indica a data do certificado de entrega (passa o negócio a Retail). Se não é Retail nosso (só fatura, entregue por outra concessão), marca "Só fatura / não aplicável": o aviso sai sem registar data.',
     atraso: 'Para cada negócio: entregue (com data, só matriculadas), reagendar para outro mês, ou "Não aplicável".',
   }[modo];
 
@@ -206,7 +206,7 @@ function Corpo({ grupo, email, onClose, onFeito }: Omit<Props, 'grupo'> & { grup
                     <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
                       <Checkbox checked={e?.acao === 'na'} aria-label={`Não aplicável: ${i.titulo}`}
                         onCheckedChange={v => set(i.id, v === true ? { acao: 'na', valor: '' } : null)} />
-                      Não aplicável
+                      {modo === 'certificado' ? 'Só fatura / não aplicável' : 'Não aplicável'}
                     </label>
                   )}
                 </div>
