@@ -14,6 +14,7 @@ import PainelPage from "./pages/PainelPage";
 import RetailsPage from "./pages/RetailsPage";
 import ProducaoPage from "./pages/ProducaoPage";
 import CarteiraPage from "./pages/CarteiraPage";
+import NegocioPage from "./pages/NegocioPage";
 import PendentesPage from "./pages/PendentesPage";
 import MultasPage from "./pages/MultasPage";
 import DadosPage from "./pages/DadosPage";
@@ -121,6 +122,7 @@ const App = () => (
               <Route path="/retails" element={tab('retails', <RetailsPage />)} />
               <Route path="/producao" element={tab('producao', <ProducaoPage />)} />
               <Route path="/carteira" element={tab('carteira', <CarteiraPage />)} />
+              <Route path="/negocio" element={tab('negocio', <NegocioPage />)} />
               <Route path="/end-of-term" element={tab('end-of-term', <EndOfTermPage />)} />
               <Route path="/pendentes" element={tab('pendentes', <PendentesPage />)} />
               {/* Kaizen: Leads CME, Multas e Escala como sub-tabs (cada um com a sua permissão). */}
