@@ -2861,7 +2861,7 @@ export type Database = {
         }[]
       }
       agenda_passar: {
-        Args: { p_email?: string | null; p_id: string; p_momento: string; p_nome: string }
+        Args: { p_email?: string; p_id: string; p_momento: string; p_nome: string }
         Returns: string
       }
       agenda_viaturas: {
