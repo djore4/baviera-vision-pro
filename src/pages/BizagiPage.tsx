@@ -1,0 +1,124 @@
+import { useMemo, useState } from 'react';
+import { Search } from 'lucide-react';
+import { useAuth } from '@/App';
+import { useData } from '@/contexts/DataContext';
+import { usePermissions } from '@/contexts/PermissionsContext';
+import { meuResp, nomeCurto, PRAZOS } from '@/lib/painel';
+import { linhasSemBizagi, porResponsavel, type UrgenciaBizagi } from '@/lib/bizagi';
+import { formatDate } from '@/lib/viaturas';
+import { chip } from '@/lib/chip';
+import { cn } from '@/lib/utils';
+import { Input } from '@/components/ui/input';
+
+/* ── Kaizen · Bizagi (Vendas VN) ──────────────────────────────────────────────
+ * Negócios com data de fecho e ainda sem número de processo Bizagi. Quem é comercial vê, por
+ * omissão, os seus; a chefia vê todos e a contagem por responsável. Só consulta: o número
+ * Bizagi regista-se no aviso do Diário ou no registo do negócio. Regras em lib/bizagi.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+const URG: Record<UrgenciaBizagi, { label: string; cls: string }> = {
+  atrasado: { label: `${PRAZOS.bizagiDias * 2}+ dias`, cls: 'bg-red-500/15 text-red-600' },
+  aviso: { label: `${PRAZOS.bizagiDias}+ dias`, cls: 'bg-amber-500/15 text-amber-600' },
+  recente: { label: 'Recente', cls: 'bg-muted text-muted-foreground' },
+};
+
+export default function BizagiPage() {
+  const { data } = useData();
+  const { session } = useAuth();
+  const { me, effectiveEmail } = usePermissions();
+  const [q, setQ] = useState('');
+  // undefined = por omissão (o próprio, se for comercial); null = todos.
+  const [respSel, setRespSel] = useState<string | null | undefined>(undefined);
+  const hoje = useMemo(() => new Date(), []);
+
+  const linhas = useMemo(() => linhasSemBizagi(data?.control ?? [], hoje), [data, hoje]);
+  const contagem = useMemo(() => porResponsavel(linhas), [linhas]);
+  const email = effectiveEmail ?? session?.user.email ?? null;
+  const eu = useMemo(
+    () => meuResp(nomeCurto(me?.nome, email) || email, (data?.control ?? []).map(r => r.resp)),
+    [me, email, data],
+  );
+  const resp = respSel === undefined ? eu : respSel;
+
+  const visiveis = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return linhas
+      .filter(l => !resp || l.r.resp.trim() === resp)
+      .filter(l => !t || `${l.r.cliente} ${l.r.enc} ${l.r.chas} ${l.r.model} ${l.r.version} ${l.r.resp}`.toLowerCase().includes(t));
+  }, [linhas, resp, q]);
+
+  if (!data) return <div className="grid h-96 place-items-center text-sm text-muted-foreground">A carregar os negócios…</div>;
+
+  const doEscopo = resp ? linhas.filter(l => l.r.resp.trim() === resp) : linhas;
+  const tile = (label: string, n: number, cls = '') => (
+    <div className="rounded-xl border bg-card p-3">
+      <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">{label}</p>
+      <p className={cn('mt-1 text-2xl font-black tabular-nums', cls)}>{n}</p>
+    </div>
+  );
+
+  return (
+    <div className="space-y-4 p-4 lg:p-6">
+      <div className="grid grid-cols-3 gap-2">
+        {tile('Sem Bizagi', doEscopo.length)}
+        {tile(`Há ${PRAZOS.bizagiDias}+ dias`, doEscopo.filter(l => l.urgencia !== 'recente').length, 'text-amber-600')}
+        {tile(`Há ${PRAZOS.bizagiDias * 2}+ dias`, doEscopo.filter(l => l.urgencia === 'atrasado').length, 'text-red-600')}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="mr-2 flex flex-wrap items-center gap-1" role="group" aria-label="Responsável">
+          <span className="mr-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Responsável</span>
+          <button className={chip(!resp)} onClick={() => setRespSel(null)}>Todos ({linhas.length})</button>
+          {contagem.map(c => (
+            <button key={c.resp} className={chip(resp === c.resp)} onClick={() => setRespSel(c.resp)}>
+              {c.resp}{c.resp === eu ? ' (eu)' : ''} ({c.n})
+            </button>
+          ))}
+          {eu && !contagem.some(c => c.resp === eu) && (
+            <button className={chip(resp === eu)} onClick={() => setRespSel(eu)}>{eu} (eu) (0)</button>
+          )}
+        </div>
+        <div className="relative ml-auto w-full sm:w-64">
+          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+          <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Cliente, ENC, chassis, modelo…" className="h-9 pl-8 text-xs" />
+        </div>
+      </div>
+
+      <div className="overflow-x-auto rounded-xl border bg-card">
+        <table className="w-full min-w-[760px] text-xs">
+          <thead>
+            <tr className="border-b text-left text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+              <th className="p-2.5">Resp.</th><th className="p-2.5">Cliente</th><th className="p-2.5">Viatura</th>
+              <th className="p-2.5">ENC</th><th className="p-2.5">Estado</th><th className="p-2.5">Data fecho</th>
+              <th className="p-2.5">Sem Bizagi há</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visiveis.map(({ r, dias, urgencia }) => (
+              <tr key={r.id ?? `${r.enc}-${r.chas}`} className="border-b last:border-0">
+                <td className="p-2.5 font-bold">{r.resp || '—'}</td>
+                <td className="p-2.5">{r.cliente || '—'}</td>
+                <td className="p-2.5">{[r.model, r.version].filter(Boolean).join(' ') || '—'}
+                  {r.chas.trim() && <span className="ml-1 text-muted-foreground">…{r.chas.trim().slice(-7)}</span>}</td>
+                <td className="p-2.5 tabular-nums">{r.enc.trim() || '—'}</td>
+                <td className="p-2.5">{r.status || '—'}</td>
+                <td className="p-2.5 tabular-nums">{formatDate(r.neg)}</td>
+                <td className="p-2.5">
+                  <span className="tabular-nums">{dias === 0 ? 'hoje' : `${dias} dia${dias === 1 ? '' : 's'}`}</span>
+                  {urgencia !== 'recente' && (
+                    <span className={cn('ml-2 rounded-md px-2 py-0.5 text-[10px] font-bold', URG[urgencia].cls)}>{URG[urgencia].label}</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {visiveis.length === 0 && (
+              <tr><td colSpan={7} className="p-6 text-center text-muted-foreground">
+                {linhas.length === 0 ? 'Todos os negócios fechados têm Bizagi.' : 'Sem negócios neste filtro.'}
+              </td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
