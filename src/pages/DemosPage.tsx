@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { toBlob } from 'html-to-image';
 import { useSearchParams } from 'react-router-dom';
-import DemosNav from '@/components/demos/DemosNav';
+import { DemosHeader } from '@/components/demos/DemosNav';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { client } from '@/clients';
 import { chassisCurto, formatMatricula, matriculaCompacta, pesquisaCorresponde } from '@/lib/viaturaFormat';
@@ -638,29 +638,12 @@ export default function DemosPage() {
 
   return (
     <div className="space-y-3 min-w-0 overflow-x-clip">
-      {/* Cabeçalho: só as ações (o título do parque repetia o nome do tab); o arquivo mantém o título */}
-      <DemosNav atual={vista} />
-      {(vista === 'vendidas' || podeAdicionar) && (
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        {/* Ações encostadas à esquerda: primeiro Adicionar viatura, depois Vendidas */}
-        <div className="flex flex-wrap items-center gap-2">
-          {podeAdicionar && vista === 'parque' && (
-            <button
-              onClick={() => setNovaOpen(true)}
-              className={btnPrimary}
-            >
-              <Plus className="h-3.5 w-3.5" /> Adicionar viatura
-            </button>
-          )}
-        </div>
-        {vista === 'vendidas' && (
-          <div>
-            <h2 className="text-xl font-black leading-tight">Viaturas vendidas</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">Arquivo: dados e preço cristalizados no momento da venda.</p>
-          </div>
-        )}
-      </div>
-      )}
+      {/* Cabeçalho comum às vistas Parque | Agenda | Vendidas (ver DemosNav). */}
+      <DemosHeader atual={vista} acoes={podeAdicionar && vista === 'parque' && (
+        <button onClick={() => setNovaOpen(true)} className={btnPrimary} aria-label="Adicionar viatura" title="Adicionar viatura">
+          <Plus className="h-3.5 w-3.5" /><span className="hidden sm:inline"> Adicionar viatura</span>
+        </button>
+      )} />
 
       {vista === 'vendidas' ? (
         <VendidasPanel onRepor={() => { void carregar(); }} />
