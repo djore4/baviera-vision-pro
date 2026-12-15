@@ -9,6 +9,7 @@ import { ComporMensagem, MensagensLista } from '@/components/painel/MensagensPai
 import { AcaoSheet } from '@/components/painel/AcaoSheet';
 import { BaixasRecentes } from '@/components/painel/BaixasRecentes';
 import { DetalheDia } from '@/components/painel/DetalheDia';
+import { LimparPendentes } from '@/components/painel/LimparPendentes';
 import { carregarEntradasParque, type EntradasParque } from '@/lib/lead-time-entrega';
 import { listNotifications, type Notification } from '@/lib/notifications';
 import { isRetailType } from '@/lib/viaturas';
@@ -61,6 +62,8 @@ export default function PainelPage() {
   const nome = nomeCurto(me?.nome, email) || email;
   const podeAbrirRegistos = canEdit('dados') || canEdit('database');
   const [acao, setAcao] = useState<AlertaItem | null>(null);
+  // Cartão em limpeza (administrador): guarda-se a regra para a lista acompanhar os dados recarregados.
+  const [limpar, setLimpar] = useState<RegraId | null>(null);
   // Quadrado do resumo selecionado: abre a lista por baixo e desloca a página até lá.
   const [tile, setTile] = useState<TileKey | null>(null);
   const detalheRef = useRef<HTMLElement>(null);
@@ -257,6 +260,7 @@ export default function PainelPage() {
             return (
               <AlertaCard key={g.regra.id} grupo={g} mostrarResp={!respFiltro}
                 onAbrir={setAcao}
+                onLimpar={isAdmin ? () => setLimpar(g.regra.id) : undefined}
                 destino={canView(d.tab) ? { path: d.path, label: d.label } : null} />
             );
           })}
@@ -275,6 +279,11 @@ export default function PainelPage() {
 
       <AcaoSheet item={acao} email={email} podeEditor={podeAbrirRegistos} onAbrirFicha={openEditor}
         onClose={() => setAcao(null)} onFeito={async () => { await Promise.all([refresh(), carregar()]); }} />
+
+      {isAdmin && (
+        <LimparPendentes grupo={limpar ? grupos.find(g => g.regra.id === limpar && g.itens.length > 0) ?? null : null}
+          email={email} onClose={() => setLimpar(null)} onFeito={async () => { await Promise.all([refresh(), carregar()]); }} />
+      )}
 
       {/* Regras sem nada a assinalar: uma linha, para não ocupar espaço. */}
       {comItens.length > 0 && emDia.length > 0 && (

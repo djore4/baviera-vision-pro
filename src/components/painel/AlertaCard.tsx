@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Award, BatteryCharging, CalendarClock, CalendarX2, ChevronRight, FileCheck2, FileWarning, Landmark, ParkingSquare, TrendingDown,
+  Award, BatteryCharging, CalendarClock, CalendarX2, ChevronRight, Eraser, FileCheck2, FileWarning, Landmark, ParkingSquare, TrendingDown,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -53,9 +53,11 @@ interface Props {
   /** Para onde "Abrir ›" leva (só se a pessoa tem acesso). */
   destino?: { path: string; label: string } | null;
   mostrarResp: boolean;
+  /** Só para o administrador: abre a limpeza em lote dos pendentes deste cartão. */
+  onLimpar?: () => void;
 }
 
-export function AlertaCard({ grupo, onAbrir, destino, mostrarResp }: Props) {
+export function AlertaCard({ grupo, onAbrir, destino, mostrarResp, onLimpar }: Props) {
   const { regra, itens, urgentes } = grupo;
   const [todos, setTodos] = useState(false);
   const Icon = REGRA_ICONS[regra.id];
@@ -113,18 +115,26 @@ export function AlertaCard({ grupo, onAbrir, destino, mostrarResp }: Props) {
         })}
       </ul>
 
-      {(itens.length > VISIVEIS || destino) && (
+      {(itens.length > VISIVEIS || destino || onLimpar) && (
         <footer className="mt-auto flex items-center justify-between border-t border-border/60 px-4 py-2 text-xs">
           {itens.length > VISIVEIS ? (
             <button type="button" onClick={() => setTodos(t => !t)} className="font-medium text-primary hover:underline">
               {todos ? 'Ver menos' : `Ver mais ${itens.length - VISIVEIS}`}
             </button>
           ) : <span />}
-          {destino && (
-            <Link to={destino.path} className="inline-flex items-center gap-0.5 font-medium text-muted-foreground hover:text-foreground">
-              {destino.label} <ChevronRight className="h-3 w-3" />
-            </Link>
-          )}
+          <span className="flex items-center gap-3">
+            {onLimpar && (
+              <button type="button" onClick={onLimpar} data-testid={`limpar-${regra.id}`} title="Limpar pendentes (administrador)"
+                className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground">
+                <Eraser className="h-3 w-3" /> Limpar
+              </button>
+            )}
+            {destino && (
+              <Link to={destino.path} className="inline-flex items-center gap-0.5 font-medium text-muted-foreground hover:text-foreground">
+                {destino.label} <ChevronRight className="h-3 w-3" />
+              </Link>
+            )}
+          </span>
         </footer>
       )}
     </section>

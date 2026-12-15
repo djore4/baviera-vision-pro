@@ -134,6 +134,8 @@ export interface AlertaItem {
   restam?: number;
   /** Rótulo livre à direita (p. ex. "−1.500 €"). */
   nota?: string;
+  /** Chave da baixa em painel_baixas: o id do registo ou, nos eventos de Demos/Stock, o id do evento. */
+  chave?: string;
 }
 
 export interface AlertaGrupo {
@@ -189,8 +191,24 @@ export interface ContextoPainel {
   resp: string | null;
 }
 
-/** Chave de uma baixa: a regra e o registo (control_records.id). */
-export const chaveBaixa = (regra: RegraId | string, recordId: string | undefined) => `${regra}:${recordId ?? ''}`;
+/** Chave de uma baixa: a regra e o registo (control_records.id) ou, nos eventos, o id do evento. */
+export const chaveBaixa = (regra: RegraId | string, chave: string | undefined) => `${regra}:${chave ?? ''}`;
+
+/** Como o administrador limpa os pendentes de cada regra:
+ *  - 'baixa': basta esconder o aviso (não há dado em falta que a app possa preencher);
+ *  - 'bizagi' / 'certificado' / 'atraso': pede o dado em falta (ou "não aplicável", com nota). */
+export type ModoLimpeza = 'baixa' | 'bizagi' | 'certificado' | 'atraso';
+export const MODO_LIMPEZA: Record<RegraId, ModoLimpeza> = {
+  'parque-sem-matricula': 'baixa',
+  'matriculado-sem-certificado': 'certificado',
+  'financiamento-bmw': 'baixa',
+  'sem-bizagi': 'bizagi',
+  'bev-lead-cme': 'baixa',
+  'entrega-atrasada': 'atraso',
+  'entrega-fim-mes': 'baixa',
+  'reducao-preco': 'baixa',
+  'premio-venda': 'baixa',
+};
 
 /** Último dia do mês previsto ('AAAA/MM'), ou null se o mês não estiver definido. */
 function fimDoMes(mes1: string): Date | null {
@@ -211,7 +229,7 @@ export function calcAlertas(control: ControlRecord[], ctx: ContextoPainel): Aler
 
   for (const r of meus) {
     const resp = r.resp || null;
-    const base = { resp, recordId: r.id, registo: r };
+    const base = { resp, recordId: r.id, registo: r, chave: r.id };
 
     // 1. Em parque, sem matrícula pedida (nem matriculada, nem email "matrícula pedida" recebido).
     if (emParque(r) && !r.mat.trim() && !r.matPedidaEm && !baixado('parque-sem-matricula', r)) {
@@ -225,7 +243,7 @@ export function calcAlertas(control: ControlRecord[], ctx: ContextoPainel): Aler
 
     // 2. Matriculada, em parque e sem certificado de entrega (data 298) há mais de N dias.
     //    O relógio é o mais recente entre a matrícula e a entrada em parque (só conta quando as duas coisas se verificam).
-    if (emParque(r) && r.mat.trim() && !r.date298) {
+    if (emParque(r) && r.mat.trim() && !r.date298 && !baixado('matriculado-sem-certificado', r)) {
       const datas = [r.dmat, entradaDe(r)].filter((d): d is Date => !!d);
       const ref = datas.length ? new Date(Math.max(...datas.map(d => d.getTime()))) : null;
       const dias = diasDesde(ref, hoje);
@@ -254,7 +272,7 @@ export function calcAlertas(control: ControlRecord[], ctx: ContextoPainel): Aler
     const diasNeg = diasDesde(r.neg, hoje);
     if (
       FECHADO.has(r.status) && !r.biz.trim() && r.neg && r.neg >= BIZAGI_DESDE &&
-      r.resp !== BIZAGI_RESP_EXCLUIDO && diasNeg !== null && diasNeg >= PRAZOS.bizagiDias
+      r.resp !== BIZAGI_RESP_EXCLUIDO && diasNeg !== null && diasNeg >= PRAZOS.bizagiDias && !baixado('sem-bizagi', r)
     ) {
       out['sem-bizagi'].push({
         ...base, id: `bizagi:${r.id ?? r.chas}`, regra: 'sem-bizagi',
@@ -311,18 +329,20 @@ export function calcAlertas(control: ControlRecord[], ctx: ContextoPainel): Aler
     const dias = diasDesde(new Date(e.created_at), hoje);
     if (dias === null) continue;
     const origem = e.origem === 'stock' ? 'Stock' : 'Demo';
-    if (e.tipo === 'preco_reducao' && dias < PRAZOS.reducaoPrecoDias) {
+    const chave = String(e.id);
+    const eventoBaixado = (regra: RegraId) => !!ctx.baixas?.has(chaveBaixa(regra, chave));
+    if (e.tipo === 'preco_reducao' && dias < PRAZOS.reducaoPrecoDias && !eventoBaixado('reducao-preco')) {
       const antes = e.valor_antes ?? 0, depois = e.valor_depois ?? 0;
       out['reducao-preco'].push({
-        id: `preco:${e.id}`, regra: 'reducao-preco', severidade: 'info', resp: null, dias,
+        id: `preco:${e.id}`, regra: 'reducao-preco', severidade: 'info', resp: null, dias, chave,
         titulo: e.descricao?.trim() || (e.origem === 'stock' ? 'Viatura de stock' : 'Demo'),
         detalhe: `${origem} · ${eur(antes)} → ${eur(depois)}`,
         nota: `−${eur(antes - depois)}`,
       });
     }
-    if (e.tipo === 'premio' && dias < PRAZOS.premioDias) {
+    if (e.tipo === 'premio' && dias < PRAZOS.premioDias && !eventoBaixado('premio-venda')) {
       out['premio-venda'].push({
-        id: `premio:${e.id}`, regra: 'premio-venda', severidade: 'info', resp: null, dias,
+        id: `premio:${e.id}`, regra: 'premio-venda', severidade: 'info', resp: null, dias, chave,
         titulo: e.descricao?.trim() || 'Demo',
         detalhe: e.valor_antes ? `Prémio ${eur(e.valor_antes)} → ${eur(e.valor_depois ?? 0)}` : `Prémio de ${eur(e.valor_depois ?? 0)}`,
         nota: eur(e.valor_depois ?? 0),
@@ -471,6 +491,7 @@ export async function carregarBaixas(): Promise<Baixa[]> {
 
 /** Dá baixa a um aviso: sai da lista de toda a equipa e fica registado quem e porquê. */
 export async function darBaixa(input: {
+  /** O id do registo (control_records.id) ou, nos eventos, o id do evento (ver AlertaItem.chave). */
   regra: RegraId; recordId: string; motivo: string; nota?: string; descricao?: string; email: string;
 }): Promise<void> {
   const { error } = await supabase.from('painel_baixas').insert({
@@ -491,7 +512,7 @@ export async function reporBaixa(id: number): Promise<void> {
 const MSG_RPC: Record<string, string> = {
   sem_acesso: 'Sem acesso ao Diário.',
   biz_invalido: 'Número Bizagi inválido.',
-  data_invalida: 'Data inválida (até 30 dias atrás, não no futuro).',
+  data_invalida: 'Data inválida (não no futuro; até 30 dias atrás, ou 2 anos para o administrador).',
   mes_invalido: 'Mês inválido.',
   registo_invalido: 'O registo mudou entretanto (já tem Bizagi, já foi entregue, ou não está matriculado). Atualiza a página.',
 };
