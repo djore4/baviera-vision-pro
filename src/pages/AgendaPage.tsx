@@ -25,7 +25,7 @@ import {
  * livres e pessoas da agenda sem carro (clicar num deles começa a reserva). A lista
  * de pessoas da agenda é gerida só pelo administrador (menu "Pessoas da agenda").
  * A grelha mostra uma linha por viatura ou uma linha por pessoa e, no topo, os dias
- * (fins de semana realçados) com slots de 1 hora das 9h às 20h. Clicar (ou arrastar)
+ * (fins de semana realçados) com slots de 1 hora das 9h às 19h. Clicar (ou arrastar)
  * em slots livres cria uma reserva; clicar numa reserva mostra os detalhes e deixa
  * passar a viatura a um colega ou devolvê-la. Ver src/lib/agenda.ts.
  * ──────────────────────────────────────────────────────────────────────────── */

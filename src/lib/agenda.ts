@@ -12,7 +12,7 @@ import { nomeCurto } from '@/lib/nome';
 
 export const AGENDA_LOCAL = 'Aveiro';
 export const HORA_INI = 9;
-export const HORA_FIM = 20;
+export const HORA_FIM = 19;
 export const SLOTS_DIA = HORA_FIM - HORA_INI;
 
 export type TipoReserva = 'interno' | 'cliente';

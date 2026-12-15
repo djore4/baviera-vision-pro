@@ -11,9 +11,9 @@ const d = (s: string) => new Date(s); // hora local
 const dias = (de: string, n: number) => Array.from({ length: n }, (_, i) => somaDias(d(de), i));
 
 describe('agenda: geometria', () => {
-  it('slots de 1h das 9h às 20h', () => {
+  it('slots de 1h das 9h às 19h', () => {
     expect(HORA_INI).toBe(9);
-    expect(SLOTS_DIA).toBe(11);
+    expect(SLOTS_DIA).toBe(10);
     expect(slotParaData(d('2027-01-04T15:30'), 2).getHours()).toBe(11);
   });
 
@@ -31,8 +31,8 @@ describe('agenda: geometria', () => {
   it('empréstimo de vários dias: corta ao horário visível de cada dia', () => {
     const s = segmentos(d('2027-01-04T17:00'), d('2027-01-06T10:00'), dias('2027-01-04', 7));
     expect(s).toEqual([
-      { dia: 0, de: 8, ate: 11, primeiro: true, ultimo: false },
-      { dia: 1, de: 0, ate: 11, primeiro: false, ultimo: false },
+      { dia: 0, de: 8, ate: 10, primeiro: true, ultimo: false },
+      { dia: 1, de: 0, ate: 10, primeiro: false, ultimo: false },
       { dia: 2, de: 0, ate: 1, primeiro: false, ultimo: true },
     ]);
   });
@@ -45,7 +45,7 @@ describe('agenda: geometria', () => {
   it('hora no dia e duração', () => {
     expect(horaNoDia(d('2027-01-04T08:59'))).toBeNull();
     expect(horaNoDia(d('2027-01-04T12:30'))).toBe(3.5);
-    expect(horaNoDia(d('2027-01-04T20:00'))).toBeNull();
+    expect(horaNoDia(d('2027-01-04T19:00'))).toBeNull();
     expect(duracao(d('2027-01-04T09:00'), d('2027-01-05T11:30'))).toBe('1d 2h 30min');
   });
 });
