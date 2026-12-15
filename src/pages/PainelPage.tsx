@@ -10,6 +10,7 @@ import { AcaoSheet } from '@/components/painel/AcaoSheet';
 import { BaixasRecentes } from '@/components/painel/BaixasRecentes';
 import { DetalheDia } from '@/components/painel/DetalheDia';
 import { LimparPendentes } from '@/components/painel/LimparPendentes';
+import { ResumoGrafico } from '@/components/painel/ResumoGrafico';
 import { carregarEntradasParque, type EntradasParque } from '@/lib/lead-time-entrega';
 import { listNotifications, type Notification } from '@/lib/notifications';
 import { isRetailType } from '@/lib/viaturas';
@@ -18,7 +19,7 @@ import { cn } from '@/lib/utils';
 import { carregarLeadsCme, type LeadsPorEnc } from '@/lib/leads-cme';
 import {
   calcAlertas, calcDetalheDia, calcResumoDia, carregarBaixas, carregarEventosPainel, chaveBaixa, mensagensDoPainel, meuResp, nomeCurto,
-  principaisTarefas, REGRAS, type AlertaItem, type Baixa, type EventoPainel, type RegraId, type TileKey,
+  principaisTarefas, REGRAS, ROTULO_CURTO, type AlertaItem, type Baixa, type EventoPainel, type RegraId, type TileKey,
 } from '@/lib/painel';
 
 /* ── Painel ──────────────────────────────────────────────────────────────────
@@ -124,10 +125,24 @@ export default function PainelPage() {
     [control, hoje, entradas, eventos, leadsCme, chavesBaixa, respFiltro]);
   const resumo = useMemo(() => calcResumoDia(control, hoje, respFiltro), [control, hoje, respFiltro]);
   const detalheDia = useMemo(() => calcDetalheDia(control, hoje, respFiltro), [control, hoje, respFiltro]);
-  const principais = useMemo(() => principaisTarefas(grupos), [grupos]);
+  // Filtro do gráfico resumo: as regras escolhidas (vazio = todas).
+  const [filtro, setFiltro] = useState<Set<RegraId>>(() => new Set());
+  const alternarFiltro = (id: RegraId) => setFiltro(prev => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  // Uma regra filtrada que deixou de ter pendências (p. ex. depois de limpar) não esconde as outras.
+  const filtroAtivo = useMemo(
+    () => new Set([...filtro].filter(id => grupos.some(g => g.regra.id === id && g.itens.length > 0))),
+    [filtro, grupos]);
+  const gruposVistos = useMemo(
+    () => (filtroAtivo.size ? grupos.filter(g => filtroAtivo.has(g.regra.id)) : grupos),
+    [grupos, filtroAtivo]);
+  const principais = useMemo(() => principaisTarefas(gruposVistos), [gruposVistos]);
   const mensagens = useMemo(() => mensagensDoPainel(notificacoes, email, canView), [notificacoes, email, canView]);
 
-  const comItens = grupos.filter(g => g.itens.length > 0);
+  const comItens = gruposVistos.filter(g => g.itens.length > 0);
   const emDia = grupos.filter(g => g.itens.length === 0);
   const urgentes = grupos.reduce((s, g) => s + g.urgentes, 0);
   const acionaveis = grupos.reduce((s, g) => s + g.itens.filter(i => i.severidade !== 'info').length, 0);
@@ -147,25 +162,27 @@ export default function PainelPage() {
 
   const dataLonga = hoje.toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' });
   // Cada quadrado desloca a página para a lista que está por trás do número.
-  const tiles: { key: TileKey; label: string; valor: number; icon: typeof Handshake; titulo: string; descricao: string }[] = [
-    { key: 'negocios', label: 'Negócios hoje', valor: resumo.negociosHoje, icon: Handshake, titulo: 'Negócios fechados hoje', descricao: 'Negócios que entraram em carteira hoje.' },
-    { key: 'matriculas', label: 'Matrículas hoje', valor: resumo.matriculasHoje, icon: FileSignature, titulo: 'Matrículas de hoje', descricao: 'Viaturas cuja matrícula tem data de hoje.' },
-    { key: 'entregas', label: 'Entregas hoje', valor: resumo.entregasHoje, icon: CalendarCheck, titulo: 'Entregas de hoje', descricao: 'Viaturas com certificado de entrega (retail) de hoje.' },
-    { key: 'parque', label: 'Em parque', valor: resumo.emParque, icon: ParkingSquare, titulo: 'Viaturas em parque', descricao: 'Em parque e ainda por entregar.' },
-    { key: 'carteira', label: 'Carteira', valor: resumo.carteira, icon: Briefcase, titulo: 'Carteira por entregar', descricao: 'Negócios fechados ainda por entregar, por mês previsto.' },
+  const tiles: { key: TileKey; label: string; dica: string; valor: number; icon: typeof Handshake; titulo: string; descricao: string }[] = [
+    { key: 'negocios', label: 'Negócios', dica: 'Negócios hoje', valor: resumo.negociosHoje, icon: Handshake, titulo: 'Negócios fechados hoje', descricao: 'Negócios que entraram em carteira hoje.' },
+    { key: 'matriculas', label: 'Matrículas', dica: 'Matrículas hoje', valor: resumo.matriculasHoje, icon: FileSignature, titulo: 'Matrículas de hoje', descricao: 'Viaturas cuja matrícula tem data de hoje.' },
+    { key: 'entregas', label: 'Entregas', dica: 'Entregas hoje', valor: resumo.entregasHoje, icon: CalendarCheck, titulo: 'Entregas de hoje', descricao: 'Viaturas com certificado de entrega (retail) de hoje.' },
+    { key: 'parque', label: 'Parque', dica: 'Em parque', valor: resumo.emParque, icon: ParkingSquare, titulo: 'Viaturas em parque', descricao: 'Em parque e ainda por entregar.' },
+    { key: 'carteira', label: 'Carteira', dica: 'Carteira por entregar', valor: resumo.carteira, icon: Briefcase, titulo: 'Carteira por entregar', descricao: 'Negócios fechados ainda por entregar, por mês previsto.' },
   ];
   const tileAtivo = tiles.find(t => t.key === tile) ?? null;
 
   return (
     <div className="mx-auto max-w-6xl space-y-4 animate-fade-in" data-testid="painel">
       {/* Cabeçalho do dia */}
-      <section className="relative overflow-hidden rounded-2xl bg-brand-dark p-5 text-white shadow-sm sm:p-6">
+      <section className="relative overflow-hidden rounded-2xl bg-brand-dark p-4 text-white shadow-sm sm:p-5">
         <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-brand-primary/30 blur-3xl" aria-hidden />
         <div className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-brand-primary/10 blur-3xl" aria-hidden />
-        <div className="relative flex flex-wrap items-start justify-between gap-4">
+        <div className="relative grid gap-4 lg:grid-cols-2 lg:gap-5">
+        <div className="min-w-0">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-xs font-medium uppercase tracking-wider text-white/60">{dataLonga}</p>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
+            <h1 className="mt-1 text-xl font-bold tracking-tight sm:text-2xl">
               {saudacao(hoje.getHours())}{nomeCurto(me?.nome, email) ? `, ${nomeCurto(me?.nome, email)}` : ''}
             </h1>
             <p className="mt-1.5 text-sm text-white/75" data-testid="painel-resumo">
@@ -190,22 +207,26 @@ export default function PainelPage() {
           </div>
         </div>
 
-        <div className="relative mt-5 grid grid-cols-2 gap-2 sm:grid-cols-5">
+        <div className="mt-4 grid grid-cols-3 gap-1.5 sm:grid-cols-5">
           {tiles.map(t => {
             const ativo = tile === t.key;
             return (
               <button key={t.key} type="button" onClick={() => escolherTile(t.key)} aria-pressed={ativo} aria-controls="painel-detalhe"
-                data-testid={`tile-${t.key}`} title={ativo ? 'Fechar a lista' : 'Ver a lista'}
+                data-testid={`tile-${t.key}`} title={`${t.dica}: ${ativo ? 'fechar a lista' : 'ver a lista'}`}
                 className={cn(
-                  'group rounded-xl border px-3 py-2.5 text-left backdrop-blur-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50',
+                  'group rounded-lg border px-2 py-1.5 text-left backdrop-blur-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50',
                   ativo ? 'border-white/50 bg-white/20' : 'border-white/10 bg-white/[0.07] hover:border-white/30 hover:bg-white/[0.14]')}>
-                <span className="flex items-center gap-1.5 text-[11px] font-medium text-white/60"><t.icon className="h-3.5 w-3.5" />{t.label}
-                  <ChevronDown className={cn('ml-auto h-3.5 w-3.5 transition-transform', ativo ? 'rotate-180 opacity-100' : 'opacity-0 group-hover:opacity-100')} />
+                <span className="flex items-center gap-1 text-[10px] font-medium leading-tight text-white/60"><t.icon className="h-3 w-3 shrink-0" /><span className="truncate">{t.label}</span>
+                  <ChevronDown className={cn('ml-auto h-3 w-3 shrink-0 transition-transform', ativo ? 'rotate-180 opacity-100' : 'opacity-0 group-hover:opacity-100')} />
                 </span>
-                <span className="mt-0.5 block text-2xl font-bold tabular-nums">{t.valor}</span>
+                <span className="block text-lg font-bold leading-tight tabular-nums">{t.valor}</span>
               </button>
             );
           })}
+        </div>
+        </div>
+
+        <ResumoGrafico grupos={grupos} selecao={filtroAtivo} onAlternar={alternarFiltro} onLimparFiltro={() => setFiltro(new Set())} />
         </div>
       </section>
 
@@ -214,9 +235,24 @@ export default function PainelPage() {
           mostrarResp={!respFiltro} onAbrir={podeAbrirRegistos ? openEditor : undefined} onFechar={() => setTile(null)} />
       )}
 
+      {filtroAtivo.size > 0 && (
+        <p className="flex flex-wrap items-center gap-1.5 px-1 text-xs text-muted-foreground" data-testid="painel-filtro">
+          A mostrar só:
+          {[...filtroAtivo].map(id => (
+            <button key={id} type="button" onClick={() => alternarFiltro(id)} title="Tirar este filtro"
+              className="rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary hover:bg-primary/20">{ROTULO_CURTO[id]} ×</button>
+          ))}
+          <button type="button" onClick={() => setFiltro(new Set())} className="font-medium underline-offset-2 hover:underline">ver tudo</button>
+        </p>
+      )}
+
+      {/* Em desktop, duas colunas que encaixam umas nas outras (alturas diferentes, sem buracos). */}
+      <div className="gap-3 lg:columns-2 [&>*]:mb-3 [&>*]:break-inside-avoid" data-testid="painel-colunas">
       {/* Mensagens da administração */}
-      <MensagensLista mensagens={mensagens} isAdmin={isAdmin} dispensadas={dispensadas}
-        onDispensar={dispensar} onApagada={id => setNotificacoes(prev => prev.filter(n => n.id !== id))} />
+      <div className="empty:hidden">
+        <MensagensLista mensagens={mensagens} isAdmin={isAdmin} dispensadas={dispensadas}
+          onDispensar={dispensar} onApagada={id => setNotificacoes(prev => prev.filter(n => n.id !== id))} />
+      </div>
 
       {/* Principais tarefas */}
       {principais.length > 0 && (
@@ -253,9 +289,7 @@ export default function PainelPage() {
       )}
 
       {/* Pendências e alertas, por regra */}
-      {comItens.length > 0 && (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          {comItens.map(g => {
+      {comItens.map(g => {
             const d = DESTINO[g.regra.id];
             return (
               <AlertaCard key={g.regra.id} grupo={g} mostrarResp={!respFiltro}
@@ -263,9 +297,7 @@ export default function PainelPage() {
                 onLimpar={isAdmin ? () => setLimpar(g.regra.id) : undefined}
                 destino={canView(d.tab) ? { path: d.path, label: d.label } : null} />
             );
-          })}
-        </div>
-      )}
+      })}
 
       {comItens.length === 0 && (
         <section className="grid place-items-center rounded-xl border border-dashed border-border bg-card/50 px-4 py-12 text-center">
@@ -274,6 +306,7 @@ export default function PainelPage() {
           <p className="text-sm text-muted-foreground">Nenhuma das regras de acompanhamento tem nada a assinalar.</p>
         </section>
       )}
+      </div>
 
       <BaixasRecentes baixas={baixas} email={email} isAdmin={isAdmin} onMudou={carregar} />
 

@@ -107,6 +107,19 @@ export const REGRAS: Record<RegraId, RegraDef> = {
   },
 };
 
+/** Nomes curtos das regras (gráfico resumo, filtros). */
+export const ROTULO_CURTO: Record<RegraId, string> = {
+  'parque-sem-matricula': 'Parque s/ matrícula',
+  'matriculado-sem-certificado': 'Sem certificado',
+  'financiamento-bmw': 'Financiamento BMW',
+  'sem-bizagi': 'Sem Bizagi',
+  'bev-lead-cme': 'Lead CME (BEV)',
+  'entrega-atrasada': 'Entrega em atraso',
+  'entrega-fim-mes': 'Entrega fim do mês',
+  'reducao-preco': 'Redução de PVP',
+  'premio-venda': 'Prémios de venda',
+};
+
 /** Ordem de apresentação dos grupos (o que exige ação primeiro, as notas informativas no fim). */
 export const ORDEM_REGRAS: RegraId[] = [
   'parque-sem-matricula', 'matriculado-sem-certificado', 'sem-bizagi', 'bev-lead-cme',
