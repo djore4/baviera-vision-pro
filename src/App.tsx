@@ -126,11 +126,12 @@ const App = () => (
               <Route path="/negocio" element={tab('negocio', <NegocioPage />)} />
               <Route path="/end-of-term" element={tab('end-of-term', <EndOfTermPage />)} />
               <Route path="/pendentes" element={tab('pendentes', <PendentesPage />)} />
-              {/* Kaizen: Bizagi, Leads CME, Multas e Escala como sub-tabs (cada um com a sua permissão). */}
+              {/* Kaizen: Bizagi, Leads CME, Multas, Escala e Performance como sub-tabs (cada um com a sua permissão). */}
               <Route path="/kaizen" element={<KaizenIndex />} />
               <Route path="/kaizen/bizagi" element={tab('bizagi', <KaizenLayout atual="bizagi"><BizagiPage /></KaizenLayout>)} />
               <Route path="/kaizen/leads-cme" element={tab('leads-cme', <KaizenLayout atual="leads-cme"><LeadsCmePage /></KaizenLayout>)} />
               <Route path="/kaizen/multas" element={tab('multas', <KaizenLayout atual="multas"><MultasPage /></KaizenLayout>)} />
+              <Route path="/kaizen/vendedores" element={tab('vendedores', <KaizenLayout atual="vendedores"><VendedoresPage /></KaizenLayout>)} />
               <Route path="/kaizen/escala" element={tab('escala', <KaizenLayout atual="escala"><EscalaPage /></KaizenLayout>)} />
               {Object.entries(KAIZEN_LEGACY_PATHS).map(([de, para]) => (
                 <Route key={de} path={de} element={<Navigate to={para} replace />} />
@@ -144,7 +145,6 @@ const App = () => (
               <Route path="/demos" element={<DemosRoute />} />
               <Route path="/agenda" element={tab('agenda', <AgendaPage />)} />
               <Route path="/objetivos" element={tab('objetivos', <ObjetivosPage />)} />
-              <Route path="/vendedores" element={tab('vendedores', <VendedoresPage />)} />
               <Route path="/lavagem" element={tab('lavagem', <LavagemPage />)} />
               <Route path="/instalacoes" element={tab('instalacoes', <InstalacoesPage />)} />
               <Route path="/produto" element={tab('produto', <ProdutoPage />)} />
