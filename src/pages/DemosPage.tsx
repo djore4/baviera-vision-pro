@@ -7,9 +7,11 @@ import { canonicalLocal, locaisDoPerfil, locaisDoGrupo } from '@/lib/locations';
 import {
   Search, X, MapPin, Gauge, Calendar, ExternalLink, Share2, Copy,
   ChevronUp, ChevronDown, ChevronsUpDown, RotateCcw, ImageOff,
-  Camera, Trash2, Loader2, Plus, Archive, Lock, LayoutGrid, Table2, SlidersHorizontal,
+  Camera, Trash2, Loader2, Plus, Lock, LayoutGrid, Table2, SlidersHorizontal,
 } from 'lucide-react';
 import { toBlob } from 'html-to-image';
+import { useSearchParams } from 'react-router-dom';
+import DemosNav from '@/components/demos/DemosNav';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { client } from '@/clients';
 import { chassisCurto, formatMatricula, matriculaCompacta, pesquisaCorresponde } from '@/lib/viaturaFormat';
@@ -343,7 +345,9 @@ export default function DemosPage() {
   // ('demos:precos', nas do seu local): a base de dados valida; aqui só se decide o que mostrar.
   const podeAdicionar = capabilities.demosGestao && (isAdmin || canEdit('demos:inserir-viaturas'));
   const podeArquivo = capabilities.demosGestao && (isAdmin || canEdit('demos:precos'));
-  const [vista, setVista] = useState<'parque' | 'vendidas'>('parque');
+  // Vista Parque ou Vendidas, pelo endereço (/demos?vista=vendidas): a barra DemosNav liga as vistas do tab.
+  const [searchParams] = useSearchParams();
+  const vista: 'parque' | 'vendidas' = podeArquivo && searchParams.get('vista') === 'vendidas' ? 'vendidas' : 'parque';
   // Reservar por 24 h ('demos:reservar', nas viaturas do seu local; a base de dados valida).
   const podeReservar = capabilities.demosReservas && (isAdmin || canEdit('demos:reservar'));
   const podeReservarRow = (r: Pick<Row, 'local'>) => {
@@ -635,7 +639,8 @@ export default function DemosPage() {
   return (
     <div className="space-y-3 min-w-0 overflow-x-clip">
       {/* Cabeçalho: só as ações (o título do parque repetia o nome do tab); o arquivo mantém o título */}
-      {(vista === 'vendidas' || podeArquivo || podeAdicionar) && (
+      <DemosNav atual={vista} />
+      {(vista === 'vendidas' || podeAdicionar) && (
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {/* Ações encostadas à esquerda: primeiro Adicionar viatura, depois Vendidas */}
         <div className="flex flex-wrap items-center gap-2">
@@ -645,14 +650,6 @@ export default function DemosPage() {
               className={btnPrimary}
             >
               <Plus className="h-3.5 w-3.5" /> Adicionar viatura
-            </button>
-          )}
-          {podeArquivo && (
-            <button
-              onClick={() => setVista(v => (v === 'vendidas' ? 'parque' : 'vendidas'))}
-              className={btnSecondary}
-            >
-              <Archive className="h-3.5 w-3.5" /> {vista === 'vendidas' ? 'Voltar ao parque' : 'Vendidas'}
             </button>
           )}
         </div>

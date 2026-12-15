@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 
 const { perm, rpc, toast, premiosDb, mobile } = vi.hoisted(() => ({ perm: { value: {} as Record<string, unknown> }, rpc: vi.fn(), toast: { success: vi.fn(), error: vi.fn() }, premiosDb: { rows: [] as unknown[] }, mobile: { value: false } }));
 
@@ -50,7 +51,7 @@ describe('tab Demos', () => {
   it('mostra as mesmas colunas a todos os perfis, sem grupos colapsáveis nem custo/margem', async () => {
     for (const p of [{}, { isAdmin: true, canEdit: () => true }]) {
       perfil({ ...p, me: { local: [] } }); // sem filtro de local: a coluna Local aparece
-      const { unmount } = render(<DemosPage />);
+      const { unmount } = render(<DemosPage />, { wrapper: MemoryRouter });
       await linha();
       const h = cabecalhos();
       for (const c of ['Local', 'Tipo / Marca', 'Modelo', 'Versão', 'Enc', 'Chassis', 'Matrícula', 'Data', 'Idade', 'Tipo', 'PVP', 'PVP Desc', 'PVP s/IVA']) expect(h, c).toContain(c);
@@ -63,7 +64,7 @@ describe('tab Demos', () => {
 
   it('quem não gere preços abre o cartão, sem a janela de preço', async () => {
     perfil();
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     fireEvent.click(await linha());
     expect(await screen.findAllByText('Decomposição de preço')).toBeTruthy();
     expect(screen.queryByText(/1\. Estrutura base/)).toBeNull();
@@ -71,7 +72,7 @@ describe('tab Demos', () => {
 
   it('o administrador abre a janela de preço ao clicar na linha, com a identificação e os economics', async () => {
     perfil({ isAdmin: true, canEdit: () => true });
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     fireEvent.click(await linha());
     expect(await screen.findByText(/0\. Identificação da viatura/)).toBeTruthy();
     expect(screen.getByText(/Desconto máximo · BEV · iX1, iX2/)).toBeTruthy();
@@ -81,7 +82,7 @@ describe('tab Demos', () => {
   it('com demos:precos só abre a janela nas viaturas do seu local; as outras abrem o cartão', async () => {
     perfil({ canEdit: (t: string) => t === 'demos:precos', me: { local: ['Aveiro'] } });
     dados.parque = [viatura(), viatura({ chassis: 'WBA0000000000002', modelo: 'i4', local: ['Porto'] })];
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     fireEvent.click((await screen.findAllByRole('button', { name: 'Todas' }))[0]); // limpa o filtro de local inicial
     fireEvent.click(await linha('iX1'));
     expect(await screen.findByText(/1\. Estrutura base/)).toBeTruthy();
@@ -93,7 +94,7 @@ describe('tab Demos', () => {
 
   it('sem a migração (capacidade ausente) ninguém abre a janela: só o cartão', async () => {
     perfil({ isAdmin: true, capabilities: { demosPrecos: false, demosGestao: false, demosReservas: false }, canEdit: () => true });
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     fireEvent.click(await linha());
     expect((await screen.findAllByText('Decomposição de preço')).length).toBeGreaterThan(0);
     expect(screen.queryByText(/1\. Estrutura base/)).toBeNull();
@@ -106,7 +107,7 @@ describe('tab Demos', () => {
       viatura({ chassis: 'W2', modelo: 'Série 3', estado_negocio: 'VU' }),
       viatura({ chassis: 'W3', modelo: 'R 1250', marca: ['BMW Motorrad'] }),
     ];
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
     expect(within(screen.getAllByRole('table')[0]).getAllByRole('row').filter(r => r.closest('tbody'))).toHaveLength(3);
     expect(screen.getByText('R 1250', { selector: 'td span.truncate' })).toBeTruthy();
@@ -119,7 +120,7 @@ describe('tab Demos: reserva de 24 h', () => {
   it('uma viatura reservada fica destacada para todos, sem coluna de reserva a quem não pode reservar', async () => {
     dados.parque = [viatura({ reserva_expira: futuro(), reserva_user: 'Chefe X' }), viatura({ chassis: 'W2', modelo: 'Série 3' })];
     perfil();
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
     const reservadas = document.querySelectorAll('tbody tr[data-reservada]');
     expect(reservadas).toHaveLength(1);
@@ -134,7 +135,7 @@ describe('tab Demos: reserva de 24 h', () => {
       if (fn === 'demos_reservar_viatura') return { data: { reserva_expira: futuro(), reserva_user: 'Chefe' }, error: null, args };
       return { data: null, error: null };
     });
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
     expect(cabecalhos()).toContain('Reserva');
     expect(document.querySelector('tbody tr[data-reservada]')).toBeNull();
@@ -149,7 +150,7 @@ describe('tab Demos: reserva de 24 h', () => {
 
   it('sem permissão (ou sem a migração) não há botão de reservar', async () => {
     perfil({ canEdit: (t: string) => t === 'demos:reservar', capabilities: { demosPrecos: true, demosGestao: true, demosReservas: false } });
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
     expect(screen.queryByRole('button', { name: /Reservar 24 h/ })).toBeNull();
   });
@@ -161,7 +162,7 @@ describe('tab Demos: cartões em telemóvel', () => {
     premiosDb.rows = [{ chassis: 'W2', premio: 100 }];
     dados.parque = [viatura(), viatura({ chassis: 'W2', modelo: 'Série 5', versao: '530e Touring', reserva_expira: futuro(), reserva_user: 'Chefe' })];
     perfil();
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     const cartoes = await screen.findByTestId('demos-cartoes');
     expect(within(cartoes).getAllByRole('article')).toHaveLength(2);
     expect(screen.queryByRole('table')).toBeNull();
@@ -181,7 +182,7 @@ describe('tab Demos: cartões em telemóvel', () => {
 
   it('no ecrã grande abre em tabela e também deixa escolher cartões', async () => {
     perfil();
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
     expect(screen.queryByTestId('demos-cartoes')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Cartões/ }));
@@ -192,7 +193,7 @@ describe('tab Demos: cartões em telemóvel', () => {
   it('em telemóvel os filtros ficam recolhidos (só a pesquisa à vista) e abrem em "Filtros"', async () => {
     mobile.value = true;
     perfil();
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await screen.findByTestId('demos-cartoes');
     expect(screen.getByLabelText('Pesquisar')).toBeTruthy();
     const conc = screen.getByText('Concessão');
@@ -209,7 +210,7 @@ describe('tab Demos: cartões em telemóvel', () => {
       viatura({ chassis: 'W3', modelo: 'Série 3' }),
     ];
     perfil();
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
     const modelos = () => Array.from(document.querySelectorAll('tbody td span.truncate')).map(e => e.textContent);
     expect(modelos()).toHaveLength(3);
@@ -223,20 +224,35 @@ describe('tab Demos: cartões em telemóvel', () => {
 });
 
 describe('tab Demos: botões e colunas fixas', () => {
-  it('os botões do topo ficam à esquerda: primeiro Adicionar viatura, depois Vendidas', async () => {
+  it('as vistas Parque | Agenda | Vendidas ficam numa barra; Adicionar viatura continua à esquerda', async () => {
     perfil({ canEdit: () => true, capabilities: { demosPrecos: true, demosGestao: true } });
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
+    const nav = screen.getByRole('navigation', { name: 'Vistas das demos' });
+    expect(within(nav).getAllByRole('link').map(l => l.textContent)).toEqual(['Parque', 'Agenda', 'Vendidas']);
+    expect(within(nav).getByRole('link', { name: 'Parque' })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getByRole('link', { name: 'Vendidas' })).toHaveAttribute('href', '/demos?vista=vendidas');
     const add = screen.getByRole('button', { name: /Adicionar viatura/ });
-    const vend = screen.getByRole('button', { name: /Vendidas/ });
-    expect(add.compareDocumentPosition(vend) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(add.parentElement?.className).not.toMatch(/ml-auto/);
+  });
+
+  it('sem gestão nem agenda, não há barra de vistas (só o parque)', async () => {
+    perfil({ canView: (t: string) => t === 'demos' });
+    render(<DemosPage />, { wrapper: MemoryRouter });
+    await linha();
+    expect(screen.queryByRole('navigation', { name: 'Vistas das demos' })).toBeNull();
+  });
+
+  it('?vista=vendidas abre o arquivo a quem gere preços', async () => {
+    perfil({ canEdit: () => true, capabilities: { demosPrecos: true, demosGestao: true } });
+    render(<MemoryRouter initialEntries={['/demos?vista=vendidas']}><DemosPage /></MemoryRouter>);
+    expect(await screen.findByRole('heading', { name: 'Viaturas vendidas' })).toBeInTheDocument();
   });
 
   it('em telemóvel a tabela congela por ordem: Modelo/Versão, Matrícula, PVP Desc e Comissão', async () => {
     mobile.value = true;
     perfil();
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     fireEvent.click(await screen.findByRole('button', { name: /Tabela/ }));
     await linha();
     const ths = within(screen.getByRole('table')).getAllByRole('columnheader').filter(h => h.textContent?.trim());
@@ -251,7 +267,7 @@ describe('tab Demos: botões e colunas fixas', () => {
 
   it('no ecrã grande ficam fixas só Local e Modelo, com a Versão em coluna própria', async () => {
     perfil({ me: { local: [] } });
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
     const ths = within(screen.getByRole('table')).getAllByRole('columnheader').filter(h => h.textContent?.trim());
     expect(ths.map(h => h.textContent?.replace(/\s+/g, ' ').trim())).toContain('Versão');
@@ -263,7 +279,7 @@ describe('tab Demos: pesquisa por matrícula', () => {
   it('a matrícula (guardada com hífenes, mostrada sem) encontra-se com ou sem hífenes', async () => {
     dados.parque = [viatura({ matricula: 'CH-99-AQ' }), viatura({ chassis: 'W2', modelo: 'Série 3', matricula: 'AA-11-BB' })];
     perfil();
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
     for (const q of ['CH99AQ', 'CH-99-AQ', 'ch 99 aq']) {
       fireEvent.change(screen.getByLabelText('Pesquisar'), { target: { value: q } });
@@ -278,7 +294,7 @@ describe('tab Demos: pesquisa por matrícula', () => {
 describe('tab Demos: comissão e prémio de venda', () => {
   it('mostra a comissão fixa do modelo (iX1 = X1 → 125 € + 25 BEV = 150 €) e não realça a linha sem prémio', async () => {
     perfil();
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
     expect(cabecalhos().some(h => h?.includes('Comissão'))).toBe(true);
     expect(screen.getByText('150 €')).toBeTruthy();
@@ -289,7 +305,7 @@ describe('tab Demos: comissão e prémio de venda', () => {
     premiosDb.rows = [{ chassis: 'W2', premio: 100 }];
     dados.parque = [viatura(), viatura({ chassis: 'W2', modelo: 'Série 5', versao: '530e Touring' })];
     perfil();
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha('Série 5');
     const realcadas = document.querySelectorAll('tbody tr[data-premio]');
     expect(realcadas).toHaveLength(1);
@@ -300,7 +316,7 @@ describe('tab Demos: comissão e prémio de venda', () => {
 
   it('o administrador define o prémio na janela da viatura', async () => {
     perfil({ isAdmin: true, canEdit: () => true });
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     fireEvent.click(await linha());
     const sec = await screen.findByTestId('premio-venda');
     expect(within(sec).getByLabelText('Prémio de venda')).toBeTruthy();
@@ -321,7 +337,7 @@ describe('tab Demos: filtros da Gestão VD (escolha única)', () => {
 
   it('Concessão, Tipo e Marca filtram e combinam; "Todas/Todos" repõe', async () => {
     perfil({ me: { local: [] } }); tres();
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
     expect(modelos().sort()).toEqual(['R 1250', 'i4', 'iX1']);
 
@@ -340,7 +356,7 @@ describe('tab Demos: filtros da Gestão VD (escolha única)', () => {
 
   it('a pesquisa combina com os filtros', async () => {
     perfil({ me: { local: [] } }); tres();
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
     fireEvent.click(grupo('Concessão').getByRole('button', { name: 'Porto' }));
     fireEvent.change(screen.getByLabelText('Pesquisar'), { target: { value: 'i4' } });
@@ -349,7 +365,7 @@ describe('tab Demos: filtros da Gestão VD (escolha única)', () => {
 
   it('abre na concessão do perfil quando é só uma', async () => {
     perfil({ me: { local: ['Porto'] } }); tres();
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha('i4');
     expect(grupo('Concessão').getByRole('button', { name: 'Porto' }).getAttribute('aria-pressed')).toBe('true');
     expect(modelos().sort()).toEqual(['R 1250', 'i4']);
@@ -357,14 +373,14 @@ describe('tab Demos: filtros da Gestão VD (escolha única)', () => {
 
   it('com várias concessões no perfil (ou nenhuma) abre em "Todas"', async () => {
     perfil({ me: { local: ['Porto', 'Gaia'] } }); tres();
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
     expect(grupo('Concessão').getByRole('button', { name: 'Todas' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('se a concessão do perfil não tem viaturas, passa a "Todas" em vez de uma tabela vazia', async () => {
     perfil({ me: { local: ['Gaia'] } }); tres();
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
     expect(grupo('Concessão').getByRole('button', { name: 'Todas' }).getAttribute('aria-pressed')).toBe('true');
     expect(modelos()).toHaveLength(3);
@@ -374,28 +390,28 @@ describe('tab Demos: filtros da Gestão VD (escolha única)', () => {
 describe('tab Demos: adicionar, arquivar e consultar vendidas', () => {
   it('"Adicionar viatura" só aparece a quem pode (inserir-viaturas) e com a migração', async () => {
     perfil({ me: { local: [] } });
-    const { unmount } = render(<DemosPage />);
+    const { unmount } = render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
     expect(screen.queryByRole('button', { name: /Adicionar viatura/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Vendidas/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Vendidas/ })).toBeNull();
     unmount();
 
     perfil({ me: { local: [] }, canEdit: (t: string) => t === 'demos:inserir-viaturas' });
-    const b = render(<DemosPage />);
+    const b = render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
     expect(screen.getByRole('button', { name: /Adicionar viatura/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Vendidas/ })).toBeNull(); // arquivo é de demos:precos
+    expect(screen.queryByRole('link', { name: /Vendidas/ })).toBeNull(); // arquivo é de demos:precos
     b.unmount();
 
     perfil({ me: { local: [] }, canEdit: (t: string) => t === 'demos:inserir-viaturas', capabilities: { demosPrecos: true, demosGestao: false, demosReservas: false } });
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
     expect(screen.queryByRole('button', { name: /Adicionar viatura/ })).toBeNull();
   });
 
   const abrirNova = async () => {
     perfil({ isAdmin: true, me: { local: [] }, canEdit: () => true });
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
     fireEvent.click(screen.getByRole('button', { name: /Adicionar viatura/ }));
     await screen.findByText(/0\. Identificação da viatura/);
@@ -460,7 +476,7 @@ describe('tab Demos: adicionar, arquivar e consultar vendidas', () => {
 
   it('arquivar: "Vendida (Arquivar)" confirma, arquiva e tira a viatura do parque', async () => {
     perfil({ isAdmin: true, me: { local: [] }, canEdit: () => true });
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     fireEvent.click(await linha());
     const confirmar = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     fireEvent.click(await screen.findByRole('button', { name: /Vendida \(Arquivar\)/ }));
@@ -476,7 +492,7 @@ describe('tab Demos: adicionar, arquivar e consultar vendidas', () => {
 
   it('arquivar: sem permissão, a base de dados recusa e a viatura fica', async () => {
     perfil({ isAdmin: true, me: { local: [] }, canEdit: () => true });
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     fireEvent.click(await linha());
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     rpc.mockImplementation(async (fn: string) => fn === 'demos_arquivar_viatura'
@@ -492,9 +508,9 @@ describe('tab Demos: adicionar, arquivar e consultar vendidas', () => {
       { id: 7, chassis: 'V7', matricula: 'AA00BB', modelo: 'iX1', versao: 'xDrive', encomenda: 'E1', local: ['Porto'], preco_final: 55000, data_venda: '2026-11-04T15:00:00Z', vendido_por: 'Rodrigo Silva' },
       { id: 8, chassis: 'V8', matricula: 'CC11DD', modelo: 'i4', versao: 'eDrive', encomenda: 'E2', local: ['Gaia'], preco_final: null, data_venda: null, vendido_por: null },
     ];
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
-    fireEvent.click(screen.getByRole('button', { name: /Vendidas/ }));
+    fireEvent.click(screen.getByRole('link', { name: /Vendidas/ }));
     expect(await screen.findByText('Rodrigo Silva')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Viaturas vendidas' })).toBeTruthy();
     expect(screen.getByText(/55\D?000,00/)).toBeTruthy();
@@ -509,16 +525,16 @@ describe('tab Demos: adicionar, arquivar e consultar vendidas', () => {
     expect(screen.queryByText('Rodrigo Silva')).toBeNull();
     const chamadas = rpc.mock.calls.filter(c => c[0] === 'demos_viaturas').length;
     expect(chamadas).toBeGreaterThanOrEqual(2); // o parque recarrega
-    fireEvent.click(screen.getByRole('button', { name: /Voltar ao parque/ }));
+    fireEvent.click(screen.getByRole('link', { name: 'Parque' }));
     expect(await linha()).toBeTruthy();
   });
 
   it('Vendidas: chassis repetido no parque → aviso claro', async () => {
     perfil({ isAdmin: true, me: { local: [] }, canEdit: () => true });
     dados.vendidas = [{ id: 7, chassis: 'V7', matricula: 'AA00BB', modelo: 'iX1', versao: 'x', encomenda: 'E1', local: ['Porto'], preco_final: 1, data_venda: null, vendido_por: null }];
-    render(<DemosPage />);
+    render(<DemosPage />, { wrapper: MemoryRouter });
     await linha();
-    fireEvent.click(screen.getByRole('button', { name: /Vendidas/ }));
+    fireEvent.click(screen.getByRole('link', { name: /Vendidas/ }));
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     rpc.mockImplementation(async (fn: string) => fn === 'demos_repor_viatura'
       ? { data: null, error: { code: '23505', message: 'x' } } : { data: fn === 'demos_vendidas' ? dados.vendidas : dados.parque, error: null });

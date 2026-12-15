@@ -51,7 +51,7 @@ import StockPage from "./pages/StockPage";
 import EscalaVuPage from "./pages/EscalaVuPage";
 import EndOfTermPage from "./pages/EndOfTermPage";
 import { EasterEggs } from "@/components/EasterEggs";
-import { PermissionsProvider, RequireTab } from "@/contexts/PermissionsContext";
+import { PermissionsProvider, RequireTab, usePermissions } from "@/contexts/PermissionsContext";
 import { ProspecProvider } from "@/contexts/ProspecContext";
 import { useEffect, useState, createContext, useContext } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -90,6 +90,13 @@ const tab = (key: string, node: React.ReactNode) => (
   <RequireTab tab={key}><AppLayout>{node}</AppLayout></RequireTab>
 );
 
+/* Tab Demos: quem só tem a vista Agenda (sem o Parque) vai direto para ela. */
+function DemosRoute() {
+  const { canView } = usePermissions();
+  if (!canView('demos') && canView('agenda')) return <Navigate to="/agenda" replace />;
+  return tab('demos', <DemosPage />);
+}
+
 const App = () => (
   <ThemeProvider attribute="class" defaultTheme="light" enableSystem disableTransitionOnChange>
   <SeasonProvider>
@@ -123,7 +130,7 @@ const App = () => (
               <Route path="/leads-cme" element={tab('leads-cme', <LeadsCmePage />)} />
               <Route path="/dados" element={tab('dados', <DadosPage />)} />
               <Route path="/database" element={tab('database', <DatabasePage />)} />
-              <Route path="/demos" element={tab('demos', <DemosPage />)} />
+              <Route path="/demos" element={<DemosRoute />} />
               <Route path="/agenda" element={tab('agenda', <AgendaPage />)} />
               <Route path="/objetivos" element={tab('objetivos', <ObjetivosPage />)} />
               <Route path="/vendedores" element={tab('vendedores', <VendedoresPage />)} />
