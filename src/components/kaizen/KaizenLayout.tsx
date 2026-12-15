@@ -2,6 +2,7 @@ import { Navigate } from 'react-router-dom';
 import { SubTabsHeader, SubTabsNav } from '@/components/SubTabs';
 import { CalendarDays, Coins, FileWarning, Users, Zap, type LucideIcon } from 'lucide-react';
 import { usePermissions } from '@/contexts/PermissionsContext';
+import { useResumoLeadsCme } from '@/hooks/useKaizen';
 import { KAIZEN_TAB_KEYS, TABS } from '@/lib/permissions';
 
 /* ── Kaizen (Vendas VN) ───────────────────────────────────────────────────────
@@ -25,9 +26,14 @@ const DESCRICAO: Record<string, string> = {
  *  aparece sempre, para o topo ter sempre a mesma forma. */
 export function KaizenNav({ atual, className }: { atual: string; className?: string }) {
   const { canView } = usePermissions();
+  // Leads CME atrasadas: o mesmo contador do item KAIZEN na barra lateral, para se ver de que sub-tab vem.
+  const atrasadas = useResumoLeadsCme()?.atrasada ?? 0;
+  const badgeDe = (k: string) => (k === 'leads-cme' && atrasadas > 0
+    ? { badge: atrasadas, badgeTitulo: `${atrasadas} lead${atrasadas === 1 ? '' : 's'} CME atrasada${atrasadas === 1 ? '' : 's'}` }
+    : {});
   const itens = KAIZEN_TAB_KEYS.map(k => TABS.find(t => t.key === k))
     .filter((t): t is NonNullable<typeof t> => !!t && (canView(t.key) || t.key === atual))
-    .map(t => ({ key: t.key, label: t.label, to: t.path, Icone: KAIZEN_ICONS[t.key] }));
+    .map(t => ({ key: t.key, label: t.label, to: t.path, Icone: KAIZEN_ICONS[t.key], ...badgeDe(t.key) }));
   return <SubTabsNav label="Kaizen" itens={itens} atual={atual} className={className} />;
 }
 

@@ -87,6 +87,22 @@ describe('Kaizen: página', () => {
     expect(screen.getByText('conteúdo')).toBeTruthy();
   });
 
+  it('o sub-tab Leads CME mostra o mesmo contador de atrasadas que o item KAIZEN', () => {
+    visiveis = new Set(['bizagi', 'leads-cme']);
+    atrasadas = 3;
+    render(<MemoryRouter><KaizenLayout atual="bizagi">x</KaizenLayout></MemoryRouter>);
+    const nav = screen.getByRole('navigation', { name: 'Kaizen' });
+    const leads = within(nav).getByText('Leads CME').closest('a')!;
+    expect(within(leads).getByLabelText('3 leads CME atrasadas').textContent).toBe('3');
+    expect(within(nav).getByText('Bizagi').closest('a')!.textContent).toBe('Bizagi');
+  });
+
+  it('sem atrasadas não há contador no sub-tab', () => {
+    visiveis = new Set(['leads-cme']);
+    render(<MemoryRouter><KaizenLayout atual="leads-cme">x</KaizenLayout></MemoryRouter>);
+    expect(screen.getByRole('navigation', { name: 'Kaizen' }).textContent).toBe('Leads CME');
+  });
+
   it('o seletor mostra Bizagi | Leads CME | Multas | Escala | Performance, por esta ordem, a quem vê os cinco', () => {
     visiveis = new Set(['bizagi', 'leads-cme', 'multas', 'escala', 'vendedores']);
     render(<MemoryRouter><KaizenLayout atual="escala">x</KaizenLayout></MemoryRouter>);

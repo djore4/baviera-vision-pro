@@ -5,7 +5,8 @@ import { cn } from '@/lib/utils';
 
 /* ── Seletor de sub-tabs ──────────────────────────────────────────────────────
  * Um só desenho para escolher sub-tabs/vistas dentro de um tab (Kaizen, Demos): botões
- * segmentados com ícone, o atual a azul. SubTabsHeader junta o seletor, uma linha de
+ * segmentados com ícone, o atual a azul, e o contador vermelho do sub-tab quando há
+ * pendências (o mesmo que aparece no item do tab na barra lateral). SubTabsHeader junta o seletor, uma linha de
  * descrição e as ações à direita, com o mesmo espaço por cima em todos os tabs (afasta o
  * seletor da barra do topo e da grinalda que pende dela). Altura fixa (h-8): o conteúdo
  * começa sempre à mesma altura ao trocar de sub-tab.
@@ -16,6 +17,9 @@ export interface SubTabItem {
   label: string;
   to: string;
   Icone?: LucideIcon;
+  /** Contador vermelho (o mesmo do item na barra lateral); 0 ou ausente = sem contador. */
+  badge?: number;
+  badgeTitulo?: string;
 }
 
 export function SubTabsNav({ label, itens, atual, className }: {
@@ -23,13 +27,19 @@ export function SubTabsNav({ label, itens, atual, className }: {
 }) {
   return (
     <nav aria-label={label} className={cn('flex h-8 w-fit min-w-0 shrink-0 overflow-hidden rounded-md border bg-card', className)}>
-      {itens.map(({ key, label: texto, to, Icone }) => {
+      {itens.map(({ key, label: texto, to, Icone, badge, badgeTitulo }) => {
         const ativo = key === atual;
         return (
           <Link key={key} to={to} aria-current={ativo ? 'page' : undefined}
             className={cn('inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold transition-colors sm:px-3',
               ativo ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
             {Icone && <Icone className="h-3.5 w-3.5" />}{texto}
+            {!!badge && badge > 0 && (
+              <span className="rounded-full bg-destructive px-1.5 py-0.5 text-[10px] font-semibold leading-none text-destructive-foreground"
+                title={badgeTitulo} aria-label={badgeTitulo ?? String(badge)}>
+                {badge}
+              </span>
+            )}
           </Link>
         );
       })}
