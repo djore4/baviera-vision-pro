@@ -7,9 +7,11 @@ import { canonicalLocal, locaisDoPerfil, locaisDoGrupo } from '@/lib/locations';
 import {
   Search, X, MapPin, Gauge, Calendar, ExternalLink, Share2, Copy,
   ChevronUp, ChevronDown, ChevronsUpDown, RotateCcw, ImageOff,
-  Camera, Trash2, Loader2, Plus, Archive, Lock, LayoutGrid, Table2, SlidersHorizontal,
+  Camera, Trash2, Loader2, Plus, Lock, LayoutGrid, Table2, SlidersHorizontal,
 } from 'lucide-react';
 import { toBlob } from 'html-to-image';
+import { useSearchParams } from 'react-router-dom';
+import { DemosHeader } from '@/components/demos/DemosNav';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { client } from '@/clients';
 import { chassisCurto, formatMatricula, matriculaCompacta, pesquisaCorresponde } from '@/lib/viaturaFormat';
@@ -343,7 +345,9 @@ export default function DemosPage() {
   // ('demos:precos', nas do seu local): a base de dados valida; aqui só se decide o que mostrar.
   const podeAdicionar = capabilities.demosGestao && (isAdmin || canEdit('demos:inserir-viaturas'));
   const podeArquivo = capabilities.demosGestao && (isAdmin || canEdit('demos:precos'));
-  const [vista, setVista] = useState<'parque' | 'vendidas'>('parque');
+  // Vista Parque ou Vendidas, pelo endereço (/demos?vista=vendidas): a barra DemosNav liga as vistas do tab.
+  const [searchParams] = useSearchParams();
+  const vista: 'parque' | 'vendidas' = podeArquivo && searchParams.get('vista') === 'vendidas' ? 'vendidas' : 'parque';
   // Reservar por 24 h ('demos:reservar', nas viaturas do seu local; a base de dados valida).
   const podeReservar = capabilities.demosReservas && (isAdmin || canEdit('demos:reservar'));
   const podeReservarRow = (r: Pick<Row, 'local'>) => {
@@ -375,7 +379,13 @@ export default function DemosPage() {
   const [search, setSearch] = useState('');
   // Filtros de escolha única (Concessão, Tipo, Marca), como na Gestão VD da Sales Force.
   // Por defeito, o parque abre na concessão do perfil (escolhida em Utilizadores), se for só uma.
-  const [fLocal, setFLocal] = useState<string>(() => concessaoInicial(locaisDoPerfil(me?.local)));
+  // Concessão pré-selecionada: o local da pessoa (o admin abre em Aveiro). Acompanha o perfil enquanto
+  // ele carrega (ou muda, em "ver como") até a pessoa escolher outra concessão à mão.
+  const concessaoPerfil = concessaoInicial(locaisDoPerfil(me?.local), isAdmin);
+  const [fLocal, setFLocalEstado] = useState<string>(concessaoPerfil);
+  const localEscolhido = useRef(false);
+  const setFLocal = useCallback((v: string) => { localEscolhido.current = true; setFLocalEstado(v); }, []);
+  useEffect(() => { if (!localEscolhido.current) setFLocalEstado(concessaoPerfil); }, [concessaoPerfil]);
   const [fTipo, setFTipo] = useState<string>(TODOS);
   const [fMarca, setFMarca] = useState<string>(TODAS);
   const [fModelos, setFModelos] = useState<Set<string>>(new Set());
@@ -438,12 +448,26 @@ export default function DemosPage() {
   useEffect(() => {
     if (localInit.current || rows.length === 0) return;
     localInit.current = true;
-    setFLocal(prev => (prev === TODAS || locais.includes(prev) ? prev : TODAS));
+    setFLocalEstado(prev => (prev === TODAS || locais.includes(prev) ? prev : TODAS));
   }, [rows, locais]);
 
   const viewRows = useMemo(() => rows.map(r => ({ ...r, _premio: premios[r.chassis] ?? 0 })), [rows, premios]);
   const selected = selectedChassis ? viewRows.find(r => r.chassis === selectedChassis) ?? null : null;
   const precosRow = precosChassis ? viewRows.find(r => r.chassis === precosChassis) ?? null : null;
+
+  // Ligação direta a uma viatura (/demos?chassis=…, ex.: aviso de revisão de preço): abre-a uma vez,
+  // no editor de preços para quem os gere, senão no cartão. Viatura já vendida/inexistente: nada.
+  const chassisLink = searchParams.get('chassis');
+  const linkAberto = useRef<string | null>(null);
+  useEffect(() => {
+    if (!chassisLink || vista !== 'parque' || loading || linkAberto.current === chassisLink) return;
+    linkAberto.current = chassisLink;
+    const r = rows.find(x => x.chassis === chassisLink);
+    if (!r) return;
+    if (podeGerirPrecos(r)) setPrecosChassis(r.chassis); else setSelectedChassis(r.chassis);
+    // podeGerirPrecos muda a cada render; o ref garante que só se abre uma vez por ligação.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chassisLink, vista, loading, rows]);
 
   // Preços gravados: atualiza a linha em memória (a base de dados já tem os valores novos).
   const handlePrecosSaved = (chassis: string, changed: Partial<PricingInputs>) => {
@@ -634,36 +658,12 @@ export default function DemosPage() {
 
   return (
     <div className="space-y-3 min-w-0 overflow-x-clip">
-      {/* Cabeçalho: só as ações (o título do parque repetia o nome do tab); o arquivo mantém o título */}
-      {(vista === 'vendidas' || podeArquivo || podeAdicionar) && (
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        {/* Ações encostadas à esquerda: primeiro Adicionar viatura, depois Vendidas */}
-        <div className="flex flex-wrap items-center gap-2">
-          {podeAdicionar && vista === 'parque' && (
-            <button
-              onClick={() => setNovaOpen(true)}
-              className={btnPrimary}
-            >
-              <Plus className="h-3.5 w-3.5" /> Adicionar viatura
-            </button>
-          )}
-          {podeArquivo && (
-            <button
-              onClick={() => setVista(v => (v === 'vendidas' ? 'parque' : 'vendidas'))}
-              className={btnSecondary}
-            >
-              <Archive className="h-3.5 w-3.5" /> {vista === 'vendidas' ? 'Voltar ao parque' : 'Vendidas'}
-            </button>
-          )}
-        </div>
-        {vista === 'vendidas' && (
-          <div>
-            <h2 className="text-xl font-black leading-tight">Viaturas vendidas</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">Arquivo: dados e preço cristalizados no momento da venda.</p>
-          </div>
-        )}
-      </div>
-      )}
+      {/* Cabeçalho comum às vistas Parque | Agenda | Vendidas (ver DemosNav). */}
+      <DemosHeader atual={vista} acoes={podeAdicionar && vista === 'parque' && (
+        <button onClick={() => setNovaOpen(true)} className={btnPrimary} aria-label="Adicionar viatura" title="Adicionar viatura">
+          <Plus className="h-3.5 w-3.5" /><span className="hidden sm:inline"> Adicionar viatura</span>
+        </button>
+      )} />
 
       {vista === 'vendidas' ? (
         <VendidasPanel onRepor={() => { void carregar(); }} />

@@ -1,9 +1,9 @@
 import { Link, useLocation } from 'react-router-dom';
-import { BarChart3, TrendingUp, Briefcase, Menu, X, Database, CalendarDays, CalendarClock, CalendarRange, Filter, Calculator, Users, Droplets, Building2, Package, UserCog, Archive, Target, Car, CarFront, ClipboardList, Handshake, Lightbulb, ScrollText, Sparkles, ChevronDown, Coins, ShieldCheck, CreditCard, LayoutDashboard, Zap, Wrench, Gauge, type LucideIcon } from 'lucide-react';
+import { BarChart3, TrendingUp, Briefcase, Menu, X, Database, CalendarDays, CalendarClock, CalendarRange, Filter, Calculator, Users, Droplets, Building2, Package, UserCog, Archive, Target, Car, CarFront, ClipboardList, Handshake, Lightbulb, ScrollText, Sparkles, ChevronDown, ShieldCheck, CreditCard, LayoutDashboard, Wrench, Gauge, type LucideIcon } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { useProspec } from '@/contexts/ProspecContext';
-import { AREAS, TABS, ARCHIVED_TAB_KEYS, KAIZEN, isKaizenTab, navAreaFor, type TabDef } from '@/lib/permissions';
+import { AREAS, TABS, ARCHIVED_TAB_KEYS, KAIZEN, isKaizenTab, navAreaFor, navTabOf, veNoMenu, type TabDef } from '@/lib/permissions';
 import { useResumoLeadsCme } from '@/hooks/useKaizen';
 import { useState, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
@@ -73,7 +73,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   // do primeiro deles que a pessoa vê; cada um continua com a sua permissão.
   const sections = AREAS
     .map(area => {
-      const visiveis = TABS.filter(t => navAreaFor(t, canView) === area.key && !ARCHIVED.has(t.key) && canView(t.key));
+      const visiveis = TABS.filter(t => navAreaFor(t, canView) === area.key && !ARCHIVED.has(t.key) && veNoMenu(t, canView));
       const items: TabDef[] = [];
       for (const t of visiveis) {
         if (!isKaizenTab(t.key)) items.push(t);
@@ -104,7 +104,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       return next;
     });
   };
-  const activeTab = TABS.find(t => t.path === location.pathname);
+  // Uma vista (ex.: /agenda) acende o item do tab pai (Demos).
+  const rotaTab = TABS.find(t => t.path === location.pathname);
+  const activeTab = rotaTab ? navTabOf(rotaTab) : undefined;
   const activeArea = activeTab ? navAreaFor(activeTab, canView) : null;
 
   // Easter egg: clicar no logo várias vezes seguidas faz "vrum".
@@ -177,8 +179,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 </button>
                 {isOpen && items.map(item => {
                   const active = item.key === KAIZEN.key
-                    ? location.pathname.startsWith(`${KAIZEN.path}/`)
-                    : location.pathname === item.path;
+                    ? !!activeTab && isKaizenTab(activeTab.key)
+                    : activeTab?.key === item.key;
                   const Icon = TAB_ICONS[item.key];
                   const badge = item.key === 'prospecao' && prospecOverdue > 0 ? prospecOverdue
                     : item.key === KAIZEN.key && kaizenAtrasadas > 0 ? kaizenAtrasadas

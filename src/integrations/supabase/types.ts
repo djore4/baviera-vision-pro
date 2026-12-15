@@ -1106,6 +1106,31 @@ export type Database = {
         }
         Relationships: []
       }
+      demos_avisos_preco: {
+        Row: {
+          avisado_em: string
+          chassis: string
+          idade_dias: number
+          marco: number
+          notification_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          avisado_em?: string
+          chassis: string
+          idade_dias: number
+          marco: number
+          notification_id?: string | null
+        }
+        Update: {
+          avisado_em?: string
+          chassis?: string
+          idade_dias?: number
+          marco?: number
+          notification_id?: string | null
+        }
+        Relationships: []
+      }
       demos_premios: {
         Row: {
           chassis: string
@@ -2900,10 +2925,12 @@ export type Database = {
       app_locais: { Args: Record<PropertyKey, never>; Returns: string[] }
       can_write_excel_file: { Args: { p_name: string }; Returns: boolean }
       demos_arquivar_viatura: { Args: { p_chassis: string }; Returns: number }
+      demos_avisos_revisao_preco: { Args: { p_hoje?: string }; Returns: number }
       demos_calc_stats: { Args: { p_inputs: Json; p_stats: Json }; Returns: Json }
       demos_criar_viatura: { Args: { p: Json }; Returns: Json }
       demos_editar_viatura: { Args: { p: Json; p_chassis: string }; Returns: Json }
       demos_gravar_precos: { Args: { p_chassis: string; p_inputs: Json }; Returns: Json }
+      demos_link: { Args: { p_chassis: string }; Returns: string }
       demos_repor_viatura: { Args: { p_id: number }; Returns: string }
       demos_reservar_viatura: { Args: { p_chassis: string; p_libertar?: boolean }; Returns: Json }
       demos_validar_inputs: { Args: { p_inputs: Json }; Returns: undefined }

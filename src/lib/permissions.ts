@@ -42,6 +42,10 @@ export interface TabDef {
   /* Tab de acesso restrito: visível/acessível apenas a administradores,
    * independentemente da matriz de funções. Ver PermissionsContext.access(). */
   adminOnly?: boolean;
+  /* Vista de outro tab: não tem item próprio na barra lateral, aparece dentro do tab pai
+   * (navegação por vistas) e o item do pai mostra-se a quem vê qualquer um dos dois. Continua
+   * a ter chave própria na matriz de permissões. Ex.: a Agenda é uma vista do tab Demos. */
+  navParent?: string;
 }
 
 /* Registo único de todos os tabs (fonte de verdade para nav e matriz).
@@ -78,7 +82,8 @@ const ALL_TABS: TabDef[] = [
   { key: 'demos', label: 'Demos', path: '/demos', area: 'vn' },
   // Agenda das demos de Aveiro: utilizações internas e empréstimos a clientes, por hora (tabela
   // agenda_demos). 'view': consulta; 'edit': cria, altera e apaga reservas (RLS: migração agenda_demos).
-  { key: 'agenda', label: 'Agenda', path: '/agenda', area: 'vn' },
+  // É uma vista do tab Demos (Parque | Agenda | Vendidas), com permissão própria na matriz.
+  { key: 'agenda', label: 'Demos · Agenda', path: '/agenda', area: 'vn', navParent: 'demos' },
   // ── Vendas VU (em desenvolvimento) ──────────────────────────────────────────
   { key: 'wip', label: 'WIP', path: '/wip', area: 'vu' },
   { key: 'funil-vu', label: 'Funil', path: '/funil-vu', area: 'vu' },
@@ -136,6 +141,13 @@ export function navAreaFor(tab: TabDef, canView: (key: string) => boolean): Area
   const seesOtherVn = TABS.some(t => t.area === 'vn' && t.key !== tab.key && t.key !== 'painel' && canView(t.key));
   return seesVu && !seesOtherVn ? 'vu' : tab.area;
 }
+
+/* Tab que representa `tab` na barra lateral: o pai, se for uma vista de outro tab. */
+export const navTabOf = (tab: TabDef): TabDef => (tab.navParent && TABS.find(t => t.key === tab.navParent)) || tab;
+
+/* O item de um tab aparece na barra lateral a quem vê o tab ou alguma das suas vistas. */
+export const veNoMenu = (tab: TabDef, canView: (key: string) => boolean): boolean =>
+  !tab.navParent && (canView(tab.key) || TABS.some(t => t.navParent === tab.key && canView(t.key)));
 
 /* ── Kaizen ────────────────────────────────────────────────────────────────────
  * Agrupador de navegação, NÃO de permissão: não é chave da matriz nem da RLS. Mostra-se
