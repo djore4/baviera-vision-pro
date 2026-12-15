@@ -12,7 +12,6 @@ import { ViewAsBanner } from '@/components/ViewAsBanner';
 import { UserMenu } from '@/components/UserMenu';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { NotificationBell } from '@/components/NotificationBell';
-import { CartaoGoReminder } from '@/components/CartaoGoReminder';
 import { client } from '@/clients';
 import { Garland } from '@/components/season/Garland';
 import { useSeason } from '@/components/season/SeasonProvider';
@@ -250,7 +249,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         </main>
       </div>
       <InstallBanner />
-      <CartaoGoReminder />
     </div>
   );
 }

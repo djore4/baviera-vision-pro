@@ -142,7 +142,9 @@ export default function PainelPage() {
   const principais = useMemo(() => principaisTarefas(gruposVistos), [gruposVistos]);
   const mensagens = useMemo(() => mensagensDoPainel(notificacoes, email, canView), [notificacoes, email, canView]);
 
-  const comItens = gruposVistos.filter(g => g.itens.length > 0);
+  const temPendencias = grupos.some(g => g.itens.length > 0);
+  // Os cartões só aparecem para os temas escolhidos no gráfico (o resumo já está no gráfico).
+  const comItens = filtroAtivo.size ? gruposVistos.filter(g => g.itens.length > 0) : [];
   const emDia = grupos.filter(g => g.itens.length === 0);
   const urgentes = grupos.reduce((s, g) => s + g.urgentes, 0);
   const acionaveis = grupos.reduce((s, g) => s + g.itens.filter(i => i.severidade !== 'info').length, 0);
@@ -299,7 +301,7 @@ export default function PainelPage() {
             );
       })}
 
-      {comItens.length === 0 && (
+      {!temPendencias && (
         <section className="grid place-items-center rounded-xl border border-dashed border-border bg-card/50 px-4 py-12 text-center">
           <span className="grid h-12 w-12 place-items-center rounded-full bg-emerald-500/10 text-emerald-600"><Sparkles className="h-6 w-6" /></span>
           <p className="mt-3 text-base font-semibold">Sem pendências</p>
@@ -319,7 +321,7 @@ export default function PainelPage() {
       )}
 
       {/* Regras sem nada a assinalar: uma linha, para não ocupar espaço. */}
-      {comItens.length > 0 && emDia.length > 0 && (
+      {temPendencias && emDia.length > 0 && (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-muted-foreground" data-testid="painel-em-dia">
           <span className="inline-flex items-center gap-1 font-medium text-emerald-600"><CheckCircle2 className="h-3.5 w-3.5" /> Em dia:</span>
           {emDia.map(g => <span key={g.regra.id}>{g.regra.titulo}</span>)}

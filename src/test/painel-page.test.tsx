@@ -54,6 +54,11 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 import PainelPage from '@/pages/PainelPage';
 
 const montar = () => render(<MemoryRouter><PainelPage /></MemoryRouter>);
+/** Os cartões só aparecem para o tema escolhido no gráfico resumo. */
+const abrir = async (id: string) => {
+  fireEvent.click(await screen.findByTestId(`grafico-${id}`));
+  return screen.getByTestId(`alerta-${id}`);
+};
 
 beforeEach(() => {
   openEditor.mockReset(); createNotification.mockClear(); darBaixa.mockClear(); registarBizagi.mockClear(); registarEntrega.mockClear();
@@ -73,19 +78,21 @@ describe('Painel', () => {
     montar();
     // Primeiro e último nome (não o email nem o nome do meio).
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(/Ana Costa$/);
-    // "Os meus (AC)": parque + financiamento; o Bizagi é do ZZ e não aparece.
-    expect(screen.getByTestId('alerta-parque-sem-matricula')).toBeInTheDocument();
-    expect(screen.getByTestId('alerta-financiamento-bmw')).toBeInTheDocument();
-    // O Bizagi do ZZ (Série 5) não aparece; só o meu (X7).
-    expect(screen.getByTestId('alerta-sem-bizagi')).toHaveTextContent('X7');
-    expect(screen.getByTestId('alerta-sem-bizagi')).not.toHaveTextContent('Série 5');
+    // Sem tema escolhido não há cartões: o resumo está no gráfico.
+    expect(screen.queryByTestId('alerta-sem-bizagi')).not.toBeInTheDocument();
+    // "Os meus (AC)": parque + financiamento; o Bizagi do ZZ (Série 5) não aparece, só o meu (X7).
+    expect(screen.getByTestId('grafico-parque-sem-matricula')).toBeInTheDocument();
+    expect(screen.getByTestId('grafico-financiamento-bmw')).toBeInTheDocument();
+    const biz = await abrir('sem-bizagi');
+    expect(biz).toHaveTextContent('X7');
+    expect(biz).not.toHaveTextContent('Série 5');
   });
 
   it('"Toda a equipa" mostra também os de outros comerciais', async () => {
     montar();
     await screen.findByTestId('painel');
     fireEvent.change(screen.getByLabelText('Ver'), { target: { value: 'equipa' } });
-    expect(screen.getByTestId('alerta-sem-bizagi')).toHaveTextContent('Série 5');
+    expect(await abrir('sem-bizagi')).toHaveTextContent('Série 5');
   });
 
   it('os quadrados do resumo deslocam a página, no próprio Painel, para a lista respetiva', async () => {
@@ -108,7 +115,7 @@ describe('Painel', () => {
 
   it('numa viatura em parque sem matrícula, o passo seguinte é pedi-la por email (sem precisar do editor)', async () => {
     montar();
-    const cartao = await screen.findByTestId('alerta-parque-sem-matricula');
+    const cartao = await abrir('parque-sem-matricula');
     fireEvent.click(within(cartao).getByRole('button', { name: /iX1/ }));
     const link = await screen.findByRole('link', { name: /Pedir matrícula por email/ });
     expect(link.getAttribute('href')).toMatch(/^mailto:.+subject=Pedido%20de%20matr/);
@@ -121,7 +128,7 @@ describe('Painel', () => {
 
   it('BEV sem chassis: dar baixa da Lead CME aberta', async () => {
     montar();
-    const cartao = await screen.findByTestId('alerta-bev-lead-cme');
+    const cartao = await abrir('bev-lead-cme');
     fireEvent.click(within(cartao).getByRole('button', { name: /iX3/ }));
     fireEvent.change(await screen.findByLabelText('Nota (opcional)'), { target: { value: 'Lead 123' } });
     fireEvent.click(screen.getByRole('button', { name: /Lead CME aberta — dar baixa/ }));
@@ -130,14 +137,14 @@ describe('Painel', () => {
 
   it('sem Bizagi: regista o número no próprio painel', async () => {
     montar();
-    const cartao = await screen.findByTestId('alerta-sem-bizagi');
+    const cartao = await abrir('sem-bizagi');
     fireEvent.click(within(cartao).getByRole('button', { name: /X7/ }));
     fireEvent.change(await screen.findByLabelText('Nº Bizagi'), { target: { value: 'BZ-77' } });
     fireEvent.click(screen.getByRole('button', { name: /Guardar nº Bizagi/ }));
     await waitFor(() => expect(registarBizagi).toHaveBeenCalledWith(CONTROL.find(r => r.model === 'X7')!.id, 'BZ-77'));
   });
 
-  it('o gráfico resumo filtra os cartões pela regra escolhida (e volta a mostrar tudo)', async () => {
+  it('o gráfico resumo abre os cartões dos temas escolhidos (e fecha-os)', async () => {
     montar();
     const g = await screen.findByTestId('painel-grafico');
     expect(within(g).getByTestId('grafico-sem-bizagi')).toHaveTextContent('1');
@@ -150,20 +157,21 @@ describe('Painel', () => {
     fireEvent.click(within(g).getByTestId('grafico-parque-sem-matricula'));
     expect(screen.getByTestId('alerta-parque-sem-matricula')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('grafico-limpar-filtro'));
-    expect(screen.getByTestId('alerta-financiamento-bmw')).toBeInTheDocument();
+    expect(screen.queryByTestId('alerta-sem-bizagi')).not.toBeInTheDocument();
+    expect(screen.getByTestId('painel-prioridades')).toHaveTextContent('iX1');
     expect(screen.queryByTestId('painel-filtro')).not.toBeInTheDocument();
   });
 
   it('matriculada sem certificado: só o administrador pode prosseguir sem data (só fatura)', async () => {
     CONTROL.push(rec({ resp: 'AC', week198: '12P', mat: 'BV-22-VR', dmat: dia(30), model: 'Série 2', cliente: 'Venda BPS' }));
     const { unmount } = montar();
-    fireEvent.click(within(await screen.findByTestId('alerta-matriculado-sem-certificado')).getByRole('button', { name: /Série 2/ }));
+    fireEvent.click(within(await abrir('matriculado-sem-certificado')).getByRole('button', { name: /Série 2/ }));
     await screen.findByRole('button', { name: /Registar entrega/ });
     expect(screen.queryByTestId('acao-so-fatura')).not.toBeInTheDocument();
     unmount();
     ADMIN = true;
     montar();
-    fireEvent.click(within(await screen.findByTestId('alerta-matriculado-sem-certificado')).getByRole('button', { name: /Série 2/ }));
+    fireEvent.click(within(await abrir('matriculado-sem-certificado')).getByRole('button', { name: /Série 2/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Só fatura — prosseguir sem data/ }));
     await waitFor(() => expect(darBaixa).toHaveBeenCalledWith(expect.objectContaining({ regra: 'matriculado-sem-certificado', motivo: 'so-fatura' })));
     expect(registarEntrega).not.toHaveBeenCalled();
@@ -171,19 +179,21 @@ describe('Painel', () => {
 
   it('só o administrador vê "Limpar" nos cartões', async () => {
     const { unmount } = montar();
-    await screen.findByTestId('alerta-financiamento-bmw');
+    await abrir('financiamento-bmw');
     expect(screen.queryByTestId('limpar-financiamento-bmw')).not.toBeInTheDocument();
     unmount();
     ADMIN = true;
     montar();
-    expect(await screen.findByTestId('limpar-financiamento-bmw')).toBeInTheDocument();
+    await abrir('financiamento-bmw');
+    expect(screen.getByTestId('limpar-financiamento-bmw')).toBeInTheDocument();
   });
 
   it('administrador: limpa em lote os avisos sem dado a preencher (baixa "limpo-admin")', async () => {
     ADMIN = true;
     CONTROL.push(rec({ resp: 'AC', fin: '', model: 'X5', cliente: 'Sara' }));
     montar();
-    fireEvent.click(await screen.findByTestId('limpar-financiamento-bmw'));
+    await abrir('financiamento-bmw');
+    fireEvent.click(screen.getByTestId('limpar-financiamento-bmw'));
     const dlg = await screen.findByTestId('limpar-pendentes');
     fireEvent.click(within(dlg).getByLabelText('Selecionar todos'));
     fireEvent.click(within(dlg).getByRole('button', { name: /^Limpar 2/ }));
@@ -196,6 +206,7 @@ describe('Painel', () => {
     montar();
     await screen.findByTestId('painel');
     fireEvent.change(screen.getByLabelText('Ver'), { target: { value: 'equipa' } });
+    await abrir('sem-bizagi');
     fireEvent.click(screen.getByTestId('limpar-sem-bizagi'));
     const dlg = await screen.findByTestId('limpar-pendentes');
     fireEvent.change(within(dlg).getByLabelText(/Nº Bizagi de X7/), { target: { value: 'BZ-1' } });

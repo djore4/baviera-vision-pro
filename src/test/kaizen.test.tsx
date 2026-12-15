@@ -20,7 +20,6 @@ vi.mock('@/components/NotificationBell', () => ({ NotificationBell: () => null }
 vi.mock('@/components/UserMenu', () => ({ UserMenu: () => null }));
 vi.mock('@/components/ViewAsBanner', () => ({ ViewAsBanner: () => null }));
 vi.mock('@/components/InstallBanner', () => ({ InstallBanner: () => null }));
-vi.mock('@/components/CartaoGoReminder', () => ({ CartaoGoReminder: () => null }));
 
 import { AppLayout } from '@/components/AppLayout';
 import { KaizenIndex, KaizenLayout } from '@/components/kaizen/KaizenLayout';
