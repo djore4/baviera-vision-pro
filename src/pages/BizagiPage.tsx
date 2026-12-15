@@ -9,10 +9,11 @@ import { formatDate } from '@/lib/viaturas';
 import { chip } from '@/lib/chip';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
+import { GraficoBizagi } from '@/components/kaizen/GraficoBizagi';
 
 /* ── Kaizen · Bizagi (Vendas VN) ──────────────────────────────────────────────
  * Negócios com data de fecho e ainda sem número de processo Bizagi. Quem é comercial vê, por
- * omissão, os seus; a chefia vê todos e a contagem por responsável. Só consulta: o número
+ * omissão, os seus; a chefia vê todos e o gráfico por responsável (clicar numa barra filtra). Só consulta: o número
  * Bizagi regista-se no aviso do Diário ou no registo do negócio. Regras em lib/bizagi.
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -65,18 +66,14 @@ export default function BizagiPage() {
         {tile(`Há ${PRAZOS.bizagiDias * 2}+ dias`, doEscopo.filter(l => l.urgencia === 'atrasado').length, 'text-red-600')}
       </div>
 
+      <GraficoBizagi dados={contagem} selecionado={resp} eu={eu} onSelect={setRespSel} />
+
       <div className="flex flex-wrap items-center gap-2">
         <div className="mr-2 flex flex-wrap items-center gap-1" role="group" aria-label="Responsável">
           <span className="mr-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Responsável</span>
           <button className={chip(!resp)} onClick={() => setRespSel(null)}>Todos ({linhas.length})</button>
-          {contagem.map(c => (
-            <button key={c.resp} className={chip(resp === c.resp)} onClick={() => setRespSel(c.resp)}>
-              {c.resp}{c.resp === eu ? ' (eu)' : ''} ({c.n})
-            </button>
-          ))}
-          {eu && !contagem.some(c => c.resp === eu) && (
-            <button className={chip(resp === eu)} onClick={() => setRespSel(eu)}>{eu} (eu) (0)</button>
-          )}
+          {eu && <button className={chip(resp === eu)} onClick={() => setRespSel(eu)}>Os meus ({contagem.find(c => c.resp === eu)?.n ?? 0})</button>}
+          {resp && resp !== eu && <button className={chip(true)} onClick={() => setRespSel(null)}>{resp} ✕</button>}
         </div>
         <div className="relative ml-auto w-full sm:w-64">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
