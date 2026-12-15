@@ -1,8 +1,8 @@
-import { Link, Navigate } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
+import { SubTabsHeader, SubTabsNav } from '@/components/SubTabs';
 import { CalendarDays, Coins, FileWarning, Users, Zap, type LucideIcon } from 'lucide-react';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { KAIZEN_TAB_KEYS, TABS } from '@/lib/permissions';
-import { cn } from '@/lib/utils';
 
 /* ── Kaizen (Vendas VN) ───────────────────────────────────────────────────────
  * O que é preciso controlar de perto e é lateral à operação: Bizagi, Leads CME,
@@ -20,41 +20,22 @@ const DESCRICAO: Record<string, string> = {
   escala: 'Escala mensal da equipa VN: stand, apoio, folgas e férias.',
 };
 
-/** Seletor dos sub-tabs do Kaizen (Bizagi | Leads CME | Multas | Escala | Performance), com o mesmo desenho do
- *  seletor de vistas das Demos. Só mostra os sub-tabs a que a pessoa tem acesso; o atual
+/** Seletor dos sub-tabs do Kaizen (Bizagi | Leads CME | Multas | Escala | Performance): o mesmo
+ *  SubTabsNav das Demos. Só mostra os sub-tabs a que a pessoa tem acesso; o atual
  *  aparece sempre, para o topo ter sempre a mesma forma. */
 export function KaizenNav({ atual, className }: { atual: string; className?: string }) {
   const { canView } = usePermissions();
-  const subs = KAIZEN_TAB_KEYS.map(k => TABS.find(t => t.key === k))
-    .filter((t): t is NonNullable<typeof t> => !!t && (canView(t.key) || t.key === atual));
-  return (
-    <nav aria-label="Kaizen" className={cn('flex h-8 w-fit min-w-0 shrink-0 overflow-hidden rounded-md border bg-card', className)}>
-      {subs.map(t => {
-        const Icone = KAIZEN_ICONS[t.key];
-        const ativo = t.key === atual;
-        return (
-          <Link key={t.key} to={t.path} aria-current={ativo ? 'page' : undefined}
-            className={cn('inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold transition-colors sm:px-3',
-              ativo ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
-            {Icone && <Icone className="h-3.5 w-3.5" />}{t.label}
-          </Link>
-        );
-      })}
-    </nav>
-  );
+  const itens = KAIZEN_TAB_KEYS.map(k => TABS.find(t => t.key === k))
+    .filter((t): t is NonNullable<typeof t> => !!t && (canView(t.key) || t.key === atual))
+    .map(t => ({ key: t.key, label: t.label, to: t.path, Icone: KAIZEN_ICONS[t.key] }));
+  return <SubTabsNav label="Kaizen" itens={itens} atual={atual} className={className} />;
 }
 
 /** Moldura do Kaizen à volta de um sub-tab: seletor dos sub-tabs e o conteúdo. */
 export function KaizenLayout({ atual, children }: { atual: string; children: React.ReactNode }) {
   return (
     <div className="space-y-3">
-      <div className="space-y-3 px-4 pt-4 lg:px-6">
-        <header className="flex h-8 items-center gap-3">
-          <h1 className="sr-only">Kaizen</h1>
-          <KaizenNav atual={atual} />
-          <p className="hidden min-w-0 flex-1 truncate text-xs text-muted-foreground md:block">{DESCRICAO[atual]}</p>
-        </header>
-      </div>
+      <SubTabsHeader className="px-4 lg:px-6" titulo="Kaizen" nav={<KaizenNav atual={atual} />} descricao={DESCRICAO[atual]} />
       <div>{children}</div>
     </div>
   );
