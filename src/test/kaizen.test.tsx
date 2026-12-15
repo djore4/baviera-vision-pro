@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Navigate, Route, Routes } from 'react-router-dom';
 import type { ControlRecord } from '@/types/data';
 
@@ -80,11 +80,22 @@ describe('Kaizen: página', () => {
   it('mostra só os sub-tabs e indicadores a que a pessoa tem acesso', () => {
     visiveis = new Set(['multas', 'escala']);
     render(<MemoryRouter><KaizenLayout atual="multas">conteúdo</KaizenLayout></MemoryRouter>);
-    expect(screen.getByRole('navigation', { name: 'Kaizen' }).textContent).toBe('MultasEscala');
+    const nav = screen.getByRole('navigation', { name: 'Kaizen' });
+    expect(nav.textContent).toBe('MultasEscala');
+    expect(within(nav).getByText('Multas').closest('a')?.getAttribute('aria-current')).toBe('page');
+    expect(within(nav).getByText('Escala').closest('a')?.getAttribute('aria-current')).toBeNull();
     expect(screen.queryByText('Leads CME atrasadas')).toBeNull();
     expect(screen.getByText('Multas do ciclo')).toBeTruthy();
     expect(screen.getByText(/FS \(férias\)/)).toBeTruthy();
     expect(screen.getByText('conteúdo')).toBeTruthy();
+  });
+
+  it('o seletor mostra Leads CME | Multas | Escala, por esta ordem, a quem vê os três', () => {
+    visiveis = new Set(['leads-cme', 'multas', 'escala']);
+    render(<MemoryRouter><KaizenLayout atual="escala">x</KaizenLayout></MemoryRouter>);
+    const links = within(screen.getByRole('navigation', { name: 'Kaizen' })).getAllByRole('link');
+    expect(links.map(a => a.textContent)).toEqual(['Leads CME', 'Multas', 'Escala']);
+    expect(links.map(a => a.getAttribute('href'))).toEqual(['/kaizen/leads-cme', '/kaizen/multas', '/kaizen/escala']);
   });
 
   it('/kaizen abre o primeiro sub-tab acessível', () => {

@@ -1,5 +1,5 @@
 import { Link, Navigate } from 'react-router-dom';
-import { CalendarDays, Coins, Gauge, Zap, type LucideIcon } from 'lucide-react';
+import { CalendarDays, Coins, Zap, type LucideIcon } from 'lucide-react';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { useEscalaHoje, useResumoLeadsCme, useResumoMultas } from '@/hooks/useKaizen';
 import { KAIZEN_TAB_KEYS, TABS } from '@/lib/permissions';
@@ -70,37 +70,48 @@ function Resumo({ atual }: { atual: string }) {
   return <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">{cards}</div>;
 }
 
-/** Moldura do Kaizen à volta de um sub-tab: título, indicadores e navegação entre sub-tabs. */
-export function KaizenLayout({ atual, children }: { atual: string; children: React.ReactNode }) {
-  const { canView } = usePermissions();
-  const subs = KAIZEN_TAB_KEYS.map(k => TABS.find(t => t.key === k)).filter((t): t is NonNullable<typeof t> => !!t && canView(t.key));
+/* Descrição de cada sub-tab, ao lado do seletor (como no cabeçalho das Demos). */
+const DESCRICAO: Record<string, string> = {
+  'leads-cme': 'BEV em carteira e abertura da lead CME (wallbox BMW).',
+  multas: 'Multas de equipa do ciclo em curso.',
+  escala: 'Escala mensal da equipa VN: stand, apoio, folgas e férias.',
+};
 
+/** Seletor dos sub-tabs do Kaizen (Leads CME | Multas | Escala), com o mesmo desenho do
+ *  seletor de vistas das Demos. Só mostra os sub-tabs a que a pessoa tem acesso; o atual
+ *  aparece sempre, para o topo ter sempre a mesma forma. */
+export function KaizenNav({ atual, className }: { atual: string; className?: string }) {
+  const { canView } = usePermissions();
+  const subs = KAIZEN_TAB_KEYS.map(k => TABS.find(t => t.key === k))
+    .filter((t): t is NonNullable<typeof t> => !!t && (canView(t.key) || t.key === atual));
+  return (
+    <nav aria-label="Kaizen" className={cn('flex h-8 w-fit min-w-0 shrink-0 overflow-hidden rounded-md border bg-card', className)}>
+      {subs.map(t => {
+        const Icone = KAIZEN_ICONS[t.key];
+        const ativo = t.key === atual;
+        return (
+          <Link key={t.key} to={t.path} aria-current={ativo ? 'page' : undefined}
+            className={cn('inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold transition-colors sm:px-3',
+              ativo ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
+            {Icone && <Icone className="h-3.5 w-3.5" />}{t.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** Moldura do Kaizen à volta de um sub-tab: seletor dos sub-tabs, indicadores e o conteúdo. */
+export function KaizenLayout({ atual, children }: { atual: string; children: React.ReactNode }) {
   return (
     <div className="space-y-3">
       <div className="space-y-3 px-4 pt-4 lg:px-6">
-        <div className="flex items-center gap-2">
-          <Gauge className="h-5 w-5 text-primary" />
-          <h1 className="text-lg font-black">Kaizen</h1>
-          <span className="text-xs text-muted-foreground">· o que se controla de perto</span>
-        </div>
+        <header className="flex h-8 items-center gap-3">
+          <h1 className="sr-only">Kaizen</h1>
+          <KaizenNav atual={atual} />
+          <p className="hidden min-w-0 flex-1 truncate text-xs text-muted-foreground md:block">{DESCRICAO[atual]}</p>
+        </header>
         <Resumo atual={atual} />
-        {subs.length > 1 && (
-          <nav className="flex gap-1 border-b border-border" aria-label="Kaizen">
-            {subs.map(t => {
-              const Icon = KAIZEN_ICONS[t.key];
-              const ativo = t.key === atual;
-              return (
-                <Link key={t.key} to={t.path} aria-current={ativo ? 'page' : undefined}
-                  className={cn(
-                    '-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors',
-                    ativo ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
-                  )}>
-                  {Icon && <Icon className="h-4 w-4" />}{t.label}
-                </Link>
-              );
-            })}
-          </nav>
-        )}
       </div>
       <div>{children}</div>
     </div>
