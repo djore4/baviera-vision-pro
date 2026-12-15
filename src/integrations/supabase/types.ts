@@ -57,6 +57,28 @@ export type Database = {
         }
         Relationships: []
       }
+      agenda_pessoas: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          email: string
+          nome: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          email: string
+          nome: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          email?: string
+          nome?: string
+        }
+        Relationships: []
+      }
       angariacoes_vu: {
         Row: {
           angar: string | null

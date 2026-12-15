@@ -11,10 +11,10 @@ const d = (s: string) => new Date(s); // hora local
 const dias = (de: string, n: number) => Array.from({ length: n }, (_, i) => somaDias(d(de), i));
 
 describe('agenda: geometria', () => {
-  it('slots de 1h das 8h às 20h', () => {
-    expect(HORA_INI).toBe(8);
-    expect(SLOTS_DIA).toBe(12);
-    expect(slotParaData(d('2027-01-04T15:30'), 2).getHours()).toBe(10);
+  it('slots de 1h das 9h às 20h', () => {
+    expect(HORA_INI).toBe(9);
+    expect(SLOTS_DIA).toBe(11);
+    expect(slotParaData(d('2027-01-04T15:30'), 2).getHours()).toBe(11);
   });
 
   it('semana começa à segunda; sábado e domingo são fim de semana', () => {
@@ -25,15 +25,15 @@ describe('agenda: geometria', () => {
 
   it('reserva dentro do dia: um segmento com início e fim', () => {
     expect(segmentos(d('2027-01-04T09:30'), d('2027-01-04T11:00'), dias('2027-01-04', 3)))
-      .toEqual([{ dia: 0, de: 1.5, ate: 3, primeiro: true, ultimo: true }]);
+      .toEqual([{ dia: 0, de: 0.5, ate: 2, primeiro: true, ultimo: true }]);
   });
 
   it('empréstimo de vários dias: corta ao horário visível de cada dia', () => {
     const s = segmentos(d('2027-01-04T17:00'), d('2027-01-06T10:00'), dias('2027-01-04', 7));
     expect(s).toEqual([
-      { dia: 0, de: 9, ate: 12, primeiro: true, ultimo: false },
-      { dia: 1, de: 0, ate: 12, primeiro: false, ultimo: false },
-      { dia: 2, de: 0, ate: 2, primeiro: false, ultimo: true },
+      { dia: 0, de: 8, ate: 11, primeiro: true, ultimo: false },
+      { dia: 1, de: 0, ate: 11, primeiro: false, ultimo: false },
+      { dia: 2, de: 0, ate: 1, primeiro: false, ultimo: true },
     ]);
   });
 
@@ -43,8 +43,8 @@ describe('agenda: geometria', () => {
   });
 
   it('hora no dia e duração', () => {
-    expect(horaNoDia(d('2027-01-04T07:59'))).toBeNull();
-    expect(horaNoDia(d('2027-01-04T12:30'))).toBe(4.5);
+    expect(horaNoDia(d('2027-01-04T08:59'))).toBeNull();
+    expect(horaNoDia(d('2027-01-04T12:30'))).toBe(3.5);
     expect(horaNoDia(d('2027-01-04T20:00'))).toBeNull();
     expect(duracao(d('2027-01-04T09:00'), d('2027-01-05T11:30'))).toBe('1d 2h 30min');
   });
@@ -53,13 +53,13 @@ describe('agenda: geometria', () => {
 describe('agenda: responsáveis', () => {
   it('só os utilizadores do local, nome curto, sem repetidos, por ordem', () => {
     const r = responsaveisDoLocal([
-      { nome: 'Rui Pedro Costa', email: 'RUI@x.pt', local: ['Aveiro'], equipa: 'BMW VN' },
-      { nome: 'Ana Maria Lopes', email: 'ana@x.pt', local: ['Aveiro', 'Porto'], negocio: ['VU'] },
+      { nome: 'Rui Pedro Costa', email: 'RUI@x.pt', local: ['Aveiro'] },
+      { nome: 'Ana Maria Lopes', email: 'ana@x.pt', local: ['Aveiro', 'Porto'] },
       { nome: 'Rui Costa', email: 'rui@x.pt', local: ['Aveiro'] },
       { nome: 'Zé Porto', email: 'ze@x.pt', local: ['Porto'] },
       { nome: 'Sem Local', email: 'sl@x.pt', local: null },
     ]);
-    expect(r).toEqual([{ nome: 'Ana Lopes', email: 'ana@x.pt', vn: false }, { nome: 'Rui Costa', email: 'rui@x.pt', vn: true }]);
+    expect(r).toEqual([{ nome: 'Ana Lopes', email: 'ana@x.pt' }, { nome: 'Rui Costa', email: 'rui@x.pt' }]);
   });
 });
 
@@ -69,9 +69,9 @@ describe('agenda: quem tem que carro', () => {
     id, chassis, inicio: d(de).toISOString(), fim: d(ate).toISOString(), tipo, responsavel_nome: email.split('@')[0], responsavel_email: email,
     cliente_nome: tipo === 'cliente' ? 'Cliente' : null, notas: null, created_by: null, updated_by: null, created_at: '', updated_at: '',
   });
-  const ana = { nome: 'ana', email: 'ana@x.pt', vn: true };
-  const rui = { nome: 'rui', email: 'rui@x.pt', vn: true };
-  const ze = { nome: 'ze', email: 'ze@x.pt', vn: true };
+  const ana = { nome: 'ana', email: 'ana@x.pt' };
+  const rui = { nome: 'rui', email: 'rui@x.pt' };
+  const ze = { nome: 'ze', email: 'ze@x.pt' };
   const t = d('2027-01-05T12:00');
   const reservas = [
     r('1', 'A', '2027-01-04T09:00', '2027-01-06T18:00', 'ana@x.pt'),           // Ana tem A agora
@@ -94,10 +94,10 @@ describe('agenda: quem tem que carro', () => {
     expect(sem.ze.proxima?.id).toBe('4');
   });
 
-  it('vista por pessoa: a equipa VN e quem tiver reservas', () => {
-    const outro = { nome: 'outro', email: 'o@x.pt', vn: false };
-    expect(pessoasDaAgenda([ana, outro], reservas, true).map(p => p.nome)).toEqual(['ana', 'rui', 'ze']);
-    expect(pessoasDaAgenda([ana, outro], [], false).map(p => p.nome)).toEqual(['ana', 'outro']);
+  it('vista por pessoa: as pessoas da agenda e quem tiver reservas', () => {
+    const outro = { nome: 'outro', email: 'o@x.pt' };
+    expect(pessoasDaAgenda([ana], reservas).map(p => p.nome)).toEqual(['ana', 'rui', 'ze']);
+    expect(pessoasDaAgenda([ana, outro], []).map(p => p.nome)).toEqual(['ana', 'outro']);
   });
 
   it('trocas ao quarto de hora', () => {

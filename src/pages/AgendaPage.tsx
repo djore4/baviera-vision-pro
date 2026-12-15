@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRightLeft, Car, CalendarPlus, ChevronLeft, ChevronRight, CornerDownLeft, Loader2, Pencil, Search, Trash2, User, UserX, Users } from 'lucide-react';
+import { ArrowRightLeft, Car, Check, Plus, UserCog, CalendarPlus, ChevronLeft, ChevronRight, CornerDownLeft, Loader2, Pencil, Search, Trash2, User, UserX, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/App';
 import { usePermissions } from '@/contexts/PermissionsContext';
@@ -14,7 +14,7 @@ import { formatMatricula } from '@/lib/viaturaFormat';
 import { nomeCurto } from '@/lib/nome';
 import {
   AGENDA_LOCAL, HORA_INI, SLOTS_DIA, TIPO_RESERVA, apagarReserva, ativaEm, carregarReservas, carregarResponsaveis,
-  carregarViaturasAgenda, chavePessoa, chaveResponsavel, devolverViatura, duracao, estadoParque, fmtDiaHora, fmtHora,
+  adicionarPessoaAgenda, carregarPessoasAgenda, carregarUtilizadores, carregarViaturasAgenda, removerPessoaAgenda, chavePessoa, chaveResponsavel, devolverViatura, duracao, estadoParque, fmtDiaHora, fmtHora,
   gravarReserva, horaNoDia, isFimDeSemana, paraInputLocal, passarViatura, pessoasDaAgenda, quartoDeHora, segmentos,
   segundaDaSemana, slotParaData, somaDias, inicioDoDia,
   type Reserva, type Responsavel, type TipoReserva, type ViaturaAgenda,
@@ -22,9 +22,10 @@ import {
 
 /* ── Tab Agenda (Vendas VN) ───────────────────────────────────────────────────
  * Quem tem que demo de Aveiro, e quando. No topo, o estado de agora: viaturas
- * livres e colegas da equipa VN sem carro (clicar num deles começa a reserva).
+ * livres e pessoas da agenda sem carro (clicar num deles começa a reserva). A lista
+ * de pessoas da agenda é gerida só pelo administrador (menu "Pessoas da agenda").
  * A grelha mostra uma linha por viatura ou uma linha por pessoa e, no topo, os dias
- * (fins de semana realçados) com slots de 1 hora das 8h às 20h. Clicar (ou arrastar)
+ * (fins de semana realçados) com slots de 1 hora das 9h às 20h. Clicar (ou arrastar)
  * em slots livres cria uma reserva; clicar numa reserva mostra os detalhes e deixa
  * passar a viatura a um colega ou devolvê-la. Ver src/lib/agenda.ts.
  * ──────────────────────────────────────────────────────────────────────────── */
@@ -75,7 +76,7 @@ const versaoViatura = (v: ViaturaAgenda) => v.versao?.trim() || v.modelo?.trim()
 
 export default function AgendaPage() {
   const { session } = useAuth();
-  const { canEdit, me, effectiveEmail } = usePermissions();
+  const { canEdit, me, effectiveEmail, isAdmin } = usePermissions();
   const pode = canEdit('agenda');
   const email = (effectiveEmail ?? session?.user.email ?? '').toLowerCase();
 
@@ -99,7 +100,8 @@ export default function AgendaPage() {
   const [aGravar, setAGravar] = useState(false);
   const [selecao, setSelecao] = useState<Selecao | null>(null);
   const [modo, setModo] = useState<Modo>('viaturas');
-  const [soVN, setSoVN] = useState(true);
+  const [lista, setLista] = useState<Responsavel[]>([]); // pessoas da agenda (agenda_pessoas)
+  const [gerirPessoas, setGerirPessoas] = useState(false);
   const [proximas, setProximas] = useState<Reserva[]>([]); // à volta de agora, para o painel de estado
   const [troca, setTroca] = useState<Troca | null>(null);
   const selRef = useRef<Selecao | null>(null);
@@ -121,6 +123,7 @@ export default function AgendaPage() {
         : e?.message ?? 'Erro ao carregar as viaturas.');
     });
     carregarResponsaveis().then(setResponsaveis).catch(() => setResponsaveis([]));
+    carregarPessoasAgenda().then(setLista).catch(() => setLista([]));
   }, []);
 
   const recarregar = useCallback(async () => {
@@ -172,27 +175,29 @@ export default function AgendaPage() {
     return m;
   }, [reservas]);
   // Equipa VN (ou todos os do local) e quem tiver reservas na janela.
-  const pessoas = useMemo(() => pessoasDaAgenda(responsaveis, reservas, soVN), [responsaveis, reservas, soVN]);
-  const equipa = useMemo(() => responsaveis.filter(p => !soVN || p.vn), [responsaveis, soVN]);
-  const estado = useMemo(() => estadoParque(viaturas ?? [], proximas, equipa, now), [viaturas, proximas, equipa, now]);
+  const pessoas = useMemo(() => pessoasDaAgenda(lista, reservas), [lista, reservas]);
+  const estado = useMemo(() => estadoParque(viaturas ?? [], proximas, lista, now), [viaturas, proximas, lista, now]);
   const hojeIdx = dias.findIndex(d => d.getTime() === inicioDoDia(now).getTime());
   const horaAgora = horaNoDia(now);
   const xAgora = hojeIdx >= 0 && horaAgora !== null ? xHora(hojeIdx, horaAgora) : null;
 
   /* ── Formulário ── */
   const eu = useMemo<Responsavel>(() => ({ nome: nomeCurto(me?.nome, email) || email, email: email || null }), [me, email]);
+  // Responsáveis possíveis: as pessoas da agenda; sem lista definida, os utilizadores do local (e eu).
   const opcoesResp = useMemo(() => {
-    const l = [...responsaveis];
-    if (eu.email && !l.some(r => r.email === eu.email)) l.unshift(eu);
+    const l = lista.length ? [...lista] : [...responsaveis];
+    if (!lista.length && eu.email && !l.some(r => r.email === eu.email)) l.unshift(eu);
     if (form) {
       const atual = detalheResp(form, reservas);
       if (atual && !l.some(r => respKey(r) === respKey(atual))) l.push(atual);
     }
     return l;
-  }, [responsaveis, eu, form, reservas]);
+  }, [lista, responsaveis, eu, form, reservas]);
 
-  function novaReserva(chassis: string, de: Date, ate: Date, resp: Responsavel = eu) {
+  function novaReserva(chassis: string, de: Date, ate: Date, escolhido?: Responsavel) {
     if (!pode) return;
+    // Por omissão eu, se estiver entre os responsáveis possíveis; senão o primeiro.
+    const resp = escolhido ?? (opcoesResp.find(r => respKey(r) === respKey(eu)) ?? opcoesResp[0] ?? eu);
     setForm({
       id: null, chassis, inicio: paraInputLocal(de), fim: paraInputLocal(ate), tipo: 'interno',
       responsavel: respKey(resp), cliente_nome: '', notas: '',
@@ -207,7 +212,7 @@ export default function AgendaPage() {
   }
 
   /* Do painel de agora: daqui (quarto de hora) até ao fim do dia seguinte. */
-  function reservarJa(chassis: string | null, resp: Responsavel = eu) {
+  function reservarJa(chassis: string | null, resp?: Responsavel) {
     const de = quartoDeHora(new Date());
     const ate = slotParaData(somaDias(de, 1), SLOTS_DIA);
     const c = chassis ?? viaturaLivre(de, ate);
@@ -421,7 +426,7 @@ export default function AgendaPage() {
 
 
       {viaturas !== null && viaturas.length > 0 && (
-        <PainelAgora key={isMobile ? 'm' : 'd'} recolhido={isMobile} estado={estado} pode={pode} viaturaDe={viaturaDe} now={now} soVN={soVN}
+        <PainelAgora key={isMobile ? 'm' : 'd'} recolhido={isMobile} estado={estado} pode={pode} viaturaDe={viaturaDe} now={now} semLista={!lista.length} isAdmin={isAdmin} onGerir={() => setGerirPessoas(true)}
           onViatura={c => reservarJa(c)} onPessoa={p => reservarJa(null, p)}
           onReserva={setDetalhe} />
       )}
@@ -443,8 +448,11 @@ export default function AgendaPage() {
           {VISTAS.map((v, i) => (
             <button key={v.dias} type="button" className={chip(i === vistaIdx)} onClick={() => setVistaIdx(i)}>{v.label}</button>
           ))}
-          <button type="button" className={chip(soVN)} onClick={() => setSoVN(x => !x)}
-            title="Pessoas consideradas no painel e na vista por pessoa">{soVN ? 'Equipa VN' : 'Todos do local'}</button>
+          {isAdmin && (
+            <button type="button" className={cn(chip(false), 'inline-flex items-center gap-1 whitespace-nowrap')} onClick={() => setGerirPessoas(true)} title="Quem anda de demo (só administrador)">
+              <UserCog className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Pessoas da agenda</span>
+            </button>
+          )}
           <div className="relative min-w-[8rem] flex-1 sm:flex-none">
             <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input value={q} onChange={e => setQ(e.target.value)} placeholder={modo === 'viaturas' ? 'Versão ou matrícula' : 'Nome'} className="h-8 w-full pl-7 text-base sm:w-48 sm:text-xs" />
@@ -462,7 +470,7 @@ export default function AgendaPage() {
         <div className="flex items-center gap-2 py-10 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> A carregar…</div>
       ) : linhas.length === 0 ? (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-          {q ? 'Nada corresponde à pesquisa.' : modo === 'pessoas' ? 'Sem pessoas da equipa VN neste local (escolhe "Todos do local").' : `Sem demos de ${AGENDA_LOCAL} no parque.`}
+          {q ? 'Nada corresponde à pesquisa.' : modo === 'pessoas' ? 'Ainda não há pessoas da agenda: o administrador define-as em "Pessoas da agenda".' : `Sem demos de ${AGENDA_LOCAL} no parque.`}
         </div>
       ) : (
         <div ref={scrollRef} className="overflow-auto rounded-lg border bg-card" style={{ maxHeight: `calc(100dvh - ${isMobile ? 200 : 230}px)`, minHeight: 240 }}>
@@ -692,6 +700,12 @@ export default function AgendaPage() {
           )}
         </DialogContent>
       </Dialog>
+      {isAdmin && (
+        <GestaoPessoas aberto={gerirPessoas} lista={lista}
+          onFechar={() => setGerirPessoas(false)}
+          onMudou={() => carregarPessoasAgenda().then(setLista).catch(() => undefined)} />
+      )}
+
       {/* Passar a viatura a um colega */}
       <Dialog open={!!troca} onOpenChange={o => { if (!o && !aGravar) setTroca(null); }}>
         <DialogContent className="max-h-[90dvh] max-w-md overflow-y-auto">
@@ -758,13 +772,15 @@ const fmtQuando = (d: Date, now: Date) => {
   return `${DIAS_SEMANA[d.getDay()].toLowerCase()} ${d.getDate()}/${d.getMonth() + 1}`;
 };
 
-function PainelAgora({ recolhido, estado, pode, viaturaDe, now, soVN, onViatura, onPessoa, onReserva }: {
+function PainelAgora({ recolhido, estado, pode, viaturaDe, now, semLista, isAdmin, onGerir, onViatura, onPessoa, onReserva }: {
   recolhido: boolean; // no telemóvel abre só com os totais
   estado: ReturnType<typeof estadoParque>;
   pode: boolean;
   viaturaDe: Map<string, ViaturaAgenda>;
   now: Date;
-  soVN: boolean;
+  semLista: boolean;
+  isAdmin: boolean;
+  onGerir: () => void;
   onViatura: (chassis: string) => void;
   onPessoa: (p: Responsavel) => void;
   onReserva: (r: Reserva) => void;
@@ -778,7 +794,7 @@ function PainelAgora({ recolhido, estado, pode, viaturaDe, now, soVN, onViatura,
         className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-left text-xs">
         <span className="font-bold uppercase tracking-wider text-muted-foreground">Agora · {fmtHora(now)}</span>
         <span className="inline-flex items-center gap-1"><Car className="h-3.5 w-3.5 text-emerald-600" /><b>{estado.livres.length}</b> de {total} livres</span>
-        <span className="inline-flex items-center gap-1"><UserX className="h-3.5 w-3.5 text-amber-600" /><b>{estado.semCarro.length}</b> {soVN ? 'da equipa VN' : 'pessoas'} sem carro</span>
+        <span className="inline-flex items-center gap-1"><UserX className="h-3.5 w-3.5 text-amber-600" /><b>{estado.semCarro.length}</b> sem carro</span>
         <span className="ml-auto text-[10px] text-muted-foreground">{aberto ? 'esconder' : 'mostrar'}</span>
       </button>
       {aberto && (
@@ -805,7 +821,12 @@ function PainelAgora({ recolhido, estado, pode, viaturaDe, now, soVN, onViatura,
           </section>
           <section className="min-w-0 space-y-1.5">
             <h2 className="text-[11px] font-bold text-amber-700 dark:text-amber-400">Sem carro</h2>
-            {estado.semCarro.length === 0 ? <p className="text-[11px] text-muted-foreground">Toda a gente tem carro.</p> : (
+            {semLista ? (
+              <p className="text-[11px] text-muted-foreground">
+                Ainda não está definido quem anda de demo.{' '}
+                {isAdmin ? <button type="button" className="font-semibold text-primary underline" onClick={onGerir}>Definir pessoas da agenda</button> : 'Pede ao administrador.'}
+              </p>
+            ) : estado.semCarro.length === 0 ? <p className="text-[11px] text-muted-foreground">Toda a gente tem carro.</p> : (
               <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
                 {estado.semCarro.map(({ pessoa: p, desde, proxima }) => (
                   <button key={chavePessoa(p)} type="button" disabled={!pode} onClick={() => onPessoa(p)}
@@ -844,5 +865,97 @@ function PainelAgora({ recolhido, estado, pode, viaturaDe, now, soVN, onViatura,
         </div>
       )}
     </div>
+  );
+}
+
+/* ── Pessoas da agenda (só administrador) ─────────────────────────────────────
+ * Quem anda de demo: conta para "sem carro", tem linha na vista por pessoa e pode
+ * ser responsável de uma reserva. Escolhe-se dos utilizadores da plataforma; os do
+ * local da agenda aparecem primeiro. A base de dados só deixa o administrador gravar.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+function GestaoPessoas({ aberto, lista, onFechar, onMudou }: {
+  aberto: boolean;
+  lista: Responsavel[];
+  onFechar: () => void;
+  onMudou: () => void;
+}) {
+  const [utilizadores, setUtilizadores] = useState<Awaited<ReturnType<typeof carregarUtilizadores>> | null>(null);
+  const [q, setQ] = useState('');
+  const [aMudar, setAMudar] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!aberto || utilizadores) return;
+    carregarUtilizadores().then(setUtilizadores).catch(e => { toast.error((e as Error).message); setUtilizadores([]); });
+  }, [aberto, utilizadores]);
+
+  const naLista = useMemo(() => new Set(lista.map(p => p.email ?? '')), [lista]);
+  const visiveis = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    const l = (utilizadores ?? []).filter(u => !t || `${u.nome} ${u.email}`.toLowerCase().includes(t));
+    const doLocal = (u: { locais: string[] }) => (u.locais.includes(AGENDA_LOCAL) ? 0 : 1);
+    return [...l].sort((a, b) => Number(!naLista.has(a.email)) - Number(!naLista.has(b.email)) || doLocal(a) - doLocal(b) || a.nome.localeCompare(b.nome, 'pt'));
+  }, [utilizadores, q, naLista]);
+
+  async function alternar(u: { nome: string; email: string }) {
+    setAMudar(u.email);
+    try {
+      if (naLista.has(u.email)) await removerPessoaAgenda(u.email);
+      else await adicionarPessoaAgenda(u);
+      onMudou();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setAMudar(null);
+    }
+  }
+
+  return (
+    <Dialog open={aberto} onOpenChange={o => { if (!o) onFechar(); }}>
+      <DialogContent className="flex max-h-[90dvh] max-w-md flex-col">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2"><UserCog className="h-4 w-4" /> Pessoas da agenda</DialogTitle>
+          <DialogDescription>
+            Quem anda de demo. Só estas pessoas contam para "sem carro", têm linha na vista por pessoa e podem ser responsáveis de uma reserva.
+            {' '}<b>{lista.length}</b> na lista.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Nome ou email" className="h-9 pl-7 text-base sm:text-sm" />
+        </div>
+        <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+          {utilizadores === null ? (
+            <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> A carregar…</div>
+          ) : visiveis.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">Ninguém corresponde à pesquisa.</p>
+          ) : (
+            <ul className="divide-y">
+              {visiveis.map(u => {
+                const dentro = naLista.has(u.email);
+                return (
+                  <li key={u.email} className="flex items-center gap-2 py-1.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-semibold">{u.nome}</div>
+                      <div className="truncate text-[11px] text-muted-foreground">{u.email}{u.locais.length ? ` · ${u.locais.join(', ')}` : ''}</div>
+                    </div>
+                    <button type="button" disabled={aMudar === u.email} onClick={() => void alternar(u)}
+                      className={cn('inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold',
+                        dentro ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-red-50 hover:text-red-700 dark:bg-emerald-500/10 dark:text-emerald-300' : 'hover:bg-muted')}
+                      title={dentro ? 'Tirar da agenda' : 'Pôr na agenda'}>
+                      {aMudar === u.email ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : dentro ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                      {dentro ? 'Na agenda' : 'Adicionar'}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+        <DialogFooter>
+          <button type="button" className={btnSecondary} onClick={onFechar}>Fechar</button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
