@@ -170,6 +170,27 @@ function migrate(parsed: Record<string, unknown>, config: EscalaConfig): EscalaS
   };
 }
 
+/** Evento emitido quando uma escala é gravada (o resumo do Kaizen recarrega-se). */
+export const ESCALA_CHANGED_EVENT = 'escala-changed';
+
+/** Quem está em cada tipologia num dia (iniciais), lido do ficheiro gravado da escala.
+ *  null se o ficheiro não existir ou não se conseguir ler. */
+export async function lerEscalaDoDia(config: EscalaConfig, dia: Date): Promise<Partial<Record<Typology, string[]>> | null> {
+  const { data, error } = await supabase.storage.from(ESCALA_BUCKET).download(config.storagePath);
+  if (error || !data) return null;
+  const parsed = JSON.parse(await data.text()) as Record<string, unknown>;
+  if (!parsed || !Array.isArray(parsed.team)) return null;
+  const state = migrate(parsed, config);
+  const iniciais = new Map(state.team.map(m => [m.id, m.initials]));
+  const doDia = state.assignments[dateKey(dia.getFullYear(), dia.getMonth(), dia.getDate())] ?? {};
+  const out: Partial<Record<Typology, string[]>> = {};
+  for (const [typ, ids] of Object.entries(doDia) as [Typology, string[]][]) {
+    const lista = ids.map(id => iniciais.get(id)).filter((x): x is string => !!x);
+    if (lista.length) out[typ] = lista;
+  }
+  return out;
+}
+
 // ---- Cell (multi-select de pessoas por tipologia) ---------------------------
 
 function AssignCell({
@@ -502,6 +523,7 @@ export default function EscalaBoard({ config }: { config: EscalaConfig }) {
         .upload(config.storagePath, blob, { upsert: true, contentType: 'application/json' });
       if (error) throw error;
       setDirty(false);
+      window.dispatchEvent(new Event(ESCALA_CHANGED_EVENT));
       toast.success('Escala guardada.');
     } catch {
       toast.error('Falha ao guardar a escala.');

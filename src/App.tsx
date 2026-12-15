@@ -51,6 +51,8 @@ import StockPage from "./pages/StockPage";
 import EscalaVuPage from "./pages/EscalaVuPage";
 import EndOfTermPage from "./pages/EndOfTermPage";
 import { EasterEggs } from "@/components/EasterEggs";
+import { KaizenIndex, KaizenLayout } from "@/components/kaizen/KaizenLayout";
+import { KAIZEN_LEGACY_PATHS } from "@/lib/permissions";
 import { PermissionsProvider, RequireTab } from "@/contexts/PermissionsContext";
 import { ProspecProvider } from "@/contexts/ProspecContext";
 import { useEffect, useState, createContext, useContext } from "react";
@@ -114,13 +116,18 @@ const App = () => (
               <Route path="/carteira" element={tab('carteira', <CarteiraPage />)} />
               <Route path="/end-of-term" element={tab('end-of-term', <EndOfTermPage />)} />
               <Route path="/pendentes" element={tab('pendentes', <PendentesPage />)} />
-              <Route path="/escala" element={tab('escala', <EscalaPage />)} />
+              {/* Kaizen: Leads CME, Multas e Escala como sub-tabs (cada um com a sua permissão). */}
+              <Route path="/kaizen" element={<KaizenIndex />} />
+              <Route path="/kaizen/leads-cme" element={tab('leads-cme', <KaizenLayout atual="leads-cme"><LeadsCmePage /></KaizenLayout>)} />
+              <Route path="/kaizen/multas" element={tab('multas', <KaizenLayout atual="multas"><MultasPage /></KaizenLayout>)} />
+              <Route path="/kaizen/escala" element={tab('escala', <KaizenLayout atual="escala"><EscalaPage /></KaizenLayout>)} />
+              {Object.entries(KAIZEN_LEGACY_PATHS).map(([de, para]) => (
+                <Route key={de} path={de} element={<Navigate to={para} replace />} />
+              ))}
               <Route path="/escala-repsol" element={tab('escala-repsol', <EscalaRepsolPage />)} />
               <Route path="/funil" element={tab('funil', <FunilPage />)} />
               <Route path="/ficha-margem" element={tab('ficha-margem', <FichaMargemPage />)} />
               <Route path="/emprestimos" element={tab('emprestimos', <EmprestimosPage />)} />
-              <Route path="/multas" element={tab('multas', <MultasPage />)} />
-              <Route path="/leads-cme" element={tab('leads-cme', <LeadsCmePage />)} />
               <Route path="/dados" element={tab('dados', <DadosPage />)} />
               <Route path="/database" element={tab('database', <DatabasePage />)} />
               <Route path="/demos" element={tab('demos', <DemosPage />)} />
