@@ -4,8 +4,8 @@ import { ROTULO_CURTO, type AlertaGrupo, type RegraId, type Severidade } from '@
 
 /* ── Gráfico resumo do Diário ────────────────────────────────────────────────
  * Uma barra por regra com pendências, partida por severidade (urgente / a tratar /
- * informação). Cada barra é um botão: carregar filtra os cartões por essa regra
- * (várias podem estar ativas); carregar outra vez tira o filtro.
+ * informação). Cada barra é um botão: carregar mostra a lista (cartão) dessa regra
+ * (várias podem estar ativas); carregar outra vez esconde-a.
  * Desenhado para o fundo escuro do cabeçalho.
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -40,7 +40,7 @@ export function ResumoGrafico({ grupos, selecao, onAlternar, onLimparFiltro }: P
             className="inline-flex items-center gap-1 rounded-md bg-white/15 px-1.5 py-0.5 text-[11px] font-medium text-white hover:bg-white/25">
             <X className="h-3 w-3" /> Tirar filtro
           </button>
-        ) : <span className="text-[11px] text-white/50">Carrega numa barra para filtrar</span>}
+        ) : <span className="text-[11px] text-white/50">Carrega num tema para ver a lista</span>}
       </div>
 
       {linhas.length === 0 ? (
