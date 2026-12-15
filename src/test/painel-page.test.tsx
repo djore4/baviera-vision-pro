@@ -47,6 +47,13 @@ vi.mock('@/lib/notifications', async (orig) => ({
   createNotification: (...a: unknown[]) => createNotification(...(a as [])),
   deleteNotification: vi.fn(async () => {}),
 }));
+// O Painel espera por todos os carregamentos (Promise.all) antes de mostrar as mensagens:
+// sem este mock, carregarLeadsCme ia ao Supabase real (o .env está no repositório) e,
+// com a latência da CI, as mensagens podiam aparecer depois do timeout do findBy.
+vi.mock('@/lib/leads-cme', async (orig) => ({
+  ...(await orig<typeof import('@/lib/leads-cme')>()),
+  carregarLeadsCme: vi.fn(async () => null),
+}));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import PainelPage from '@/pages/PainelPage';
@@ -111,7 +118,9 @@ describe('Painel', () => {
     const link = await screen.findByRole('link', { name: /Pedir matrícula por email/ });
     expect(link.getAttribute('href')).toMatch(/^mailto:.+subject=Pedido%20de%20matr/);
     expect(openEditor).not.toHaveBeenCalled();
-    // Depois de enviar, pode dar baixa do aviso.
+    // Depois de enviar, pode dar baixa do aviso. O jsdom não abre mailto: (dava
+    // "Not implemented: navigation"), por isso o clique não segue o link.
+    link.addEventListener('click', e => e.preventDefault());
     fireEvent.click(link);
     fireEvent.click(await screen.findByRole('button', { name: /dar baixa do aviso/ }));
     await waitFor(() => expect(darBaixa).toHaveBeenCalledWith(expect.objectContaining({ regra: 'parque-sem-matricula', motivo: 'pedido-enviado', email: 'ana@x.pt' })));
