@@ -15,8 +15,6 @@ vi.mock('@/contexts/PermissionsContext', () => ({
 }));
 vi.mock('@/hooks/useKaizen', () => ({
   useResumoLeadsCme: () => (visiveis.has('leads-cme') ? { total: 5, atrasada: atrasadas, abrir: 1, aguarda: 0, semPrevisao: 0, abertas: 2 } : null),
-  useResumoMultas: () => (visiveis.has('multas') ? { total: 25, n: 3, topo: { resp: 'BR', total: 15 } } : null),
-  useEscalaHoje: () => (visiveis.has('escala') ? { ausentes: [{ ini: 'FS', motivo: 'FÉRIAS' }], stand: ['NC'], genius: ['JD'] } : null),
 }));
 vi.mock('@/components/NotificationBell', () => ({ NotificationBell: () => null }));
 vi.mock('@/components/UserMenu', () => ({ UserMenu: () => null }));
@@ -77,16 +75,14 @@ describe('Kaizen: barra lateral', () => {
 });
 
 describe('Kaizen: página', () => {
-  it('mostra só os sub-tabs e indicadores a que a pessoa tem acesso', () => {
+  it('mostra só os sub-tabs a que a pessoa tem acesso', () => {
     visiveis = new Set(['multas', 'escala']);
     render(<MemoryRouter><KaizenLayout atual="multas">conteúdo</KaizenLayout></MemoryRouter>);
     const nav = screen.getByRole('navigation', { name: 'Kaizen' });
     expect(nav.textContent).toBe('MultasEscala');
     expect(within(nav).getByText('Multas').closest('a')?.getAttribute('aria-current')).toBe('page');
     expect(within(nav).getByText('Escala').closest('a')?.getAttribute('aria-current')).toBeNull();
-    expect(screen.queryByText('Leads CME atrasadas')).toBeNull();
-    expect(screen.getByText('Multas do ciclo')).toBeTruthy();
-    expect(screen.getByText(/FS \(férias\)/)).toBeTruthy();
+    expect(screen.queryByText('Multas do ciclo')).toBeNull();
     expect(screen.getByText('conteúdo')).toBeTruthy();
   });
 
