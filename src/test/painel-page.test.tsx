@@ -137,6 +137,23 @@ describe('Painel', () => {
     await waitFor(() => expect(registarBizagi).toHaveBeenCalledWith(CONTROL.find(r => r.model === 'X7')!.id, 'BZ-77'));
   });
 
+  it('o gráfico resumo filtra os cartões pela regra escolhida (e volta a mostrar tudo)', async () => {
+    montar();
+    const g = await screen.findByTestId('painel-grafico');
+    expect(within(g).getByTestId('grafico-sem-bizagi')).toHaveTextContent('1');
+    fireEvent.click(within(g).getByTestId('grafico-sem-bizagi'));
+    expect(within(g).getByTestId('grafico-sem-bizagi')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('alerta-sem-bizagi')).toBeInTheDocument();
+    expect(screen.queryByTestId('alerta-parque-sem-matricula')).not.toBeInTheDocument();
+    expect(screen.getByTestId('painel-prioridades')).not.toHaveTextContent('iX1');   // as prioridades seguem o filtro
+    // Uma segunda regra junta-se à primeira.
+    fireEvent.click(within(g).getByTestId('grafico-parque-sem-matricula'));
+    expect(screen.getByTestId('alerta-parque-sem-matricula')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('grafico-limpar-filtro'));
+    expect(screen.getByTestId('alerta-financiamento-bmw')).toBeInTheDocument();
+    expect(screen.queryByTestId('painel-filtro')).not.toBeInTheDocument();
+  });
+
   it('só o administrador vê "Limpar" nos cartões', async () => {
     const { unmount } = montar();
     await screen.findByTestId('alerta-financiamento-bmw');
