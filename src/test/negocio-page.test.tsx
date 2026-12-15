@@ -13,16 +13,21 @@ const d = (iso: string) => new Date(`${iso}T12:00:00`);
 const CONTROL: ControlRecord[] = [
   rec({ id: 'h1', status: 'Retail', mes1: '2026/11' }),                         // herdado entregue em nov
   rec({ id: 'h2', status: 'Carteira', mes1: '2027/02' }),                       // herdado em carteira
-  rec({ id: 'n1', status: 'Retail', neg: d('2026-11-03'), mes1: '2026/12' }),   // entra nov, sai dez
+  rec({ id: 'n1', status: 'Retail', neg: d('2026-11-03'), mes1: '2026/12', qor: 1, bev: 1, fin: 'PP' }), // entra nov, sai dez
   rec({ id: 'n2', status: 'Matricula', neg: d('2026-11-10'), mes1: '2026/12' }),// entra nov, por entregar em dez
   rec({ id: 'n3', status: 'Carteira', neg: d('2026-12-02'), mes1: '2027/03' }), // entra dez
 ];
 const openEditor = vi.fn();
 
 vi.mock('@/contexts/DataContext', () => ({
-  useData: () => ({ data: { control: CONTROL, objetivosTotal: [{ mes: '2026/12', orcado: 4, range2: 2, range3: 3, real: 0 }], objetivosResp: [] } }),
+  useData: () => ({ data: { control: CONTROL, objetivosTotal: [{ mes: '2026/12', orcado: 4, range2: 2, range3: 3, real: 0, qor: 2, bev: 4 }], objetivosResp: [] } }),
 }));
 vi.mock('@/components/RecordEditor', () => ({ useRecordEditor: () => ({ openEditor }) }));
+vi.mock('recharts', async () => {
+  const React = await import('react');
+  const Stub = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
+  return { ResponsiveContainer: Stub, PieChart: Stub, Pie: Stub, Cell: Stub, Tooltip: Stub };
+});
 vi.mock('@/hooks/useLeadsCme', () => ({ useLeadsCme: () => null }));
 
 import NegocioPage from '@/pages/NegocioPage';
@@ -73,11 +78,36 @@ describe('Negócio VN', () => {
     expect(screen.getByText(/Negócios do período \(2\)/)).toBeTruthy();
   });
 
-  it('o modo Carteira desliga o período e separa os herdados', () => {
+  it('o modo Carteira desliga o período; sem classificação "herdado" (só Carteira e Matrícula)', () => {
     render(<NegocioPage />);
     fireEvent.click(screen.getByRole('tab', { name: /carteira/i }));
     expect(screen.getByRole('button', { name: 'Dez' })).toHaveProperty('disabled', true);
-    expect(screen.getByText('Herdados').previousElementSibling?.textContent).toBe('1');
+    // Em carteira: h2 (sem data de negócio), n2 (matrícula), n3.
+    expect(screen.getByText('Em carteira hoje').previousElementSibling?.textContent).toBe('3');
+    expect(screen.getByText('Em matrícula').previousElementSibling?.textContent).toBe('1');
+    expect(screen.queryByText(/herdad/i)).toBeNull();
+  });
+
+  it('o gráfico por vendedor usa "Retail" (e não "Entregue")', () => {
+    render(<NegocioPage />);
+    expect(screen.getByRole('button', { name: 'Retail' })).toBeTruthy();
+    expect(screen.queryByText('Entregue')).toBeNull();
+  });
+
+  it('gauges QoR e BEV contra os objetivos próprios', () => {
+    render(<NegocioPage />);
+    // n1 é retail QoR e BEV em dezembro: QoR 1/2 = 50%, BEV 1/4 = 25%.
+    expect(screen.getByText('QoR')).toBeTruthy();
+    expect(screen.getByText('BEV')).toBeTruthy();
+    expect(screen.getByText('50%')).toBeTruthy();
+    expect(screen.getByText('25%')).toBeTruthy();
+  });
+
+  it('o método de pagamento filtra a página', () => {
+    render(<NegocioPage />);
+    fireEvent.click(screen.getByRole('button', { name: /^PP/ }));
+    expect(screen.getByText('Pagamento: PP')).toBeTruthy();
+    expect(screen.getByText(/Negócios do período \(1\)/)).toBeTruthy();
   });
 
   it('clicar numa linha abre o editor do negócio', () => {

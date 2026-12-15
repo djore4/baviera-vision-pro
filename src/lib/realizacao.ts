@@ -12,7 +12,11 @@ export interface Realizacao {
   faturas: number; retails: number; faturasPrevisao: number; retailsPrevisao: number;
   targetCaetano: number; targetBMW: number;
   faturasPct: number; retailsPct: number; faturasPrevPct: number; retailsPrevPct: number;
+  /** Retails QoR e BEV contra o objetivo próprio de cada um (mesma regra dos retails). */
+  qor: GaugeFlag; bev: GaugeFlag;
 }
+
+export interface GaugeFlag { atual: number; previsao: number; target: number; pct: number; prevPct: number }
 
 export function normalizeMonthKey(mes: string): string | null {
   if (!mes) return null;
@@ -28,7 +32,7 @@ export function normalizeMonthKey(mes: string): string | null {
 }
 
 /** Realização no período (chaves 'AAAA/MM'; conjunto vazio = todos os meses). */
-export function calcRealizacao(control: ControlRecord[], objetivos: Pick<ObjetivoTotal, 'mes' | 'orcado' | 'range2'>[], selectedMonthKeys: Set<string>): Realizacao {
+export function calcRealizacao(control: ControlRecord[], objetivos: Pick<ObjetivoTotal, 'mes' | 'orcado' | 'range2' | 'qor' | 'bev'>[], selectedMonthKeys: Set<string>): Realizacao {
   const matchingObj = objetivos.filter(o => {
     if (selectedMonthKeys.size === 0) return true;
     if (selectedMonthKeys.has(o.mes)) return true;
@@ -69,7 +73,18 @@ export function calcRealizacao(control: ControlRecord[], objetivos: Pick<Objetiv
 
   // Faturas vs objetivo Caetano; Retails vs objetivo BMW.
   const pct = (v: number, t: number) => (t ? Math.round((v / t) * 100) : 0);
+  // QoR e BEV: o mesmo funcionamento do gauge de retails, só com as viaturas
+  // marcadas (QOR / BEV = 1), contra o objetivo mensal de cada um. Sem o ajuste
+  // excecional de retails, que não é de nenhuma das duas.
+  const flag = (campo: 'qor' | 'bev'): GaugeFlag => {
+    const marcado = (r: ControlRecord) => r[campo] === 1;
+    const atual = control.filter(r => marcado(r) && isRetailNoPeriodo(r)).length;
+    const previsao = control.filter(r => marcado(r) && isRetailPrevisto(r)).length;
+    const target = matchingObj.reduce((s, o) => s + (o[campo] ?? 0), 0);
+    return { atual, previsao, target, pct: pct(atual, target), prevPct: pct(previsao, target) };
+  };
   return {
+    qor: flag('qor'), bev: flag('bev'),
     faturas, retails, faturasPrevisao, retailsPrevisao, targetCaetano, targetBMW,
     faturasPct: pct(faturas, targetCaetano), retailsPct: pct(retails, targetBMW),
     faturasPrevPct: pct(faturasPrevisao, targetCaetano), retailsPrevPct: pct(retailsPrevisao, targetBMW),

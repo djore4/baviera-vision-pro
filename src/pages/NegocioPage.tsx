@@ -1,16 +1,18 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import { useData } from '@/contexts/DataContext';
 import { useRecordEditor } from '@/components/RecordEditor';
 import { DetalheNegocios } from '@/components/wip/DetalheNegocios';
 import { RealizacaoCard } from '@/components/wip/RealizacaoObjetivo';
 import { calcRealizacao } from '@/lib/realizacao';
 import { ajusteRetails } from '@/lib/viaturas';
+import { STATUS_COLORS, finCor } from '@/lib/estados-vn';
 import {
-  carteiraPorMes, contaParaObjetivo, isEmCarteira, isEntregue, isHerdado, mesEntrega, mesKey, mesNegocio,
+  contaParaObjetivo, isEmCarteira, isEntregue, isHerdado, mesEntrega, mesKey, mesNegocio,
   monthRange, nextMonth, noUniverso, ponte, primeiroMesNegocio,
 } from '@/lib/negocio-vn';
-import type { ControlRecord } from '@/types/data';
+import type { ControlRecord, ObjetivoTotal } from '@/types/data';
 
 /* ── Negócio VN (protótipo, só administradores) ────────────────────────────────
  * Junta WIP, Produção e Carteira num só tab: a ponte da carteira no topo e três
@@ -21,21 +23,25 @@ import type { ControlRecord } from '@/types/data';
  * pagamento, mês de entrega) filtra a página toda — ponte, KPIs, os outros
  * gráficos e a tabela. Cada gráfico ignora o seu próprio filtro para manter as
  * barras todas visíveis, esbatendo as não selecionadas. Os gauges de realização
- * são os da WIP VN: total do período, não respondem aos filtros.
+ * são os da WIP VN mais QoR e BEV: total do período, não respondem aos filtros.
+ *
+ * Cada negócio é Retail, Matrícula ou Carteira (as cores da WIP VN). Os negócios
+ * sem data de negócio não têm categoria própria: contam como Carteira ou
+ * Matrícula e só entram na ponte como saldo inicial, nunca como entrada.
  * ──────────────────────────────────────────────────────────────────────────── */
 
 type Modo = 'entregas' | 'entradas' | 'carteira';
 /** Categoria única de cada negócio, usada nas séries de todos os gráficos. */
-type Cat = 'entregue' | 'matricula' | 'carteira' | 'herdado';
+type Cat = 'retail' | 'matricula' | 'carteira';
 
-const COR = { entregue: '#16A34A', matricula: '#8B5CF6', carteira: '#F59E0B', herdado: '#94A3B8', entrada: '#1C69D4' };
-const CAT_LABEL: Record<Cat, string> = { entregue: 'Entregue', matricula: 'Matrícula', carteira: 'Carteira', herdado: 'Herdado' };
+const COR = { retail: STATUS_COLORS.Retail, matricula: STATUS_COLORS.Matricula, carteira: STATUS_COLORS.Carteira, entrada: '#8B5CF6' };
+const CAT_LABEL: Record<Cat, string> = { retail: 'Retail', matricula: 'Matrícula', carteira: 'Carteira' };
 const categoria = (r: ControlRecord): Cat =>
-  isEntregue(r) ? 'entregue' : isHerdado(r) ? 'herdado' : r.status === 'Matricula' ? 'matricula' : 'carteira';
+  isEntregue(r) ? 'retail' : r.status === 'Matricula' ? 'matricula' : 'carteira';
 const CATS_MODO: Record<Modo, Cat[]> = {
-  entregas: ['entregue', 'matricula', 'carteira', 'herdado'],
-  entradas: ['entregue', 'matricula', 'carteira'],
-  carteira: ['carteira', 'matricula', 'herdado'],
+  entregas: ['retail', 'matricula', 'carteira'],
+  entradas: ['retail', 'matricula', 'carteira'],
+  carteira: ['carteira', 'matricula'],
 };
 
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
@@ -46,7 +52,7 @@ const nomeMes = (k: string, comAno = false) => {
 };
 const EIXO: Record<Modo, string> = {
   entregas: 'Eixo: mês de entrega. Retails do período e o que ainda está previsto entregar nesse mês.',
-  entradas: 'Eixo: data de negócio. O que entrou em carteira no período (herdados excluídos).',
+  entradas: 'Eixo: data de negócio. O que entrou em carteira no período (negócios sem data de negócio excluídos).',
   carteira: 'Eixo: hoje. Fotografia da carteira atual, distribuída pelo mês de entrega; o período não se aplica.',
 };
 
@@ -136,7 +142,7 @@ function Barras({ dim, ctx, cats, limite, cor }: { dim: Dim; ctx: Ctx; cats: Cat
     const map: Record<string, Record<Cat, number>> = {};
     list.forEach(r => {
       const k = valor[dim](r);
-      map[k] ??= { entregue: 0, matricula: 0, carteira: 0, herdado: 0 };
+      map[k] ??= { retail: 0, matricula: 0, carteira: 0 };
       map[k][categoria(r)]++;
     });
     const out = Object.entries(map)
@@ -170,6 +176,54 @@ function Barras({ dim, ctx, cats, limite, cor }: { dim: Dim; ctx: Ctx; cats: Cat
         );
       })}
     </div>
+  );
+}
+
+/** Método de pagamento: gráfico circular como na WIP VN; fatia ou linha filtra a página. */
+function Pagamento({ ctx }: { ctx: Ctx }) {
+  const list = ctx.por('fin');
+  const total = list.length;
+  const map: Record<string, number> = {};
+  list.forEach(r => { const k = valor.fin(r); map[k] = (map[k] || 0) + 1; });
+  const dados = Object.entries(map)
+    .map(([name, value]) => ({ name, value, pct: Math.round((value / (total || 1)) * 100) }))
+    .sort((a, b) => (a.name === 'N/A' ? 1 : b.name === 'N/A' ? -1 : b.value - a.value));
+  const sel = ctx.f.fin;
+  const dim = (n: string) => sel.size > 0 && !sel.has(n);
+  return (
+    <Card title="Método de pagamento" action={dica}>
+      {dados.length === 0 ? (
+        <p className="py-6 text-center text-xs text-muted-foreground">Sem negócios para os filtros escolhidos.</p>
+      ) : (
+        <div className="flex items-center gap-2">
+          <ResponsiveContainer width="50%" height={Math.max(140, dados.length * 32 + 20)}>
+            <PieChart>
+              <Tooltip formatter={(value: number, name) => [`${value} (${Math.round((Number(value) / (total || 1)) * 100)}%)`, name]}
+                contentStyle={{ fontSize: 11, background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))' }} />
+              <Pie data={dados} dataKey="value" nameKey="name" outerRadius={60} stroke="hsl(var(--background))" strokeWidth={1.5} cursor="pointer"
+                onClick={(e: { name?: string }) => e?.name && ctx.toggle('fin', e.name)}>
+                {dados.map((d, i) => <Cell key={d.name} fill={finCor(d.name, i)} opacity={dim(d.name) ? 0.35 : 1} />)}
+              </Pie>
+            </PieChart>
+          </ResponsiveContainer>
+          <div className="space-y-0.5 flex-1">
+            {dados.map((d, i) => (
+              <button key={d.name} type="button" onClick={e => ctx.toggle('fin', d.name, e.ctrlKey || e.metaKey)} aria-pressed={sel.has(d.name)}
+                className="flex w-full items-center gap-2 rounded px-1 py-0.5 hover:bg-muted/60" style={{ opacity: dim(d.name) ? 0.3 : 1 }}>
+                <span className="w-2 h-2 rounded-sm flex-shrink-0" style={{ backgroundColor: finCor(d.name, i) }} />
+                <span className={`text-[11px] w-10 text-left ${sel.has(d.name) ? 'font-bold' : 'font-medium'}`}>{d.name}</span>
+                <span className="text-[11px] font-semibold w-7 text-right tabular-nums">{d.value}</span>
+                <span className="text-[11px] text-muted-foreground w-10 text-right">({d.pct}%)</span>
+              </button>
+            ))}
+            <div className="border-t border-border pt-1 mt-1 flex items-center justify-between px-1">
+              <span className="text-[11px] font-semibold">Total</span>
+              <span className="text-[11px] font-bold tabular-nums">{total}</span>
+            </div>
+          </div>
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -213,7 +267,7 @@ export default function NegocioPage() {
   const caixas: { k: string; v: number; sinal?: string; h: string; modo?: Modo }[] = [
     { k: 'Carteira no início', v: p.inicio, h: `1.º dia de ${nomeMes(periodo[0])}` },
     { k: 'Entradas', v: p.entradas, sinal: '+', h: 'negócios fechados', modo: 'entradas' },
-    { k: 'Entregas', v: p.entregas, sinal: '−', h: `retails do período${p.entregasHerdadas ? ` (${p.entregasHerdadas} herdado${p.entregasHerdadas > 1 ? 's' : ''})` : ''}`, modo: 'entregas' },
+    { k: 'Entregas', v: p.entregas, sinal: '−', h: 'retails do período', modo: 'entregas' },
     { k: 'Anulados', v: 0, sinal: '−', h: 'ainda não registados' },
     { k: 'Carteira no fim', v: p.fim, sinal: '=', h: periodo.includes(hoje) ? 'hoje' : `fim de ${nomeMes(periodo[periodo.length - 1])}`, modo: 'carteira' },
   ];
@@ -221,7 +275,7 @@ export default function NegocioPage() {
   return (
     <div className="space-y-4 animate-fade-in">
       <div className="rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-        Protótipo visível só a administradores: junta WIP, Produção e Carteira. Os negócios sem data de negócio são tratados como carteira herdada.
+        Protótipo visível só a administradores: junta WIP, Produção e Carteira. Os negócios sem data de negócio entram na ponte como carteira inicial.
       </div>
 
       {/* Período */}
@@ -300,27 +354,34 @@ export default function NegocioPage() {
   );
 }
 
-/** Gráficos comuns aos três modos: modelo e método de pagamento. */
-function ModeloPagamento({ ctx, cats, filtro }: { ctx: Ctx; cats: Cat[]; filtro: (r: ControlRecord) => boolean }) {
-  const sub: Ctx = { ...ctx, por: excl => ctx.por(excl).filter(filtro) };
+/** Por vendedor (com a legenda de estados) e por modelo: os dois gráficos de barras de cada modo. */
+function VendedorCard({ ctx, cats }: { ctx: Ctx; cats: Cat[] }) {
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Card title="Por modelo" action={dica}>
-        <div className="max-h-64 overflow-y-auto pr-1"><Barras dim="model" ctx={sub} cats={cats} /></div>
-      </Card>
-      <Card title="Método de pagamento" action={dica}>
-        <Barras dim="fin" ctx={sub} cats={cats} />
-      </Card>
-    </div>
+    <Card title="Por vendedor" action={dica}>
+      <Barras dim="resp" ctx={ctx} cats={cats} />
+      <LegendaCat cats={cats} ctx={ctx} />
+    </Card>
   );
 }
 
+function ModeloCard({ ctx, cats }: { ctx: Ctx; cats: Cat[] }) {
+  return (
+    <Card title="Por modelo" action={dica}>
+      <div className="max-h-72 overflow-y-auto pr-1"><Barras dim="model" ctx={ctx} cats={cats} /></div>
+    </Card>
+  );
+}
+
+/** Restringe o contexto ao universo de um modo (ex.: só o período), mantendo os filtros. */
+const restringir = (ctx: Ctx, filtro: (r: ControlRecord) => boolean): Ctx => ({ ...ctx, por: excl => ctx.por(excl).filter(filtro) });
+
 function Entregas({ ctx, set, hoje, control, objetivos }: {
   ctx: Ctx; set: Set<string>; hoje: string; control: ControlRecord[];
-  objetivos: { mes: string; orcado: number; range2: number }[];
+  objetivos: ObjetivoTotal[];
 }) {
   const noPeriodo = (r: ControlRecord) => set.has(mesEntrega(r)) && (isEntregue(r) || isEmCarteira(r));
-  const list = ctx.por().filter(noPeriodo);
+  const sub = restringir(ctx, noPeriodo);
+  const list = sub.por();
   const entregues = list.filter(isEntregue);
   const pendentes = list.filter(isEmCarteira);
   const retailsObj = entregues.filter(contaParaObjetivo).length + ajusteRetails(set);
@@ -329,89 +390,94 @@ function Entregas({ ctx, set, hoje, control, objetivos }: {
   const realizacao = useMemo(() => calcRealizacao(control, objetivos, set), [control, objetivos, set]);
   const temFiltros = (Object.keys(ctx.f) as Dim[]).some(d => ctx.f[d].size > 0);
   const cats = CATS_MODO.entregas;
-  const sub: Ctx = { ...ctx, por: excl => ctx.por(excl).filter(noPeriodo) };
-  const pendentesAtivo = ctx.f.cat.size > 0 && !ctx.f.cat.has('entregue');
+  const cat = ctx.f.cat;
+  const so = (...c: Cat[]) => cat.size === c.length && c.every(x => cat.has(x));
 
   return (
     <div className="space-y-4">
       {pendentes.length > 0 && set.has(hoje) && (
         <div className="rounded-lg bg-muted px-3 py-2 text-xs">
           <b>{pendentes.length} viaturas ainda por entregar em {nomeMes(hoje)}</b>: {emMat} em matrícula e {pendentes.length - emMat} em carteira.
-          {' '}Destas, {pendentes.filter(isHerdado).length} são herdadas.
         </div>
       )}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Kpi label={`Retails para objetivo${ajusteRetails(set) ? ` (ajuste ${ajusteRetails(set)})` : ''}`} value={retailsObj} color={COR.entregue}
-          active={ctx.f.cat.size === 1 && ctx.f.cat.has('entregue')} onClick={() => ctx.toggle('cat', 'entregue')} />
-        <Kpi label="Por entregar no período" value={pendentes.length} color={COR.carteira} active={pendentesAtivo}
-          onClick={() => ctx.definir('cat', pendentesAtivo ? [] : ['matricula', 'carteira', 'herdado'])} />
+        <Kpi label={`Retails para objetivo${ajusteRetails(set) ? ` (ajuste ${ajusteRetails(set)})` : ''}`} value={retailsObj} color={COR.retail}
+          active={so('retail')} onClick={() => ctx.definir('cat', so('retail') ? [] : ['retail'])} />
+        <Kpi label="Por entregar no período" value={pendentes.length} color={COR.carteira}
+          active={so('matricula', 'carteira')} onClick={() => ctx.definir('cat', so('matricula', 'carteira') ? [] : ['matricula', 'carteira'])} />
+        <Kpi label="Em matrícula" value={emMat} color={COR.matricula}
+          active={so('matricula')} onClick={() => ctx.definir('cat', so('matricula') ? [] : ['matricula'])} />
         <Kpi label="Previsão" value={previsao} />
-        <Kpi label="Entregas de herdados" value={entregues.filter(isHerdado).length} />
       </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <RealizacaoCard realization={realizacao}
+      {/* Desktop: realização, vendedor e modelo lado a lado. */}
+      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3 items-start">
+        <RealizacaoCard realization={realizacao} qorBev
           nota={temFiltros ? 'Total VN do período, como na WIP: os objetivos não são por vendedor nem modelo, por isso os gauges não respondem aos filtros.' : undefined} />
-        <Card title="Por vendedor" action={dica}>
-          <Barras dim="resp" ctx={sub} cats={cats} />
-          <LegendaCat cats={cats} ctx={ctx} />
-        </Card>
+        <VendedorCard ctx={sub} cats={cats} />
+        <ModeloCard ctx={sub} cats={cats} />
       </div>
-      <ModeloPagamento ctx={ctx} cats={cats} filtro={noPeriodo} />
-      <DetalheNegocios titulo="Negócios do período" rows={[...pendentes, ...entregues]} openEditor={ctx.onOpen}
-        badge={herdadoBadge} csvNome="negocio_vn_entregas" />
+      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+        <Pagamento ctx={sub} />
+      </div>
+      <DetalheNegocios titulo="Negócios do período" rows={[...pendentes, ...entregues]} openEditor={ctx.onOpen} csvNome="negocio_vn_entregas" />
     </div>
   );
 }
-
-const herdadoBadge = (r: ControlRecord) =>
-  isHerdado(r) ? <span className="ml-1.5 rounded bg-muted px-1.5 py-px text-[9px] font-semibold text-muted-foreground">herdado</span> : null;
 
 /** Pendentes que, quando entregues, contarão para o objetivo (VP não conta, como no WIP). */
 const contaParaObjetivoPendente = (r: ControlRecord) => contaParaObjetivo({ ...r, status: 'Retail' });
 
 function Entradas({ ctx, set }: { ctx: Ctx; set: Set<string> }) {
-  const noPeriodo = (r: ControlRecord) => set.has(mesNegocio(r) ?? '');
-  const ent = ctx.por().filter(noPeriodo);
-  const herdados = ctx.por().filter(isHerdado).length;
+  const sub = restringir(ctx, r => set.has(mesNegocio(r) ?? ''));
+  const ent = sub.por();
+  const semData = ctx.por().filter(isHerdado).length;
   const emCarteira = ent.filter(isEmCarteira);
   const bev = ent.filter(r => r.bev === 1).length;
   const cats = CATS_MODO.entradas;
-  const sub: Ctx = { ...ctx, por: excl => ctx.por(excl).filter(noPeriodo) };
   return (
     <div className="space-y-4">
-      <div className="rounded-lg bg-muted px-3 py-2 text-xs">
-        Os <b>{herdados} negócios herdados</b> não contam aqui: não têm data de negócio e entram na ponte como carteira inicial.
-      </div>
+      {semData > 0 && (
+        <div className="rounded-lg bg-muted px-3 py-2 text-xs">
+          Os <b>{semData} negócios sem data de negócio</b> não contam aqui: entram na ponte como carteira inicial.
+        </div>
+      )}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Kpi label="Entradas" value={ent.length} color={COR.entrada} />
         <Kpi label="Ainda em carteira" value={emCarteira.length} />
         <Kpi label="Já entregues" value={ent.length - emCarteira.length} />
         <Kpi label="BEV" value={`${ent.length ? Math.round((bev / ent.length) * 100) : 0}%`} />
       </div>
-      <Card title="Por vendedor" action={dica}>
-        <Barras dim="resp" ctx={sub} cats={cats} />
-        <LegendaCat cats={cats} ctx={ctx} />
-      </Card>
-      <ModeloPagamento ctx={ctx} cats={cats} filtro={noPeriodo} />
-      <DetalheNegocios titulo="Negócios fechados no período" rows={ent} openEditor={ctx.onOpen}
-        badge={herdadoBadge} defaultSort="neg" csvNome="negocio_vn_entradas" />
+      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3 items-start">
+        <VendedorCard ctx={sub} cats={cats} />
+        <ModeloCard ctx={sub} cats={cats} />
+        <Pagamento ctx={sub} />
+      </div>
+      <DetalheNegocios titulo="Negócios fechados no período" rows={ent} openEditor={ctx.onOpen} defaultSort="neg" csvNome="negocio_vn_entradas" />
     </div>
   );
 }
 
 function Carteira({ ctx, hoje }: { ctx: Ctx; hoje: string }) {
-  const cart = ctx.por().filter(isEmCarteira);
-  const herdados = cart.filter(isHerdado);
+  const sub = restringir(ctx, isEmCarteira);
+  const cart = sub.por();
   const atrasados = cart.filter(r => { const m = mesEntrega(r); return /^\d{4}\/\d{2}$/.test(m) && m < hoje; });
   const proximos = cart.filter(r => [hoje, nextMonth(hoje)].includes(mesEntrega(r))).length;
-  const porMes = carteiraPorMes(ctx.por('mes'));
-  const maxMes = Math.max(1, ...porMes.map(m => m.carteira + m.matricula + m.herdados));
+  const emMat = cart.filter(r => r.status === 'Matricula').length;
+  const porMes = (() => {
+    const map: Record<string, { carteira: number; matricula: number }> = {};
+    sub.por('mes').forEach(r => {
+      const k = mesEntrega(r) || '—';
+      map[k] ??= { carteira: 0, matricula: 0 };
+      map[k][r.status === 'Matricula' ? 'matricula' : 'carteira']++;
+    });
+    return Object.keys(map).sort().map(mes => ({ mes, ...map[mes] }));
+  })();
+  const maxMes = Math.max(1, ...porMes.map(m => m.carteira + m.matricula));
   const cats = CATS_MODO.carteira;
-  const sub: Ctx = { ...ctx, por: excl => ctx.por(excl).filter(isEmCarteira) };
-  const mesesHerdados = herdados.map(mesEntrega).sort();
   const selMes = ctx.f.mes;
   const selCat = ctx.f.cat;
   const op = (c: Cat) => (selCat.size > 0 && !selCat.has(c) ? 0.25 : 1);
+  const soMat = selCat.size === 1 && selCat.has('matricula');
 
   return (
     <div className="space-y-4">
@@ -419,14 +485,14 @@ function Carteira({ ctx, hoje }: { ctx: Ctx; hoje: string }) {
         <Kpi label="Em carteira hoje" value={cart.length} color={COR.carteira} />
         <Kpi label={`Entrega em ${nomeMes(hoje)} e ${nomeMes(nextMonth(hoje))}`} value={proximos} />
         <Kpi label="Atrasados (mês de entrega já passou)" value={atrasados.length} color={atrasados.length ? '#DC2626' : undefined} />
-        <Kpi label="Herdados" value={herdados.length} active={selCat.size === 1 && selCat.has('herdado')} onClick={() => ctx.toggle('cat', 'herdado')} />
+        <Kpi label="Em matrícula" value={emMat} color={COR.matricula} active={soMat} onClick={() => ctx.definir('cat', soMat ? [] : ['matricula'])} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Carteira por mês de entrega" action={dica}>
           <div className="overflow-x-auto">
             <div className="flex h-44 items-end gap-1.5 pt-4" style={{ minWidth: porMes.length * 44 }}>
               {porMes.map(m => {
-                const t = m.carteira + m.matricula + m.herdados;
+                const t = m.carteira + m.matricula;
                 const ativo = selMes.has(m.mes);
                 return (
                   <button key={m.mes} type="button" onClick={e => ctx.toggle('mes', m.mes, e.ctrlKey || e.metaKey)} aria-pressed={ativo}
@@ -437,7 +503,6 @@ function Carteira({ ctx, hoje }: { ctx: Ctx; hoje: string }) {
                     <span className="flex w-full max-w-[40px] flex-col-reverse overflow-hidden rounded-t-sm" style={{ height: `${(t / maxMes) * 120}px` }}>
                       {m.carteira > 0 && <span style={{ flex: m.carteira, background: COR.carteira, opacity: op('carteira') }} />}
                       {m.matricula > 0 && <span style={{ flex: m.matricula, background: COR.matricula, opacity: op('matricula') }} />}
-                      {m.herdados > 0 && <span style={{ flex: m.herdados, background: COR.herdado, opacity: op('herdado') }} />}
                     </span>
                     <span className={m.mes === hoje || ativo ? 'font-bold' : 'text-muted-foreground'}>{nomeMes(m.mes, m.mes.slice(0, 4) !== hoje.slice(0, 4))}</span>
                   </button>
@@ -446,24 +511,18 @@ function Carteira({ ctx, hoje }: { ctx: Ctx; hoje: string }) {
             </div>
           </div>
           <LegendaCat cats={cats} ctx={ctx} />
-          {herdados.length > 0 && (
-            <p className="mt-2 text-[11px] text-muted-foreground">
-              Os {herdados.length} herdados têm entrega prevista entre {nomeMes(mesesHerdados[0], true)} e {nomeMes(mesesHerdados[mesesHerdados.length - 1], true)}.
-            </p>
-          )}
         </Card>
-        <Card title="Por vendedor" action={dica}>
-          <Barras dim="resp" ctx={sub} cats={cats} />
-          <LegendaCat cats={cats} ctx={ctx} />
-        </Card>
+        <Pagamento ctx={sub} />
       </div>
-      <ModeloPagamento ctx={ctx} cats={cats} filtro={isEmCarteira} />
+      <div className="grid gap-4 lg:grid-cols-2 items-start">
+        <VendedorCard ctx={sub} cats={cats} />
+        <ModeloCard ctx={sub} cats={cats} />
+      </div>
       {atrasados.length > 0 && (
-        <DetalheNegocios titulo="Atrasados" rows={atrasados} openEditor={ctx.onOpen} badge={herdadoBadge}
+        <DetalheNegocios titulo="Atrasados" rows={atrasados} openEditor={ctx.onOpen}
           defaultSort="neg" csvNome="negocio_vn_atrasados" maxH="max-h-[40vh]" />
       )}
-      <DetalheNegocios titulo="Toda a carteira" rows={cart} openEditor={ctx.onOpen} badge={herdadoBadge}
-        defaultSort="neg" csvNome="negocio_vn_carteira" />
+      <DetalheNegocios titulo="Toda a carteira" rows={cart} openEditor={ctx.onOpen} defaultSort="neg" csvNome="negocio_vn_carteira" />
     </div>
   );
 }

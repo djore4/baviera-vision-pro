@@ -10,14 +10,26 @@ const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Jul
 const MONTHS_SHORT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
 interface ObjetivoResp { ano: number; mes: number; responsavel: string; objetivo: number }
-interface Orcamento { ano: number; mes: number; tipo: 'GSC' | 'BMW'; orcamento: number }
+type Tipo = 'GSC' | 'BMW' | 'QOR' | 'BEV';
+interface Orcamento { ano: number; mes: number; tipo: Tipo; orcamento: number }
+
+/* Orçamentos (faturas/retails totais) e objetivos específicos (retails marcados QoR / BEV). */
+const ORCAMENTOS: { tipo: Tipo; label: string; unidade: string }[] = [
+  { tipo: 'GSC', label: 'GSC', unidade: 'faturas' },
+  { tipo: 'BMW', label: 'BMW', unidade: 'retails' },
+];
+const ESPECIFICOS: { tipo: Tipo; label: string; unidade: string }[] = [
+  { tipo: 'QOR', label: 'QoR', unidade: 'retails QoR' },
+  { tipo: 'BEV', label: 'BEV', unidade: 'retails BEV' },
+];
 
 // Vendedores fixos — editável aqui se necessário
 const DEFAULT_VENDEDORES = ['Afonso', 'Bruno', 'Carolina', 'David', 'Filipe', 'Gonçalo', 'Hugo', 'Inês'];
 
 /* ── Objetivos · Vendas VN ─────────────────────────────────────────────────────
- * Orçamentos mensais (GSC = Caetano e BMW, em faturas/retails) e objetivo mensal por
- * vendedor. Alimentam os gauges da WIP VN e o gráfico por vendedor da Produção.
+ * Orçamentos mensais (GSC = Caetano e BMW, em faturas/retails), objetivos específicos
+ * QoR e BEV (retails marcados) e objetivo mensal por vendedor. Alimentam os gauges da
+ * WIP VN e do Negócio VN (QoR e BEV só neste) e o gráfico por vendedor da Produção.
  * Sem `editable` é só de consulta.
  * ──────────────────────────────────────────────────────────────────────────── */
 export default function ObjetivosVnPanel({ editable }: { editable: boolean }) {
@@ -29,7 +41,7 @@ export default function ObjetivosVnPanel({ editable }: { editable: boolean }) {
   // Vendedores que já não estão na equipa mas têm objetivos no mês em vista (histórico).
   const [extras, setExtras] = useState<string[]>([]);
   const [objetivos, setObjetivos] = useState<Record<string, number>>({});
-  const [orcamentos, setOrcamentos] = useState<Record<string, number>>({ GSC: 0, BMW: 0 });
+  const [orcamentos, setOrcamentos] = useState<Record<string, number>>({ GSC: 0, BMW: 0, QOR: 0, BEV: 0 });
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [newVendedor, setNewVendedor] = useState('');
@@ -70,7 +82,7 @@ export default function ObjetivosVnPanel({ editable }: { editable: boolean }) {
     setExtras((objData as ObjetivoResp[] ?? []).map(o => o.responsavel).filter(r => !vendedores.includes(r)));
     setObjetivos(objMap);
 
-    const orcMap: Record<string, number> = { GSC: 0, BMW: 0 };
+    const orcMap: Record<string, number> = { GSC: 0, BMW: 0, QOR: 0, BEV: 0 };
     (orcData as Orcamento[] ?? []).forEach(o => { orcMap[o.tipo] = Number(o.orcamento); });
     setOrcamentos(orcMap);
   }, [ano, mes, vendedores.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -82,14 +94,18 @@ export default function ObjetivosVnPanel({ editable }: { editable: boolean }) {
   async function saveAll() {
     setSaving(true);
     const objPayload = lista.map(v => ({ ano, mes, responsavel: v, objetivo: objetivos[v] || 0 }));
-    const orcPayload = (['GSC', 'BMW'] as const).map(tipo => ({ ano, mes, tipo, orcamento: orcamentos[tipo] || 0 }));
-    const results = await Promise.all([
+    const payload = (tipos: { tipo: Tipo }[]) => tipos.map(({ tipo }) => ({ ano, mes, tipo, orcamento: orcamentos[tipo] || 0 }));
+    // QoR/BEV numa escrita à parte: sem a migração 20261218100000 a base recusa estes
+    // tipos, e isso não pode impedir de gravar os orçamentos GSC/BMW.
+    const [resp, orc, esp] = await Promise.all([
       supabase.from('objetivos_resp').upsert(objPayload, { onConflict: 'ano,mes,responsavel' }),
-      supabase.from('objetivos_orcamento').upsert(orcPayload, { onConflict: 'ano,mes,tipo' }),
+      supabase.from('objetivos_orcamento').upsert(payload(ORCAMENTOS), { onConflict: 'ano,mes,tipo' }),
+      supabase.from('objetivos_orcamento').upsert(payload(ESPECIFICOS), { onConflict: 'ano,mes,tipo' }),
     ]);
     setSaving(false);
-    const failed = results.find(r => r.error);
+    const failed = [resp, orc].find(r => r.error);
     if (failed?.error) { toast.error(`Não foi possível guardar os objetivos: ${failed.error.message}`); return; }
+    if (esp.error) toast.error(`Os objetivos QoR e BEV não foram guardados: ${esp.error.message}`);
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
     // Atualiza os gauges e a vista anual com os objetivos acabados de guardar.
@@ -139,23 +155,14 @@ export default function ObjetivosVnPanel({ editable }: { editable: boolean }) {
         {/* Orçamentos */}
         <div className="bg-card border border-border rounded-xl p-4 space-y-4">
           <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Orçamentos — {MONTHS_SHORT[mes - 1]} {ano}</h3>
-          {(['GSC', 'BMW'] as const).map(tipo => (
-            <div key={tipo} className="space-y-1.5">
-              <label className="text-sm font-medium">{tipo}</label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  min={0}
-                  step={1}
-                  disabled={!editable}
-                  value={orcamentos[tipo] ?? 0}
-                  onChange={e => setOrcamentos(o => ({ ...o, [tipo]: Math.round(Number(e.target.value)) }))}
-                  className="w-full px-3 py-2 text-sm bg-background border border-border rounded-lg focus:outline-none focus:ring-1 focus:ring-primary text-center font-medium"
-                />
-                <span className="text-xs text-muted-foreground whitespace-nowrap">faturas</span>
-              </div>
-            </div>
-          ))}
+          {ORCAMENTOS.map(o => <CampoObjetivo key={o.tipo} {...o} editable={editable} value={orcamentos[o.tipo] ?? 0}
+            onChange={v => setOrcamentos(prev => ({ ...prev, [o.tipo]: v }))} />)}
+          <div className="space-y-4 border-t border-border pt-4">
+            <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Objetivos específicos — {MONTHS_SHORT[mes - 1]} {ano}</h3>
+            {ESPECIFICOS.map(o => <CampoObjetivo key={o.tipo} {...o} editable={editable} value={orcamentos[o.tipo] ?? 0}
+              onChange={v => setOrcamentos(prev => ({ ...prev, [o.tipo]: v }))} />)}
+            <p className="text-[11px] text-muted-foreground">Retails do mês com a marca QoR / BEV. Alimentam os gauges QoR e BEV do Negócio VN.</p>
+          </div>
         </div>
 
         {/* Objetivos vendedores */}
@@ -219,6 +226,29 @@ export default function ObjetivosVnPanel({ editable }: { editable: boolean }) {
         {saved ? <Check className="h-4 w-4" /> : <Save className="h-4 w-4" />}
         {saving ? 'A guardar...' : saved ? 'Guardado!' : `Guardar ${MONTHS_SHORT[mes - 1]} ${ano}`}
       </button>}
+    </div>
+  );
+}
+
+function CampoObjetivo({ label, unidade, value, editable, onChange }: {
+  label: string; unidade: string; value: number; editable: boolean; onChange: (v: number) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <label className="text-sm font-medium">{label}</label>
+      <div className="flex items-center gap-2">
+        <input
+          type="number"
+          min={0}
+          step={1}
+          disabled={!editable}
+          aria-label={`Objetivo ${label}`}
+          value={value}
+          onChange={e => onChange(Math.round(Number(e.target.value)))}
+          className="w-full px-3 py-2 text-sm bg-background border border-border rounded-lg focus:outline-none focus:ring-1 focus:ring-primary text-center font-medium"
+        />
+        <span className="text-xs text-muted-foreground whitespace-nowrap w-20">{unidade}</span>
+      </div>
     </div>
   );
 }
