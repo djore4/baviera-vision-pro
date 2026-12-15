@@ -37,7 +37,7 @@ export function DiasChip({ item }: { item: AlertaItem }) {
   }
   const hoje = item.dias === 0;
   return (
-    <span className={cn('rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums', SEV_STYLE[item.severidade].chip)}
+    <span className={cn('whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums', SEV_STYLE[item.severidade].chip)}
       title={hoje ? 'Hoje' : `Há ${item.dias} dias`}>
       {hoje ? 'hoje' : `${item.dias} d`}
     </span>

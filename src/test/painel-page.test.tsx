@@ -154,6 +154,21 @@ describe('Painel', () => {
     expect(screen.queryByTestId('painel-filtro')).not.toBeInTheDocument();
   });
 
+  it('matriculada sem certificado: só o administrador pode prosseguir sem data (só fatura)', async () => {
+    CONTROL.push(rec({ resp: 'AC', week198: '12P', mat: 'BV-22-VR', dmat: dia(30), model: 'Série 2', cliente: 'Venda BPS' }));
+    const { unmount } = montar();
+    fireEvent.click(within(await screen.findByTestId('alerta-matriculado-sem-certificado')).getByRole('button', { name: /Série 2/ }));
+    await screen.findByRole('button', { name: /Registar entrega/ });
+    expect(screen.queryByTestId('acao-so-fatura')).not.toBeInTheDocument();
+    unmount();
+    ADMIN = true;
+    montar();
+    fireEvent.click(within(await screen.findByTestId('alerta-matriculado-sem-certificado')).getByRole('button', { name: /Série 2/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Só fatura — prosseguir sem data/ }));
+    await waitFor(() => expect(darBaixa).toHaveBeenCalledWith(expect.objectContaining({ regra: 'matriculado-sem-certificado', motivo: 'so-fatura' })));
+    expect(registarEntrega).not.toHaveBeenCalled();
+  });
+
   it('só o administrador vê "Limpar" nos cartões', async () => {
     const { unmount } = montar();
     await screen.findByTestId('alerta-financiamento-bmw');

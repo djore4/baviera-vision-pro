@@ -310,7 +310,7 @@ export default function PainelPage() {
 
       <BaixasRecentes baixas={baixas} email={email} isAdmin={isAdmin} onMudou={carregar} />
 
-      <AcaoSheet item={acao} email={email} podeEditor={podeAbrirRegistos} onAbrirFicha={openEditor}
+      <AcaoSheet item={acao} email={email} podeEditor={podeAbrirRegistos} isAdmin={isAdmin} onAbrirFicha={openEditor}
         onClose={() => setAcao(null)} onFeito={async () => { await Promise.all([refresh(), carregar()]); }} />
 
       {isAdmin && (
