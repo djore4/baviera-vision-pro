@@ -28,7 +28,7 @@ export interface Mensagem {
 }
 
 const norm = (s: string) =>
-  s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 
 /** Só a parte nova da resposta: corta no início da conversa citada. */
 export function parteNova(corpo: string): string {
@@ -104,6 +104,8 @@ export interface Alteracao {
   mat?: string;
   chas?: string;
   dmat?: string;
+  /** Só 'Matricula': ver promoverEstado. */
+  status?: string;
 }
 export interface Resultado {
   alteracoes: Alteracao[];
@@ -294,7 +296,22 @@ export interface Detalhe {
   campos: { campo: string; de: string; para: string }[];
 }
 
-const ROTULOS: Record<string, string> = { mat_pedida_em: "Pedido de matrícula", mat: "Matrícula", chas: "Chassis", dmat: "DMAT" };
+/**
+ * Regra de negócio: um negócio em Carteira com a matrícula pedida (ou já atribuída) passa a
+ * estar em Matrícula. Corre depois das outras regras, sobre o resultado delas, e só sobe de
+ * Carteira para Matricula (nunca mexe noutros estados). Idempotente.
+ */
+export function promoverEstado(alteracoes: Alteracao[], registos: RegistoVN[]): Alteracao[] {
+  const out = new Map(alteracoes.map(a => [a.id, { ...a }]));
+  for (const r of aplicarAlteracoes(registos, alteracoes)) {
+    if (r.status !== "Carteira") continue;
+    if (!r.mat_pedida_em && !(r.mat ?? "").trim()) continue;
+    out.set(r.id, { ...(out.get(r.id) ?? { id: r.id }), status: "Matricula" });
+  }
+  return [...out.values()];
+}
+
+const ROTULOS: Record<string, string> = { mat_pedida_em: "Pedido de matrícula", mat: "Matrícula", chas: "Chassis", dmat: "DMAT", status: "Estado" };
 const dia = (v: string) => (/^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10).split("-").reverse().join("/") : v);
 
 /** O que vai mudar, em linguagem de utilizador, para a pré-visualização. */
@@ -302,7 +319,7 @@ export function detalhar(alteracoes: Alteracao[], registos: RegistoVN[]): Detalh
   const por = new Map(registos.map(r => [r.id, r]));
   return alteracoes.map(a => {
     const r = por.get(a.id);
-    const campos = (["mat_pedida_em", "mat", "chas", "dmat"] as const)
+    const campos = (["mat_pedida_em", "mat", "chas", "dmat", "status"] as const)
       .filter(k => a[k] !== undefined)
       .map(k => {
         const antes = k === "mat_pedida_em" ? "" : String(r?.[k] ?? "");

@@ -8,7 +8,7 @@
  */
 import { supabase } from '@/integrations/supabase/client';
 import {
-  aplicarAlteracoes, detalhar, ehEmailDiario, juntarAlteracoes, processar, processarDiarios,
+  aplicarAlteracoes, detalhar, ehEmailDiario, juntarAlteracoes, processar, processarDiarios, promoverEstado,
   type Alteracao, type Detalhe, type Diario, type Mensagem, type RegistoVN,
 } from '../../supabase/functions/_shared/matriculas-email';
 import type { ControlRecord } from '@/types/data';
@@ -85,7 +85,7 @@ export function paraRegistosVN(control: ControlRecord[]): RegistoVN[] {
 export function planear(mensagens: Mensagem[], diarios: Diario[], registos: RegistoVN[]): { previa: PreviaSync; alteracoes: Alteracao[] } {
   const res = processar(mensagens.filter(m => !ehEmailDiario(m.assunto)), registos);
   const rd = processarDiarios(diarios, aplicarAlteracoes(registos, res.alteracoes));
-  const alteracoes = juntarAlteracoes(res.alteracoes, rd.alteracoes);
+  const alteracoes = promoverEstado(juntarAlteracoes(res.alteracoes, rd.alteracoes), registos);
   const ignoradas = [...res.ignoradas, ...rd.ignoradas];
   return {
     alteracoes,

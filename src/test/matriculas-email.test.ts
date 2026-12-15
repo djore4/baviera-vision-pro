@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   aplicarAlteracoes, casar, chassisCompativeis, detalhar, ehEmailDiario, ehMatriculaPedida, extrairMatricula, extrairReferencias,
-  juntarAlteracoes, lerTabelaDiaria, normEnc, parteNova, processar, processarDiarios,
+  juntarAlteracoes, lerTabelaDiaria, normEnc, parteNova, processar, processarDiarios, promoverEstado,
   type Mensagem, type RegistoVN,
 } from '../../supabase/functions/_shared/matriculas-email';
 
@@ -180,5 +180,33 @@ describe('email diário de matrículas', () => {
       { campo: 'Chassis', de: '—', para: 'WBA71BX0X07W88199' },
       { campo: 'DMAT', de: '—', para: '02/11/2026' },
     ]);
+  });
+});
+
+describe('estado: Carteira passa a Matricula', () => {
+  const base = (over: Partial<RegistoVN> = {}): RegistoVN => ({
+    id: '1', cliente: 'C', enc: '1', chas: 'WBA00000000000001', mat: null, status: 'Carteira', mat_pedida_em: null, ...over,
+  });
+
+  it('sobe para Matricula quando a matrícula fica pedida ou atribuída', () => {
+    expect(promoverEstado([{ id: '1', mat_pedida_em: '2026-12-15T09:35:37Z' }], [base()]))
+      .toEqual([{ id: '1', mat_pedida_em: '2026-12-15T09:35:37Z', status: 'Matricula' }]);
+    expect(promoverEstado([{ id: '1', mat: 'AA-26-BB' }], [base()]))
+      .toEqual([{ id: '1', mat: 'AA-26-BB', status: 'Matricula' }]);
+  });
+
+  it('acerta também negócios já com matrícula que ficaram em Carteira', () => {
+    expect(promoverEstado([], [base({ mat: 'AA26BB' })])).toEqual([{ id: '1', status: 'Matricula' }]);
+  });
+
+  it('não mexe em Carteira sem pedido nem matrícula, nem noutros estados; é idempotente', () => {
+    expect(promoverEstado([{ id: '1', dmat: '2026-12-01' }], [base()])).toEqual([{ id: '1', dmat: '2026-12-01' }]);
+    expect(promoverEstado([], [base({ status: 'Matricula', mat: 'AA26BB' })])).toEqual([]);
+    expect(promoverEstado([], [base({ status: 'Retail', mat: 'AA26BB' })])).toEqual([]);
+  });
+
+  it('a pré-visualização mostra a mudança de estado', () => {
+    const d = detalhar(promoverEstado([{ id: '1', mat: 'AA-26-BB' }], [base()]), [base()]);
+    expect(d[0].campos).toContainEqual({ campo: 'Estado', de: 'Carteira', para: 'Matricula' });
   });
 });

@@ -5,8 +5,13 @@
 //   · email diário "Matriculas - Aveiro" (tabela) → mat, chas (completa o VIN) e dmat.
 // As regras estão em ../_shared/matriculas-email.ts (testadas). Idempotente.
 // Com { simular: true } não grava nada: devolve o que mudaria (pré-visualização).
+// Um negócio em Carteira com a matrícula pedida/atribuída passa a Matricula (promoverEstado).
 //
-// Só administradores. Segredos (supabase secrets set …), app Azure com a permissão de
+// Modo agendado: o pg_cron chama com o cabeçalho x-cron-secret, validado contra o segredo
+// 'sync_matriculas_cron' do Vault (RPC sync_matriculas_cron_ok, só service role). Grava sempre
+// e regista o resultado em sync_matriculas_runs.
+//
+// Fora disso, só administradores. Segredos (supabase secrets set …), app Azure com a permissão de
 // aplicação Mail.Read limitada à caixa pretendida:
 //   MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET, MS_MAILBOX (ex.: matriculas.aveiro@…)
 //   MS_MAIL_FOLDER (opcional, por omissão "inbox")
@@ -16,7 +21,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
   aplicarAlteracoes, detalhar, type Diario, ehEmailDiario, juntarAlteracoes, type Mensagem, processar,
-  processarDiarios, type RegistoVN,
+  processarDiarios, promoverEstado, type RegistoVN,
 } from "../_shared/matriculas-email.ts";
 
 const cors = {
@@ -83,22 +88,33 @@ Deno.serve(async (req) => {
     const url = Deno.env.get("SUPABASE_URL")!;
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
-    const token = (req.headers.get("Authorization") ?? "").replace(/^[Bb]earer\s+/, "").trim();
-    if (!token) return json({ error: "Não autenticado." }, 401);
-    const asUser = createClient(url, anonKey, { global: { headers: { Authorization: `Bearer ${token}` } } });
-    const { data: { user }, error: uErr } = await asUser.auth.getUser(token);
-    if (uErr || !user) return json({ error: "Não autenticado." }, 401);
-
     const admin = createClient(url, serviceKey);
-    let isAdmin = false;
-    if (user.email) {
-      const { data: pa } = await admin.from("platform_admins").select("email").eq("email", user.email.toLowerCase()).maybeSingle();
-      isAdmin = !!pa;
-      if (!isAdmin) {
-        const { data: u } = await admin.from("app_users").select("perfil").ilike("email", user.email).maybeSingle();
-        if (u?.perfil) {
-          const { data: r } = await admin.from("app_roles").select("is_admin").eq("name", u.perfil).maybeSingle();
-          isAdmin = !!r?.is_admin;
+
+    const cronSecret = req.headers.get("x-cron-secret") ?? "";
+    let agendado = false;
+    if (cronSecret) {
+      const { data: ok } = await admin.rpc("sync_matriculas_cron_ok", { p_segredo: cronSecret });
+      if (ok !== true) return json({ error: "Não autenticado." }, 401);
+      agendado = true;
+    }
+
+    let isAdmin = agendado;
+    const token = (req.headers.get("Authorization") ?? "").replace(/^[Bb]earer\s+/, "").trim();
+    if (!agendado) {
+      if (!token) return json({ error: "Não autenticado." }, 401);
+      const asUser = createClient(url, anonKey, { global: { headers: { Authorization: `Bearer ${token}` } } });
+      const { data: { user }, error: uErr } = await asUser.auth.getUser(token);
+      if (uErr || !user) return json({ error: "Não autenticado." }, 401);
+
+      if (user.email) {
+        const { data: pa } = await admin.from("platform_admins").select("email").eq("email", user.email.toLowerCase()).maybeSingle();
+        isAdmin = !!pa;
+        if (!isAdmin) {
+          const { data: u } = await admin.from("app_users").select("perfil").ilike("email", user.email).maybeSingle();
+          if (u?.perfil) {
+            const { data: r } = await admin.from("app_roles").select("is_admin").eq("name", u.perfil).maybeSingle();
+            isAdmin = !!r?.is_admin;
+          }
         }
       }
     }
@@ -106,7 +122,13 @@ Deno.serve(async (req) => {
 
     const body = await req.json().catch(() => ({}));
     const dias = Math.min(90, Math.max(1, Number(body?.dias) || 30));
-    const simular = body?.simular === true;
+    const simular = !agendado && body?.simular === true;
+
+    // No modo agendado ninguém vê a resposta: fica registada (também quando falha).
+    const registar = async (resultado: Record<string, unknown>, erro?: string) => {
+      if (agendado) await admin.from("sync_matriculas_runs").insert({ resultado, erro: erro ?? null });
+    };
+    const falha = async (msg: string, status: number) => { await registar({}, msg); return json({ error: msg }, status); };
 
     let mensagens: Mensagem[];
     let diarios: Diario[];
@@ -119,15 +141,15 @@ Deno.serve(async (req) => {
       for (const m of doDia) diarios.push({ id: m.id, recebidaEm: m.recebidaEm, html: await lerHtml(graph, m.id) });
     } catch (e) {
       if (e instanceof Error && e.message === "NAO_CONFIGURADO") {
-        return json({ error: "Sincronização não configurada: faltam os segredos MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET e MS_MAILBOX." }, 503);
+        return await falha("Sincronização não configurada: faltam os segredos MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET e MS_MAILBOX.", 503);
       }
-      return json({ error: e instanceof Error ? e.message : "Falha ao ler o email." }, 502);
+      return await falha(e instanceof Error ? e.message : "Falha ao ler o email.", 502);
     }
 
     const { data: registos, error: rErr } = await admin.from("control_records")
       .select("id, id_cliente, cliente, enc, chas, mat, status, mat_pedida_em, dmat")
       .in("status", ["Carteira", "Matricula"]);
-    if (rErr) return json({ error: "Não foi possível ler os registos VN." }, 500);
+    if (rErr) return await falha("Não foi possível ler os registos VN.", 500);
 
     const vn: RegistoVN[] = (registos ?? []).map((r: Record<string, string | null>) => ({
       id: r.id as string, cliente: r.id_cliente ?? r.cliente, enc: r.enc, chas: r.chas,
@@ -138,23 +160,25 @@ Deno.serve(async (req) => {
     // Os emails diários não passam pela leitura das respostas.
     const res = processar(mensagens.filter((m) => !ehEmailDiario(m.assunto)), vn);
     const rd = processarDiarios(diarios, aplicarAlteracoes(vn, res.alteracoes));
-    const alteracoes = juntarAlteracoes(res.alteracoes, rd.alteracoes);
+    const alteracoes = promoverEstado(juntarAlteracoes(res.alteracoes, rd.alteracoes), vn);
     const ignoradas = [...res.ignoradas, ...rd.ignoradas];
 
     if (!simular) {
       for (const a of alteracoes) {
         const { id, ...campos } = a;
-        const { error } = await admin.from("control_records").update(campos).eq("id", id);
-        if (error) return json({ error: `Falha ao gravar: ${error.message}` }, 500);
+        const { error } = await admin.from("control_records").update(campos).eq("id", id).in("status", ["Carteira", "Matricula"]);
+        if (error) return await falha(`Falha ao gravar: ${error.message}`, 500);
       }
     }
-    return json({
+    const resposta = {
       simulado: simular,
       mensagens: mensagens.length, pedidas: res.pedidas, matriculas: res.matriculas + rd.matriculas,
       chassis: rd.chassis, datas: rd.datas,
       detalhes: detalhar(alteracoes, vn).slice(0, 200),
       ignoradas: ignoradas.slice(0, 20), totalIgnoradas: ignoradas.length,
-    });
+    };
+    await registar(resposta);
+    return json(resposta);
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : "Erro inesperado." }, 500);
   }
