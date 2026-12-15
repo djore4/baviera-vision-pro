@@ -20,6 +20,7 @@ const openEditor = vi.fn();
 const createNotification = vi.fn(async () => ({}));
 const darBaixa = vi.fn(async () => {});
 const registarBizagi = vi.fn(async () => {});
+const registarEntrega = vi.fn(async () => {});
 
 vi.mock('@/App', () => ({ useAuth: () => ({ session: { user: { email: 'ana@x.pt' } } }) }));
 vi.mock('@/contexts/DataContext', () => ({ useData: () => ({ data: { control: CONTROL }, refresh: async () => {} }) }));
@@ -40,6 +41,7 @@ vi.mock('@/lib/painel', async (orig) => ({
   carregarBaixas: vi.fn(async () => []),
   darBaixa: (...a: unknown[]) => darBaixa(...(a as [])),
   registarBizagi: (...a: unknown[]) => registarBizagi(...(a as [])),
+  registarEntrega: (...a: unknown[]) => registarEntrega(...(a as [])),
 }));
 vi.mock('@/lib/notifications', async (orig) => ({
   ...(await orig<typeof import('@/lib/notifications')>()),
@@ -54,7 +56,7 @@ import PainelPage from '@/pages/PainelPage';
 const montar = () => render(<MemoryRouter><PainelPage /></MemoryRouter>);
 
 beforeEach(() => {
-  openEditor.mockReset(); createNotification.mockClear(); darBaixa.mockClear(); registarBizagi.mockClear();
+  openEditor.mockReset(); createNotification.mockClear(); darBaixa.mockClear(); registarBizagi.mockClear(); registarEntrega.mockClear();
   ADMIN = false; NOTIFS = [];
   localStorage.clear();
   CONTROL = [
@@ -133,6 +135,46 @@ describe('Painel', () => {
     fireEvent.change(await screen.findByLabelText('Nº Bizagi'), { target: { value: 'BZ-77' } });
     fireEvent.click(screen.getByRole('button', { name: /Guardar nº Bizagi/ }));
     await waitFor(() => expect(registarBizagi).toHaveBeenCalledWith(CONTROL.find(r => r.model === 'X7')!.id, 'BZ-77'));
+  });
+
+  it('só o administrador vê "Limpar" nos cartões', async () => {
+    const { unmount } = montar();
+    await screen.findByTestId('alerta-financiamento-bmw');
+    expect(screen.queryByTestId('limpar-financiamento-bmw')).not.toBeInTheDocument();
+    unmount();
+    ADMIN = true;
+    montar();
+    expect(await screen.findByTestId('limpar-financiamento-bmw')).toBeInTheDocument();
+  });
+
+  it('administrador: limpa em lote os avisos sem dado a preencher (baixa "limpo-admin")', async () => {
+    ADMIN = true;
+    CONTROL.push(rec({ resp: 'AC', fin: '', model: 'X5', cliente: 'Sara' }));
+    montar();
+    fireEvent.click(await screen.findByTestId('limpar-financiamento-bmw'));
+    const dlg = await screen.findByTestId('limpar-pendentes');
+    fireEvent.click(within(dlg).getByLabelText('Selecionar todos'));
+    fireEvent.click(within(dlg).getByRole('button', { name: /^Limpar 2/ }));
+    await waitFor(() => expect(darBaixa).toHaveBeenCalledTimes(2));
+    expect(darBaixa).toHaveBeenCalledWith(expect.objectContaining({ regra: 'financiamento-bmw', motivo: 'limpo-admin', email: 'ana@x.pt' }));
+  });
+
+  it('administrador: no Bizagi pede o número por linha; "não aplicável" exige nota', async () => {
+    ADMIN = true;
+    montar();
+    await screen.findByTestId('painel');
+    fireEvent.change(screen.getByLabelText('Ver'), { target: { value: 'equipa' } });
+    fireEvent.click(screen.getByTestId('limpar-sem-bizagi'));
+    const dlg = await screen.findByTestId('limpar-pendentes');
+    fireEvent.change(within(dlg).getByLabelText(/Nº Bizagi de X7/), { target: { value: 'BZ-1' } });
+    fireEvent.click(within(dlg).getByLabelText(/Não aplicável: Série 5/));
+    const botao = within(dlg).getByRole('button', { name: /^Limpar 2/ });
+    expect(botao).toBeDisabled();                                   // falta a nota
+    fireEvent.change(within(dlg).getByLabelText('Nota'), { target: { value: 'Negócio interno' } });
+    expect(botao).not.toBeDisabled();
+    fireEvent.click(botao);
+    await waitFor(() => expect(registarBizagi).toHaveBeenCalledWith(CONTROL.find(r => r.model === 'X7')!.id, 'BZ-1'));
+    expect(darBaixa).toHaveBeenCalledWith(expect.objectContaining({ regra: 'sem-bizagi', motivo: 'nao-aplicavel', nota: 'Negócio interno' }));
   });
 
   it('mostra as mensagens da administração marcadas para o Painel e permite dispensá-las', async () => {

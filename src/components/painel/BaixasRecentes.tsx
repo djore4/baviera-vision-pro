@@ -8,6 +8,7 @@ import { REGRAS, reporBaixa, type Baixa, type RegraId } from '@/lib/painel';
 const MOTIVOS: Record<string, string> = {
   'lead-aberta': 'Lead CME aberta', 'nao-aplicavel': 'Não aplicável', 'pedido-enviado': 'Pedido enviado',
   'proposta-feita': 'Proposta feita', 'nao-pretende': 'Cliente não pretende', 'ja-tratado': 'Já tratado',
+  'limpo-admin': 'Limpo pelo administrador',
 };
 
 /** Lista das baixas recentes: quem tem dúvidas ou se enganou repõe o aviso (só as suas; o admin, todas). */

@@ -259,6 +259,26 @@ describe('baixas', () => {
     expect(grupo(com, 'bev-lead-cme').itens).toHaveLength(0);
     expect(grupo(com, 'financiamento-bmw').itens).toHaveLength(1);
   });
+  it('as baixas do administrador também tiram os avisos de Bizagi e certificado (que só saíam com o dado)', () => {
+    const biz = rec({ biz: '', neg: dia(20) });
+    const cert = rec({ week198: '45P', mat: 'AA-00-BB', dmat: dia(10) });
+    expect(grupo(calc([biz, cert]), 'sem-bizagi').itens).toHaveLength(1);
+    expect(grupo(calc([biz, cert]), 'matriculado-sem-certificado').itens).toHaveLength(1);
+    const com = calc([biz, cert], { baixas: new Set([chaveBaixa('sem-bizagi', biz.id), chaveBaixa('matriculado-sem-certificado', cert.id)]) });
+    expect(grupo(com, 'sem-bizagi').itens).toHaveLength(0);
+    expect(grupo(com, 'matriculado-sem-certificado').itens).toHaveLength(0);
+  });
+  it('eventos de preço e prémio têm chave (o id do evento) e saem com baixa', () => {
+    const eventos: EventoPainel[] = [
+      { id: 7, tipo: 'preco_reducao', origem: 'demo', chave: 'D1', descricao: 'X1', valor_antes: 40000, valor_depois: 39000, created_at: dia(1).toISOString() },
+      { id: 8, tipo: 'premio', origem: 'demo', chave: 'D2', descricao: 'X2', valor_antes: null, valor_depois: 500, created_at: dia(1).toISOString() },
+    ];
+    const sem = calc([], { eventos });
+    expect(grupo(sem, 'reducao-preco').itens[0].chave).toBe('7');
+    const com = calc([], { eventos, baixas: new Set([chaveBaixa('reducao-preco', '7'), chaveBaixa('premio-venda', '8')]) });
+    expect(grupo(com, 'reducao-preco').itens).toHaveLength(0);
+    expect(grupo(com, 'premio-venda').itens).toHaveLength(0);
+  });
 });
 
 describe('entregas por confirmar (mês previsto)', () => {
