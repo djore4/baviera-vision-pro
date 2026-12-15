@@ -23,6 +23,7 @@ vi.mock('@/contexts/DataContext', () => ({
   useData: () => ({ data: { control: CONTROL, objetivosTotal: [{ mes: '2026/12', orcado: 4, range2: 2, range3: 3, real: 0 }], objetivosResp: [] } }),
 }));
 vi.mock('@/components/RecordEditor', () => ({ useRecordEditor: () => ({ openEditor }) }));
+vi.mock('@/hooks/useLeadsCme', () => ({ useLeadsCme: () => null }));
 
 import NegocioPage from '@/pages/NegocioPage';
 
@@ -41,10 +42,35 @@ describe('Negócio VN', () => {
     expect(within(caixa('Carteira no fim')).getByText('3')).toBeTruthy();
   });
 
-  it('a evolução começa no primeiro mês com data de negócio', () => {
+  it('já não mostra a evolução da carteira', () => {
     render(<NegocioPage />);
-    expect(screen.getByText('Nov 26')).toBeTruthy();
-    expect(screen.getByText(/Dez 26 \(até hoje\)/)).toBeTruthy();
+    expect(screen.queryByText(/Evolução da carteira/)).toBeNull();
+  });
+
+  it('mostra os gauges da WIP VN (faturas e retails contra os objetivos)', () => {
+    render(<NegocioPage />);
+    expect(screen.getByText('Realização vs Objetivo')).toBeTruthy();
+    expect(screen.getByText('Orçamento')).toBeTruthy();
+    expect(screen.getByText('110%')).toBeTruthy();
+  });
+
+  it('a tabela tem as colunas da WIP VN', () => {
+    render(<NegocioPage />);
+    ['Resp', 'Status', 'Versão', '198', 'Pag', 'Bizagi', 'Encomenda', 'Chassis', 'Data Fecho', 'Data Retail', 'Data Fatura', 'Lead CME']
+      .forEach(h => expect(screen.getAllByRole('columnheader', { name: new RegExp(`^${h}`) }).length).toBeGreaterThan(0));
+  });
+
+  it('clicar num estado no gráfico filtra a página toda', () => {
+    render(<NegocioPage />);
+    // Dezembro: n1 entregue + n2 em matrícula.
+    expect(screen.getByText(/Negócios do período \(2\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Matrícula' }));
+    expect(screen.getByText(/Negócios do período \(1\)/)).toBeTruthy();
+    expect(screen.getByText('Estado: Matrícula')).toBeTruthy();
+    // A ponte também responde: só n2 (matrícula) entra no início de dezembro, e não sai.
+    expect(within(caixa('Entregas')).getByText('0')).toBeTruthy();
+    fireEvent.click(screen.getByText('Limpar tudo'));
+    expect(screen.getByText(/Negócios do período \(2\)/)).toBeTruthy();
   });
 
   it('o modo Carteira desliga o período e separa os herdados', () => {
