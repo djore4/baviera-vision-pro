@@ -35,6 +35,10 @@ export interface ObjetivoTotal {
   orcado: number;
   range2: number;
   real: number;
+  /** Objetivo mensal de retails QoR (0 = sem objetivo). */
+  qor?: number;
+  /** Objetivo mensal de retails BEV (0 = sem objetivo). */
+  bev?: number;
 }
 
 export interface ObjetivoResp {

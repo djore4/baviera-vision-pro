@@ -61,6 +61,13 @@ describe('buildAnual', () => {
     expect(a.linhas[10]).toMatchObject({ futuro: true, retails: 0, pctGsc: null, pctBmw: null });
   });
 
+  it('QoR e BEV: retails marcados contra o objetivo próprio de cada um', () => {
+    const c = [rec({ qor: 1, bev: 1 }), rec({ qor: 1 }), rec({ type: 'VP', qor: 1 }), rec({ status: 'Carteira', bev: 1 })];
+    const l = buildAnual(2026, [{ ...totais[0], qor: 4, bev: 2 }], [], c, HOJE).linhas[9];
+    expect(l).toMatchObject({ qor: 4, bev: 2, retailsQor: 2, retailsBev: 1, pctQor: 50, pctBev: 50 });
+    expect(retailsPorMes([], 'qor')['2026/12']).toBeUndefined(); // o ajuste de dezembro é só dos retails
+  });
+
   it('ignora objetivos de outros anos e soma o total do ano', () => {
     expect(a.total).toMatchObject({ gsc: 47, bmw: 25, vendedores: 40, retails: 4 });
     expect(a.total.pctBmw).toBe(16);
@@ -72,7 +79,7 @@ describe('ObjetivosVnAnual', () => {
     useData.mockReturnValue({ data: { control, objetivosTotal: totais, objetivosResp: resp } });
     const onSelect = vi.fn();
     render(<ObjetivosVnAnual ano={2026} mes={10} onSelectMes={onSelect} />);
-    ['Σ Vendedores', 'GSC', 'BMW', 'Retails', '% GSC', '% BMW'].forEach(h => expect(screen.getAllByText(h).length).toBeGreaterThan(0));
+    ['Σ Vendedores', 'GSC', 'BMW', 'Retails', '% GSC', '% BMW', 'QoR', 'BEV'].forEach(h => expect(screen.getAllByText(h).length).toBeGreaterThan(0));
     const total = screen.getByText('Total 2026').closest('tr')!;
     expect(total).toHaveClass('bg-primary/10');
     expect(within(total).getByText('40')).toBeInTheDocument();
