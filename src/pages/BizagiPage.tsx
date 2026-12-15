@@ -13,7 +13,7 @@ import { GraficoBizagi } from '@/components/kaizen/GraficoBizagi';
 
 /* ── Kaizen · Bizagi (Vendas VN) ──────────────────────────────────────────────
  * Negócios com data de fecho e ainda sem número de processo Bizagi. Quem é comercial vê, por
- * omissão, os seus; a chefia vê todos e o gráfico por responsável (clicar numa barra filtra). Só consulta: o número
+ * omissão, os seus; o administrador vê sempre todos, sem filtros; a chefia vê todos e o gráfico por responsável (clicar numa barra filtra). Só consulta: o número
  * Bizagi regista-se no aviso do Diário ou no registo do negócio. Regras em lib/bizagi.
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -26,7 +26,7 @@ const URG: Record<UrgenciaBizagi, { label: string; cls: string }> = {
 export default function BizagiPage() {
   const { data } = useData();
   const { session } = useAuth();
-  const { me, effectiveEmail } = usePermissions();
+  const { me, effectiveEmail, isAdmin } = usePermissions();
   const [q, setQ] = useState('');
   // undefined = por omissão (o próprio, se for comercial); null = todos.
   const [respSel, setRespSel] = useState<string | null | undefined>(undefined);
@@ -39,7 +39,8 @@ export default function BizagiPage() {
     () => meuResp(nomeCurto(me?.nome, email) || email, (data?.control ?? []).map(r => r.resp)),
     [me, email, data],
   );
-  const resp = respSel === undefined ? eu : respSel;
+  // O administrador vê sempre todos os pendentes, sem filtros; o comercial abre nos seus.
+  const resp = isAdmin ? null : respSel === undefined ? eu : respSel;
 
   const visiveis = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -66,9 +67,9 @@ export default function BizagiPage() {
         {tile(`Há ${PRAZOS.bizagiDias * 2}+ dias`, doEscopo.filter(l => l.urgencia === 'atrasado').length, 'text-red-600')}
       </div>
 
-      <GraficoBizagi dados={contagem} selecionado={resp} eu={eu} onSelect={setRespSel} />
+      <GraficoBizagi dados={contagem} selecionado={resp} eu={eu} onSelect={isAdmin ? undefined : setRespSel} />
 
-      <div className="flex flex-wrap items-center gap-2">
+      {!isAdmin && <div className="flex flex-wrap items-center gap-2">
         <div className="mr-2 flex flex-wrap items-center gap-1" role="group" aria-label="Responsável">
           <span className="mr-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Responsável</span>
           <button className={chip(!resp)} onClick={() => setRespSel(null)}>Todos ({linhas.length})</button>
@@ -79,7 +80,7 @@ export default function BizagiPage() {
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
           <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Cliente, ENC, chassis, modelo…" className="h-9 pl-8 text-xs" />
         </div>
-      </div>
+      </div>}
 
       <div className="overflow-x-auto rounded-xl border bg-card">
         <table className="w-full min-w-[760px] text-xs">

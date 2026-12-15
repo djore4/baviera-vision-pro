@@ -17,7 +17,8 @@ export function GraficoBizagi({ dados, selecionado, eu, onSelect }: {
   dados: ContagemResp[];
   selecionado: string | null;
   eu: string | null;
-  onSelect: (resp: string | null) => void;
+  /** Sem onSelect o gráfico só informa: as barras não filtram (ex.: administrador, que vê sempre tudo). */
+  onSelect?: (resp: string | null) => void;
 }) {
   if (dados.length === 0) return null;
   const max = Math.max(...dados.map(d => d.n));
@@ -30,7 +31,7 @@ export function GraficoBizagi({ dados, selecionado, eu, onSelect }: {
             <span key={s.key} className="inline-flex items-center gap-1"><span className={cn('h-2 w-2 rounded-sm', s.cls)} />{s.label}</span>
           ))}
         </div>
-        {selecionado && (
+        {selecionado && onSelect && (
           <button type="button" onClick={() => onSelect(null)} className="ml-auto text-[11px] font-bold text-primary hover:underline">
             Ver todos
           </button>
@@ -43,9 +44,10 @@ export function GraficoBizagi({ dados, selecionado, eu, onSelect }: {
           const detalhe = SEGMENTOS.filter(s => d[s.key] > 0).map(s => `${d[s.key]} com ${s.label.toLowerCase()}`).join(', ');
           return (
             <li key={d.resp}>
-              <button type="button" aria-pressed={ativo} onClick={() => onSelect(ativo ? null : d.resp)}
+              <Linha interativo={!!onSelect} ativo={ativo} onClick={() => onSelect?.(ativo ? null : d.resp)}
                 title={`${d.resp}: ${d.n} sem Bizagi (${detalhe})`}
-                className={cn('group grid w-full grid-cols-[3.5rem_1fr_2rem] items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-muted',
+                className={cn('group grid w-full grid-cols-[3.5rem_1fr_2rem] items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors',
+                  onSelect && 'hover:bg-muted',
                   ativo && 'bg-muted ring-1 ring-primary', apagado && 'opacity-40 hover:opacity-100')}>
                 <span className="truncate text-xs font-bold">{d.resp}{d.resp === eu && <span className="ml-0.5 font-normal text-muted-foreground">·eu</span>}</span>
                 <span className="flex h-4 overflow-hidden rounded-sm bg-muted/50" aria-hidden>
@@ -56,11 +58,20 @@ export function GraficoBizagi({ dados, selecionado, eu, onSelect }: {
                   </span>
                 </span>
                 <span className="text-right text-xs font-black tabular-nums">{d.n}</span>
-              </button>
+              </Linha>
             </li>
           );
         })}
       </ul>
     </section>
   );
+}
+
+/* Uma linha do gráfico: botão quando filtra, bloco simples quando só informa. */
+function Linha({ interativo, ativo, onClick, title, className, children }: {
+  interativo: boolean; ativo: boolean; onClick: () => void; title: string; className: string; children: React.ReactNode;
+}) {
+  return interativo
+    ? <button type="button" aria-pressed={ativo} onClick={onClick} title={title} className={className}>{children}</button>
+    : <div title={title} className={className}>{children}</div>;
 }
