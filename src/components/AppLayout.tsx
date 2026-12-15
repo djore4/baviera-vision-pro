@@ -228,7 +228,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </button>
             <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
               {(location.pathname === SETTINGS_PATH ? SETTINGS_LABEL : null)
-                || (activeTab && isKaizenTab(activeTab.key) ? `${KAIZEN.label} · ${activeTab.label}` : activeTab?.label)
+                || (activeTab && isKaizenTab(activeTab.key) ? KAIZEN.label : activeTab?.label)
                 || 'Dashboard'}
             </span>
           </div>

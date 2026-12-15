@@ -7,7 +7,7 @@ import { useData } from '@/contexts/DataContext';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import {
   carregarLeadsCme, ESTADO_LEAD, LEADS_CME_CHANGED_EVENT, diasAntesDaEntrega, encKey, estadoLead, gravarLeadCme, isBevEmCarteira, abrirDesde,
-  LEAD_ANTECEDENCIA_MESES, limparLeadCme, resumoLeads, URGENCIA, type EstadoLead, type LeadsPorEnc,
+  limparLeadCme, resumoLeads, URGENCIA, type EstadoLead, type LeadsPorEnc,
 } from '@/lib/leads-cme';
 import { chip } from '@/lib/chip';
 import { toLocalIsoDay, cn } from '@/lib/utils';
@@ -109,13 +109,6 @@ export default function LeadsCmePage() {
 
   return (
     <div className="space-y-4 p-4 lg:p-6">
-      <div>
-        <h1 className="text-lg font-black">Leads CME</h1>
-        <p className="text-xs text-muted-foreground">
-          BEV em carteira e data de abertura da lead CME (wallbox BMW). Abrir a lead cerca de {LEAD_ANTECEDENCIA_MESES} meses antes da entrega prevista (MÊS).
-        </p>
-      </div>
-
       {semTabela && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
           A tabela das leads ainda não existe na base de dados (migração por aplicar): as datas não podem ser lidas nem gravadas.
