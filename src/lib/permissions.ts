@@ -60,6 +60,9 @@ const ALL_TABS: TabDef[] = [
   { key: 'funil', label: 'Funil', path: '/funil', area: 'vn' },
   { key: 'producao', label: 'Produção', path: '/producao', area: 'vn' },
   { key: 'carteira', label: 'Carteira', path: '/carteira', area: 'vn' },
+  // Protótipo do tab único (WIP + Produção + Carteira, com a ponte da carteira). Só
+  // administradores "para já": valida-se aqui antes de substituir os três tabs.
+  { key: 'negocio', label: 'Negócio VN', path: '/negocio', area: 'vn', adminOnly: true },
   { key: 'end-of-term', label: 'End-of-Term', path: '/end-of-term', area: 'vn' },
   { key: 'ficha-margem', label: 'Ficha Margem', path: '/ficha-margem', area: 'vn' },
   { key: 'escala', label: 'Escala', path: '/escala', area: 'vn' },

@@ -1,0 +1,107 @@
+import type { ControlRecord } from '@/types/data';
+import { getDeliveryMonth, isRetailType } from '@/lib/viaturas';
+
+/* ── Negócio VN: WIP + Produção + Carteira num só tab ─────────────────────────
+ * Funções puras por trás do tab Negócio VN (protótipo, só administradores). Os três
+ * tabs atuais leem os mesmos registos e diferem no filtro e no eixo temporal; aqui
+ * fixa-se uma definição única e junta-se tudo numa ponte:
+ *
+ *   Carteira no início + Entradas − Entregas = Carteira no fim
+ *
+ * Definições (chaves de mês 'AAAA/MM'):
+ * - Universo: estados Carteira, Matrícula e Retail.
+ * - Herdado: negócio do universo sem data de negócio (carteira recebida antes de
+ *   haver registo de NEG). Entra na ponte como saldo inicial, nunca como entrada.
+ * - Entrada: negócio do universo com NEG no mês.
+ * - Entregue: estado Retail, ou VP já faturado (DFAT) ainda em Carteira/Matrícula.
+ *   Conta no mês de entrega (MES1, ou a data 298 quando o MES1 não é AAAA/MM),
+ *   como no WIP.
+ * - Em carteira: do universo e ainda não entregue.
+ * Anulações não entram: enquanto não houver um estado Anulado, apagar um negócio
+ * tira-o de todos os meses (a ponte fecha, mas reescreve o passado).
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+const UNIVERSO = new Set(['Carteira', 'Matricula', 'Retail']);
+
+export const mesKey = (d: Date): string => `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+
+export function nextMonth(k: string): string {
+  const [y, m] = k.split('/').map(Number);
+  return m === 12 ? `${y + 1}/01` : `${y}/${String(m + 1).padStart(2, '0')}`;
+}
+
+/** Meses de `from` a `to`, inclusive. */
+export function monthRange(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let k = from; k <= to && out.length < 240; k = nextMonth(k)) out.push(k);
+  return out;
+}
+
+export const noUniverso = (r: ControlRecord) => UNIVERSO.has(r.status);
+export const isHerdado = (r: ControlRecord) => noUniverso(r) && !r.neg;
+export const isEntregue = (r: ControlRecord) =>
+  noUniverso(r) && (r.status === 'Retail' || (r.type === 'VP' && !!r.dfat));
+export const isEmCarteira = (r: ControlRecord) => noUniverso(r) && !isEntregue(r);
+export const mesNegocio = (r: ControlRecord): string | null => (r.neg ? mesKey(r.neg) : null);
+export const mesEntrega = (r: ControlRecord): string => getDeliveryMonth(r);
+
+/** Negócios em carteira no 1.º dia do mês `m`. */
+export function carteiraNoInicio(records: ControlRecord[], m: string): number {
+  return records.filter(r => {
+    if (!noUniverso(r)) return false;
+    const neg = mesNegocio(r);
+    const jaEntrou = neg === null || neg < m;
+    const jaSaiu = isEntregue(r) && mesEntrega(r) < m;
+    return jaEntrou && !jaSaiu;
+  }).length;
+}
+
+export interface Ponte {
+  inicio: number;
+  entradas: number;
+  entregas: number;
+  /** Entregas de negócios herdados (incluídas em `entregas`). */
+  entregasHerdadas: number;
+  fim: number;
+}
+
+/** Ponte da carteira para um conjunto contíguo de meses (ordenados). */
+export function ponte(records: ControlRecord[], meses: string[]): Ponte {
+  const set = new Set(meses);
+  const first = meses[0];
+  const last = meses[meses.length - 1];
+  const entregues = records.filter(r => isEntregue(r) && set.has(mesEntrega(r)));
+  return {
+    inicio: carteiraNoInicio(records, first),
+    entradas: records.filter(r => noUniverso(r) && set.has(mesNegocio(r) ?? '')).length,
+    entregas: entregues.length,
+    entregasHerdadas: entregues.filter(isHerdado).length,
+    fim: carteiraNoInicio(records, nextMonth(last)),
+  };
+}
+
+/** Primeiro mês com data de negócio (início da ponte); null sem nenhuma. */
+export function primeiroMesNegocio(records: ControlRecord[]): string | null {
+  let min: string | null = null;
+  records.forEach(r => {
+    const k = noUniverso(r) ? mesNegocio(r) : null;
+    if (k && (min === null || k < min)) min = k;
+  });
+  return min;
+}
+
+/** Retails que contam para os objetivos (como no WIP: tipos de retail, estado Retail). */
+export const contaParaObjetivo = (r: ControlRecord) => r.status === 'Retail' && isRetailType(r.type);
+
+/** Distribuição da carteira atual por mês de entrega. */
+export function carteiraPorMes(records: ControlRecord[]): { mes: string; carteira: number; matricula: number; herdados: number }[] {
+  const map: Record<string, { carteira: number; matricula: number; herdados: number }> = {};
+  records.filter(isEmCarteira).forEach(r => {
+    const k = mesEntrega(r) || '—';
+    map[k] ??= { carteira: 0, matricula: 0, herdados: 0 };
+    if (isHerdado(r)) map[k].herdados++;
+    else if (r.status === 'Matricula') map[k].matricula++;
+    else map[k].carteira++;
+  });
+  return Object.keys(map).sort().map(mes => ({ mes, ...map[mes] }));
+}
