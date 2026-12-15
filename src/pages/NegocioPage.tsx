@@ -1,7 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { X } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
 import { useRecordEditor } from '@/components/RecordEditor';
-import { ajusteRetails, formatDate } from '@/lib/viaturas';
+import { DetalheNegocios } from '@/components/wip/DetalheNegocios';
+import { RealizacaoCard } from '@/components/wip/RealizacaoObjetivo';
+import { calcRealizacao } from '@/lib/realizacao';
+import { ajusteRetails } from '@/lib/viaturas';
 import {
   carteiraPorMes, contaParaObjetivo, isEmCarteira, isEntregue, isHerdado, mesEntrega, mesKey, mesNegocio,
   monthRange, nextMonth, noUniverso, ponte, primeiroMesNegocio,
@@ -12,21 +16,33 @@ import type { ControlRecord } from '@/types/data';
  * Junta WIP, Produção e Carteira num só tab: a ponte da carteira no topo e três
  * modos, cada um com o seu eixo temporal explícito. Não substitui os tabs atuais:
  * serve para validar a ideia antes da fusão. Regras em lib/negocio-vn.
+ *
+ * Filtro cruzado: clicar num gráfico (vendedor, estado na legenda, modelo,
+ * pagamento, mês de entrega) filtra a página toda — ponte, KPIs, os outros
+ * gráficos e a tabela. Cada gráfico ignora o seu próprio filtro para manter as
+ * barras todas visíveis, esbatendo as não selecionadas. Os gauges de realização
+ * são os da WIP VN: total do período, não respondem aos filtros.
  * ──────────────────────────────────────────────────────────────────────────── */
 
 type Modo = 'entregas' | 'entradas' | 'carteira';
+/** Categoria única de cada negócio, usada nas séries de todos os gráficos. */
+type Cat = 'entregue' | 'matricula' | 'carteira' | 'herdado';
 
-const COR = { retail: '#16A34A', matricula: '#8B5CF6', carteira: '#F59E0B', entrada: '#1C69D4', herdado: '#94A3B8' };
+const COR = { entregue: '#16A34A', matricula: '#8B5CF6', carteira: '#F59E0B', herdado: '#94A3B8', entrada: '#1C69D4' };
+const CAT_LABEL: Record<Cat, string> = { entregue: 'Entregue', matricula: 'Matrícula', carteira: 'Carteira', herdado: 'Herdado' };
+const categoria = (r: ControlRecord): Cat =>
+  isEntregue(r) ? 'entregue' : isHerdado(r) ? 'herdado' : r.status === 'Matricula' ? 'matricula' : 'carteira';
+const CATS_MODO: Record<Modo, Cat[]> = {
+  entregas: ['entregue', 'matricula', 'carteira', 'herdado'],
+  entradas: ['entregue', 'matricula', 'carteira'],
+  carteira: ['carteira', 'matricula', 'herdado'],
+};
+
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 const nomeMes = (k: string, comAno = false) => {
   const [y, m] = k.split('/');
   if (!m) return k;
   return `${MESES[Number(m) - 1]}${comAno ? ` ${y.slice(2)}` : ''}`;
-};
-const ESTADO: Record<string, { label: string; cor: string }> = {
-  Retail: { label: 'Retail', cor: COR.retail },
-  Matricula: { label: 'Matrícula', cor: COR.matricula },
-  Carteira: { label: 'Carteira', cor: COR.carteira },
 };
 const EIXO: Record<Modo, string> = {
   entregas: 'Eixo: mês de entrega. Retails do período e o que ainda está previsto entregar nesse mês.',
@@ -34,125 +50,130 @@ const EIXO: Record<Modo, string> = {
   carteira: 'Eixo: hoje. Fotografia da carteira atual, distribuída pelo mês de entrega; o período não se aplica.',
 };
 
-function Card({ title, children, className = '' }: { title?: ReactNode; children: ReactNode; className?: string }) {
+/* ── Filtros cruzados ─────────────────────────────────────────────────────── */
+
+interface Filtros { resp: Set<string>; cat: Set<Cat>; model: Set<string>; fin: Set<string>; mes: Set<string> }
+type Dim = keyof Filtros;
+const VAZIO: Filtros = { resp: new Set(), cat: new Set(), model: new Set(), fin: new Set(), mes: new Set() };
+const valor: Record<Dim, (r: ControlRecord) => string> = {
+  resp: r => r.resp || '—',
+  cat: categoria,
+  model: r => r.model || '—',
+  fin: r => (r.fin || '').trim() || 'N/A',
+  mes: r => mesEntrega(r) || '—',
+};
+const DIM_LABEL: Record<Dim, string> = { resp: 'Vendedor', cat: 'Estado', model: 'Modelo', fin: 'Pagamento', mes: 'Entrega' };
+
+/** Aplica os filtros todos menos `excl` (o do próprio gráfico). */
+function aplicar(list: ControlRecord[], f: Filtros, excl?: Dim): ControlRecord[] {
+  const dims = (Object.keys(f) as Dim[]).filter(d => d !== excl && f[d].size > 0);
+  if (dims.length === 0) return list;
+  return list.filter(r => dims.every(d => (f[d] as Set<string>).has(valor[d](r))));
+}
+
+interface Ctx {
+  f: Filtros;
+  /** Clique num valor de um gráfico: seleciona só esse (Ctrl/Cmd acumula); novo clique desmarca. */
+  toggle: (d: Dim, v: string, multi?: boolean) => void;
+  /** Define os valores de uma dimensão de uma vez (vazio limpa). */
+  definir: (d: Dim, v: string[]) => void;
+  /** Registos com todos os filtros menos `excl`. */
+  por: (excl?: Dim) => ControlRecord[];
+  onOpen: (id: string) => void;
+}
+
+/* ── Peças visuais ────────────────────────────────────────────────────────── */
+
+function Card({ title, children, className = '', action }: { title?: ReactNode; children: ReactNode; className?: string; action?: ReactNode }) {
   return (
     <section className={`rounded-xl border border-border bg-card p-4 shadow-sm ${className}`}>
-      {title && <h2 className="text-sm font-semibold mb-3">{title}</h2>}
+      {title && (
+        <div className="mb-3 flex items-baseline justify-between gap-2">
+          <h2 className="text-sm font-semibold">{title}</h2>
+          {action}
+        </div>
+      )}
       {children}
     </section>
   );
 }
 
-function Kpi({ label, value, color }: { label: string; value: ReactNode; color?: string }) {
-  return (
-    <div className="rounded-xl border border-border bg-card p-3 shadow-sm">
+function Kpi({ label, value, color, active, onClick }: { label: string; value: ReactNode; color?: string; active?: boolean; onClick?: () => void }) {
+  const cls = `rounded-xl border bg-card p-3 shadow-sm text-left ${active ? 'border-primary ring-1 ring-primary' : 'border-border'}`;
+  const body = (
+    <>
       <div className="text-2xl font-bold tabular-nums leading-none" style={color ? { color } : undefined}>{value}</div>
       <div className="text-[11px] font-medium text-muted-foreground mt-1">{label}</div>
-    </div>
-  );
-}
-
-function Legenda({ items }: { items: [string, string][] }) {
-  return (
-    <div className="flex flex-wrap gap-x-3 gap-y-1 mt-3 text-[11px] text-muted-foreground">
-      {items.map(([l, c]) => <span key={l} className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: c }} />{l}</span>)}
-    </div>
-  );
-}
-
-/** Barras horizontais empilhadas (uma por linha). */
-function Barras({ rows, series }: { rows: { name: string; values: number[] }[]; series: { label: string; cor: string }[] }) {
-  const max = Math.max(1, ...rows.map(r => r.values.reduce((a, b) => a + b, 0)));
-  return (
-    <>
-      <div className="space-y-1.5">
-        {rows.map(r => {
-          const total = r.values.reduce((a, b) => a + b, 0);
-          return (
-            <div key={r.name} className="flex items-center gap-2 text-xs">
-              <span className="w-16 truncate flex-shrink-0">{r.name}</span>
-              <div className="flex-1 min-w-0 h-3.5">
-                <div className="flex h-full rounded-sm overflow-hidden" style={{ width: `${(total / max) * 100}%` }}>
-                  {r.values.map((v, i) => v > 0 && <div key={i} title={`${series[i].label}: ${v}`} style={{ flex: v, background: series[i].cor }} />)}
-                </div>
-              </div>
-              <span className="w-7 text-right font-semibold tabular-nums flex-shrink-0">{total}</span>
-            </div>
-          );
-        })}
-      </div>
-      {series.length > 1 && <Legenda items={series.map(s => [s.label, s.cor])} />}
     </>
   );
+  return onClick
+    ? <button type="button" onClick={onClick} aria-pressed={!!active} className={`${cls} hover:bg-muted/50`}>{body}</button>
+    : <div className={cls}>{body}</div>;
 }
 
-function agrupar(list: ControlRecord[], key: (r: ControlRecord) => string, serie: (r: ControlRecord) => number, n: number) {
-  const map: Record<string, number[]> = {};
-  list.forEach(r => {
-    const k = key(r) || '—';
-    map[k] ??= Array(n).fill(0);
-    map[k][serie(r)]++;
-  });
-  return Object.entries(map)
-    .map(([name, values]) => ({ name, values }))
-    .sort((a, b) => b.values.reduce((x, y) => x + y, 0) - a.values.reduce((x, y) => x + y, 0));
-}
+const dica = <span className="text-[10px] font-normal text-muted-foreground">clicar para filtrar</span>;
 
-function Meta({ nome, atual, previsao, objetivo }: { nome: string; atual: number; previsao: number; objetivo: number }) {
-  if (!objetivo) return <p className="text-xs text-muted-foreground mb-3">{nome}: sem objetivo definido.</p>;
-  const pct = (atual / objetivo) * 100;
-  const prev = (previsao / objetivo) * 100;
+/** Legenda clicável: filtra a página pela categoria. */
+function LegendaCat({ cats, ctx }: { cats: Cat[]; ctx: Ctx }) {
+  const sel = ctx.f.cat;
   return (
-    <div className="mb-4">
-      <div className="flex justify-between text-xs mb-1">
-        <span>{nome}</span>
-        <b className="tabular-nums">{atual} / {objetivo} · {Math.round(pct)}%</b>
-      </div>
-      <div className="relative h-3 rounded-sm bg-muted">
-        <div className="absolute inset-y-0 left-0 rounded-sm opacity-30" style={{ width: `${Math.min(100, prev)}%`, background: COR.carteira }} />
-        <div className="absolute inset-y-0 left-0 rounded-sm" style={{ width: `${Math.min(100, pct)}%`, background: pct >= 100 ? COR.retail : COR.entrada }} />
-      </div>
-      <p className="text-[11px] text-muted-foreground mt-1">Previsão {previsao} ({Math.round(prev)}%) · faltam {Math.max(0, objetivo - atual)}</p>
+    <div className="flex flex-wrap gap-x-1 gap-y-1 mt-3 text-[11px]">
+      {cats.map(c => (
+        <button key={c} type="button" onClick={e => ctx.toggle('cat', c, e.ctrlKey || e.metaKey)} aria-pressed={sel.has(c)}
+          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-muted ${sel.has(c) ? 'font-semibold text-foreground' : 'text-muted-foreground'}`}
+          style={{ opacity: sel.size > 0 && !sel.has(c) ? 0.4 : 1 }}>
+          <span className="w-2.5 h-2.5 rounded-sm" style={{ background: COR[c] }} />{CAT_LABEL[c]}
+        </button>
+      ))}
     </div>
   );
 }
 
-function Tabela({ rows, onOpen }: { rows: ControlRecord[]; onOpen: (r: ControlRecord) => void }) {
+/** Barras horizontais empilhadas por categoria; cada linha filtra a página pela dimensão `dim`. */
+function Barras({ dim, ctx, cats, limite, cor }: { dim: Dim; ctx: Ctx; cats: Cat[]; limite?: number; cor?: string }) {
+  const list = ctx.por(dim);
+  const rows = (() => {
+    const map: Record<string, Record<Cat, number>> = {};
+    list.forEach(r => {
+      const k = valor[dim](r);
+      map[k] ??= { entregue: 0, matricula: 0, carteira: 0, herdado: 0 };
+      map[k][categoria(r)]++;
+    });
+    const out = Object.entries(map)
+      .map(([name, v]) => ({ name, v, total: cats.reduce((s, c) => s + v[c], 0) }))
+      .filter(r => r.total > 0)
+      .sort((a, b) => b.total - a.total);
+    return limite ? out.slice(0, limite) : out;
+  })();
+  const sel = ctx.f[dim] as Set<string>;
+  const selCat = ctx.f.cat;
+  const max = Math.max(1, ...rows.map(r => r.total));
+  if (rows.length === 0) return <p className="py-6 text-center text-xs text-muted-foreground">Sem negócios para os filtros escolhidos.</p>;
   return (
-    <div className="overflow-auto max-h-[45vh]">
-      <table className="w-full text-sm">
-        <thead className="sticky top-0 z-10 bg-card shadow-[0_1px_0_0_hsl(var(--border))]">
-          <tr className="text-[10px] text-muted-foreground">
-            {['Resp', 'Estado', 'Tipo', 'Modelo', 'Cliente', 'FIN', 'BEV', 'Negócio', 'Entrega'].map(h =>
-              <th key={h} className="h-9 px-3 text-left font-medium whitespace-nowrap bg-card">{h}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => {
-            const st = ESTADO[r.status] ?? { label: r.status, cor: COR.herdado };
-            return (
-              <tr key={r.id ?? i} onClick={() => onOpen(r)} title="Clicar para editar"
-                className="text-[11px] border-b border-border hover:bg-muted/50 cursor-pointer">
-                <td className="px-3 py-1 font-medium whitespace-nowrap">{r.resp}</td>
-                <td className="px-3 py-1 whitespace-nowrap">
-                  <span className="inline-flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full" style={{ background: st.cor }} />{st.label}</span>
-                  {isHerdado(r) && <span className="ml-1.5 rounded bg-muted px-1.5 py-px text-[9px] font-semibold text-muted-foreground">herdado</span>}
-                </td>
-                <td className="px-3 py-1">{r.type}</td>
-                <td className="px-3 py-1 whitespace-nowrap">{r.model}</td>
-                <td className="px-3 py-1 max-w-[140px] truncate">{r.cliente}</td>
-                <td className="px-3 py-1">{r.fin || '—'}</td>
-                <td className="px-3 py-1">{r.bev === 1 ? '✓' : ''}</td>
-                <td className="px-3 py-1 whitespace-nowrap">{r.neg ? formatDate(r.neg) : 'herdado'}</td>
-                <td className="px-3 py-1 whitespace-nowrap">{nomeMes(mesEntrega(r), true)}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+    <div className="space-y-0.5">
+      {rows.map(r => {
+        const dimmed = sel.size > 0 && !sel.has(r.name);
+        return (
+          <button key={r.name} type="button" onClick={e => ctx.toggle(dim, r.name, e.ctrlKey || e.metaKey)} aria-pressed={sel.has(r.name)}
+            className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-xs hover:bg-muted/60" style={{ opacity: dimmed ? 0.35 : 1 }}>
+            <span className={`w-20 truncate text-left flex-shrink-0 ${sel.has(r.name) ? 'font-bold' : ''}`} title={r.name}>{r.name}</span>
+            <span className="flex-1 min-w-0 h-3.5">
+              <span className="flex h-full rounded-sm overflow-hidden" style={{ width: `${(r.total / max) * 100}%` }}>
+                {cats.map(c => r.v[c] > 0 && (
+                  <span key={c} title={`${CAT_LABEL[c]}: ${r.v[c]}`}
+                    style={{ flex: r.v[c], background: cor ?? COR[c], opacity: selCat.size > 0 && !selCat.has(c) ? 0.25 : 1 }} />
+                ))}
+              </span>
+            </span>
+            <span className="w-7 text-right font-semibold tabular-nums flex-shrink-0">{r.total}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
+
+/* ── Página ───────────────────────────────────────────────────────────────── */
 
 export default function NegocioPage() {
   const { data } = useData();
@@ -164,18 +185,30 @@ export default function NegocioPage() {
 
   const [periodo, setPeriodo] = useState<string[]>([hoje]);
   const [modo, setModo] = useState<Modo>('entregas');
+  const [f, setF] = useState<Filtros>(VAZIO);
   const set = useMemo(() => new Set(periodo), [periodo]);
-  const abrir = (r: ControlRecord) => r.id && openEditor(r.id);
 
-  const p = useMemo(() => ponte(records, periodo), [records, periodo]);
-  const evolucao = useMemo(() => meses.map(m => ({ m, ...ponte(records, [m]) })), [records, meses]);
+  const toggle = (d: Dim, v: string, multi = false) => setF(prev => {
+    const next = new Set(prev[d] as Set<string>);
+    if (multi) { if (next.has(v)) next.delete(v); else next.add(v); }
+    else if (next.size === 1 && next.has(v)) next.clear();
+    else { next.clear(); next.add(v); }
+    return { ...prev, [d]: next };
+  });
+  const limpar = (d?: Dim) => setF(prev => (d ? { ...prev, [d]: new Set() } : VAZIO));
+  const definir = (d: Dim, v: string[]) => setF(prev => ({ ...prev, [d]: new Set(v) }));
+  const ctx: Ctx = { f, toggle, definir, por: excl => aplicar(records, f, excl), onOpen: id => openEditor(id) };
+
+  const filtrados = useMemo(() => aplicar(records, f), [records, f]);
+  const p = useMemo(() => ponte(filtrados, periodo), [filtrados, periodo]);
+  const ativos = (Object.keys(f) as Dim[]).filter(d => f[d].size > 0);
 
   if (!data) {
     return <div className="flex h-96 items-center justify-center text-muted-foreground">Sem dados carregados</div>;
   }
 
   const labelPeriodo = periodo.length > 1 ? `${nomeMes(periodo[0])}–${nomeMes(periodo[periodo.length - 1])}` : nomeMes(periodo[0], true);
-  const maxFim = Math.max(1, ...evolucao.map(e => e.fim));
+  const fmtValor = (d: Dim, v: string) => (d === 'cat' ? CAT_LABEL[v as Cat] : d === 'mes' ? nomeMes(v, true) : v);
 
   const caixas: { k: string; v: number; sinal?: string; h: string; modo?: Modo }[] = [
     { k: 'Carteira no início', v: p.inicio, h: `1.º dia de ${nomeMes(periodo[0])}` },
@@ -210,6 +243,20 @@ export default function NegocioPage() {
         )}
       </div>
 
+      {/* Filtros ativos (vindos dos cliques nos gráficos) */}
+      {ativos.length > 0 && (
+        <div className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 px-2 py-1.5 backdrop-blur">
+          <span className="text-xs font-medium text-muted-foreground mr-1">Filtros</span>
+          {ativos.map(d => (
+            <button key={d} type="button" onClick={() => limpar(d)} aria-label={`Limpar filtro ${DIM_LABEL[d]}`}
+              className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground hover:bg-primary/90">
+              {DIM_LABEL[d]}: {[...(f[d] as Set<string>)].map(v => fmtValor(d, v)).join(', ')}<X className="h-3 w-3" />
+            </button>
+          ))}
+          <button type="button" onClick={() => limpar()} className="ml-auto text-[11px] font-medium text-primary hover:underline">Limpar tudo</button>
+        </div>
+      )}
+
       {/* Ponte */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-px overflow-hidden rounded-xl border border-border bg-border shadow-sm">
         {caixas.map((c, i) => {
@@ -230,38 +277,6 @@ export default function NegocioPage() {
         })}
       </div>
 
-      {/* Evolução */}
-      <Card title={<>Evolução da carteira <span className="font-normal text-muted-foreground">· de {evolucao[0]?.inicio ?? 0} para {evolucao[evolucao.length - 1]?.fim ?? 0} desde {nomeMes(inicio, true)}</span></>}>
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="text-muted-foreground">
-                <th className="py-1.5 pr-2 text-left font-medium">Mês</th>
-                <th className="px-2 text-right font-medium whitespace-nowrap">Início</th>
-                <th className="px-2 text-right font-medium whitespace-nowrap">+ Entradas</th>
-                <th className="px-2 text-right font-medium whitespace-nowrap">− Entregas</th>
-                <th className="px-2 text-right font-medium whitespace-nowrap">das quais herdadas</th>
-                <th className="px-2 text-right font-medium whitespace-nowrap">Fim</th>
-                <th className="hidden md:table-cell w-2/5" />
-              </tr>
-            </thead>
-            <tbody>
-              {evolucao.map(e => (
-                <tr key={e.m} className={`border-t border-border ${set.has(e.m) && modo !== 'carteira' ? 'font-semibold' : ''}`}>
-                  <td className="py-1.5 pr-2 whitespace-nowrap">{nomeMes(e.m, true)}{e.m === hoje ? ' (até hoje)' : ''}</td>
-                  <td className="px-2 text-right tabular-nums">{e.inicio}</td>
-                  <td className="px-2 text-right tabular-nums">{e.entradas}</td>
-                  <td className="px-2 text-right tabular-nums">{e.entregas}</td>
-                  <td className="px-2 text-right tabular-nums text-muted-foreground">{e.entregasHerdadas}</td>
-                  <td className="px-2 text-right tabular-nums">{e.fim}</td>
-                  <td className="hidden md:table-cell pl-3"><div className="h-2 rounded-sm" style={{ width: `${(e.fim / maxFim) * 100}%`, background: COR.carteira, opacity: 0.8 }} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-
       {/* Modos */}
       <div>
         <div role="tablist" className="flex border-b border-border overflow-x-auto">
@@ -274,31 +289,48 @@ export default function NegocioPage() {
         </div>
         <p className="py-2.5 text-xs text-muted-foreground">
           <span className="mr-2 rounded-full bg-muted px-2 py-0.5 font-semibold text-foreground">{modo === 'carteira' ? 'Hoje' : labelPeriodo}</span>
-          {EIXO[modo]}
+          {EIXO[modo]} Clicar num gráfico filtra a página toda (Ctrl/Cmd para juntar vários).
         </p>
       </div>
 
-      {modo === 'entregas' && <Entregas records={records} set={set} hoje={hoje} objetivos={data.objetivosTotal} onOpen={abrir} />}
-      {modo === 'entradas' && <Entradas records={records} set={set} onOpen={abrir} />}
-      {modo === 'carteira' && <Carteira records={records} hoje={hoje} onOpen={abrir} />}
+      {modo === 'entregas' && <Entregas ctx={ctx} set={set} hoje={hoje} control={data.control} objetivos={data.objetivosTotal} />}
+      {modo === 'entradas' && <Entradas ctx={ctx} set={set} />}
+      {modo === 'carteira' && <Carteira ctx={ctx} hoje={hoje} />}
     </div>
   );
 }
 
-function Entregas({ records, set, hoje, objetivos, onOpen }: {
-  records: ControlRecord[]; set: Set<string>; hoje: string;
-  objetivos: { mes: string; orcado: number; range2: number }[]; onOpen: (r: ControlRecord) => void;
+/** Gráficos comuns aos três modos: modelo e método de pagamento. */
+function ModeloPagamento({ ctx, cats, filtro }: { ctx: Ctx; cats: Cat[]; filtro: (r: ControlRecord) => boolean }) {
+  const sub: Ctx = { ...ctx, por: excl => ctx.por(excl).filter(filtro) };
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Card title="Por modelo" action={dica}>
+        <div className="max-h-64 overflow-y-auto pr-1"><Barras dim="model" ctx={sub} cats={cats} /></div>
+      </Card>
+      <Card title="Método de pagamento" action={dica}>
+        <Barras dim="fin" ctx={sub} cats={cats} />
+      </Card>
+    </div>
+  );
+}
+
+function Entregas({ ctx, set, hoje, control, objetivos }: {
+  ctx: Ctx; set: Set<string>; hoje: string; control: ControlRecord[];
+  objetivos: { mes: string; orcado: number; range2: number }[];
 }) {
-  const entregues = records.filter(r => isEntregue(r) && set.has(mesEntrega(r)));
-  const pendentes = records.filter(r => isEmCarteira(r) && set.has(mesEntrega(r)));
+  const noPeriodo = (r: ControlRecord) => set.has(mesEntrega(r)) && (isEntregue(r) || isEmCarteira(r));
+  const list = ctx.por().filter(noPeriodo);
+  const entregues = list.filter(isEntregue);
+  const pendentes = list.filter(isEmCarteira);
   const retailsObj = entregues.filter(contaParaObjetivo).length + ajusteRetails(set);
   const previsao = retailsObj + pendentes.filter(contaParaObjetivoPendente).length;
-  const obj = objetivos.filter(o => set.has(o.mes));
-  const bmw = obj.reduce((s, o) => s + o.range2, 0);
-  const gsc = obj.reduce((s, o) => s + o.orcado, 0);
-  const porResp = agrupar([...entregues, ...pendentes], r => r.resp,
-    r => (isEntregue(r) ? 0 : r.status === 'Matricula' ? 1 : 2), 3);
   const emMat = pendentes.filter(r => r.status === 'Matricula').length;
+  const realizacao = useMemo(() => calcRealizacao(control, objetivos, set), [control, objetivos, set]);
+  const temFiltros = (Object.keys(ctx.f) as Dim[]).some(d => ctx.f[d].size > 0);
+  const cats = CATS_MODO.entregas;
+  const sub: Ctx = { ...ctx, por: excl => ctx.por(excl).filter(noPeriodo) };
+  const pendentesAtivo = ctx.f.cat.size > 0 && !ctx.f.cat.has('entregue');
 
   return (
     <div className="space-y-4">
@@ -309,37 +341,42 @@ function Entregas({ records, set, hoje, objetivos, onOpen }: {
         </div>
       )}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Kpi label={`Retails para objetivo${ajusteRetails(set) ? ` (ajuste ${ajusteRetails(set)})` : ''}`} value={retailsObj} color={COR.retail} />
-        <Kpi label="Por entregar no período" value={pendentes.length} color={COR.carteira} />
+        <Kpi label={`Retails para objetivo${ajusteRetails(set) ? ` (ajuste ${ajusteRetails(set)})` : ''}`} value={retailsObj} color={COR.entregue}
+          active={ctx.f.cat.size === 1 && ctx.f.cat.has('entregue')} onClick={() => ctx.toggle('cat', 'entregue')} />
+        <Kpi label="Por entregar no período" value={pendentes.length} color={COR.carteira} active={pendentesAtivo}
+          onClick={() => ctx.definir('cat', pendentesAtivo ? [] : ['matricula', 'carteira', 'herdado'])} />
         <Kpi label="Previsão" value={previsao} />
         <Kpi label="Entregas de herdados" value={entregues.filter(isHerdado).length} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Realização vs objetivo">
-          <Meta nome="Objetivo BMW" atual={retailsObj} previsao={previsao} objetivo={bmw} />
-          <Meta nome="Orçamento GSC" atual={retailsObj} previsao={previsao} objetivo={gsc} />
-        </Card>
-        <Card title="Por vendedor">
-          <Barras rows={porResp} series={[{ label: 'Entregue', cor: COR.retail }, { label: 'Matrícula', cor: COR.matricula }, { label: 'Carteira', cor: COR.carteira }]} />
+        <RealizacaoCard realization={realizacao}
+          nota={temFiltros ? 'Total VN do período, como na WIP: os objetivos não são por vendedor nem modelo, por isso os gauges não respondem aos filtros.' : undefined} />
+        <Card title="Por vendedor" action={dica}>
+          <Barras dim="resp" ctx={sub} cats={cats} />
+          <LegendaCat cats={cats} ctx={ctx} />
         </Card>
       </div>
-      <Card title={<>Negócios do período <span className="font-normal text-muted-foreground">· {entregues.length + pendentes.length}</span></>}>
-        <Tabela rows={[...pendentes, ...entregues]} onOpen={onOpen} />
-      </Card>
+      <ModeloPagamento ctx={ctx} cats={cats} filtro={noPeriodo} />
+      <DetalheNegocios titulo="Negócios do período" rows={[...pendentes, ...entregues]} openEditor={ctx.onOpen}
+        badge={herdadoBadge} csvNome="negocio_vn_entregas" />
     </div>
   );
 }
 
+const herdadoBadge = (r: ControlRecord) =>
+  isHerdado(r) ? <span className="ml-1.5 rounded bg-muted px-1.5 py-px text-[9px] font-semibold text-muted-foreground">herdado</span> : null;
+
 /** Pendentes que, quando entregues, contarão para o objetivo (VP não conta, como no WIP). */
 const contaParaObjetivoPendente = (r: ControlRecord) => contaParaObjetivo({ ...r, status: 'Retail' });
 
-function Entradas({ records, set, onOpen }: { records: ControlRecord[]; set: Set<string>; onOpen: (r: ControlRecord) => void }) {
-  const ent = records.filter(r => set.has(mesNegocio(r) ?? ''));
-  const herdados = records.filter(isHerdado).length;
+function Entradas({ ctx, set }: { ctx: Ctx; set: Set<string> }) {
+  const noPeriodo = (r: ControlRecord) => set.has(mesNegocio(r) ?? '');
+  const ent = ctx.por().filter(noPeriodo);
+  const herdados = ctx.por().filter(isHerdado).length;
   const emCarteira = ent.filter(isEmCarteira);
   const bev = ent.filter(r => r.bev === 1).length;
-  const porResp = agrupar(ent, r => r.resp, r => (isEntregue(r) ? 0 : 1), 2);
-  const porModelo = agrupar(ent, r => r.model, () => 0, 1).slice(0, 12);
+  const cats = CATS_MODO.entradas;
+  const sub: Ctx = { ...ctx, por: excl => ctx.por(excl).filter(noPeriodo) };
   return (
     <div className="space-y-4">
       <div className="rounded-lg bg-muted px-3 py-2 text-xs">
@@ -351,31 +388,30 @@ function Entradas({ records, set, onOpen }: { records: ControlRecord[]; set: Set
         <Kpi label="Já entregues" value={ent.length - emCarteira.length} />
         <Kpi label="BEV" value={`${ent.length ? Math.round((bev / ent.length) * 100) : 0}%`} />
       </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Por vendedor">
-          <Barras rows={porResp} series={[{ label: 'Já entregue', cor: COR.retail }, { label: 'Em carteira', cor: COR.entrada }]} />
-        </Card>
-        <Card title="Por modelo">
-          <Barras rows={porModelo} series={[{ label: 'Entradas', cor: COR.entrada }]} />
-        </Card>
-      </div>
-      <Card title={<>Negócios fechados no período <span className="font-normal text-muted-foreground">· {ent.length}</span></>}>
-        <Tabela rows={[...ent].sort((a, b) => (b.neg?.getTime() ?? 0) - (a.neg?.getTime() ?? 0))} onOpen={onOpen} />
+      <Card title="Por vendedor" action={dica}>
+        <Barras dim="resp" ctx={sub} cats={cats} />
+        <LegendaCat cats={cats} ctx={ctx} />
       </Card>
+      <ModeloPagamento ctx={ctx} cats={cats} filtro={noPeriodo} />
+      <DetalheNegocios titulo="Negócios fechados no período" rows={ent} openEditor={ctx.onOpen}
+        badge={herdadoBadge} defaultSort="neg" csvNome="negocio_vn_entradas" />
     </div>
   );
 }
 
-function Carteira({ records, hoje, onOpen }: { records: ControlRecord[]; hoje: string; onOpen: (r: ControlRecord) => void }) {
-  const cart = records.filter(isEmCarteira);
+function Carteira({ ctx, hoje }: { ctx: Ctx; hoje: string }) {
+  const cart = ctx.por().filter(isEmCarteira);
   const herdados = cart.filter(isHerdado);
   const atrasados = cart.filter(r => { const m = mesEntrega(r); return /^\d{4}\/\d{2}$/.test(m) && m < hoje; });
   const proximos = cart.filter(r => [hoje, nextMonth(hoje)].includes(mesEntrega(r))).length;
-  const porMes = carteiraPorMes(records);
+  const porMes = carteiraPorMes(ctx.por('mes'));
   const maxMes = Math.max(1, ...porMes.map(m => m.carteira + m.matricula + m.herdados));
-  const porResp = agrupar(cart, r => r.resp, r => (isHerdado(r) ? 2 : r.status === 'Matricula' ? 1 : 0), 3);
-  const series = [{ label: 'Carteira', cor: COR.carteira }, { label: 'Matrícula', cor: COR.matricula }, { label: 'Herdado', cor: COR.herdado }];
+  const cats = CATS_MODO.carteira;
+  const sub: Ctx = { ...ctx, por: excl => ctx.por(excl).filter(isEmCarteira) };
   const mesesHerdados = herdados.map(mesEntrega).sort();
+  const selMes = ctx.f.mes;
+  const selCat = ctx.f.cat;
+  const op = (c: Cat) => (selCat.size > 0 && !selCat.has(c) ? 0.25 : 1);
 
   return (
     <div className="space-y-4">
@@ -383,47 +419,51 @@ function Carteira({ records, hoje, onOpen }: { records: ControlRecord[]; hoje: s
         <Kpi label="Em carteira hoje" value={cart.length} color={COR.carteira} />
         <Kpi label={`Entrega em ${nomeMes(hoje)} e ${nomeMes(nextMonth(hoje))}`} value={proximos} />
         <Kpi label="Atrasados (mês de entrega já passou)" value={atrasados.length} color={atrasados.length ? '#DC2626' : undefined} />
-        <Kpi label="Herdados" value={herdados.length} />
+        <Kpi label="Herdados" value={herdados.length} active={selCat.size === 1 && selCat.has('herdado')} onClick={() => ctx.toggle('cat', 'herdado')} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Carteira por mês de entrega">
+        <Card title="Carteira por mês de entrega" action={dica}>
           <div className="overflow-x-auto">
             <div className="flex h-44 items-end gap-1.5 pt-4" style={{ minWidth: porMes.length * 44 }}>
               {porMes.map(m => {
                 const t = m.carteira + m.matricula + m.herdados;
+                const ativo = selMes.has(m.mes);
                 return (
-                  <div key={m.mes} className="flex flex-1 flex-col items-center justify-end gap-1 h-full text-[11px]">
+                  <button key={m.mes} type="button" onClick={e => ctx.toggle('mes', m.mes, e.ctrlKey || e.metaKey)} aria-pressed={ativo}
+                    title={`Filtrar entregas de ${nomeMes(m.mes, true)}`}
+                    className="flex flex-1 flex-col items-center justify-end gap-1 h-full text-[11px] rounded hover:bg-muted/60"
+                    style={{ opacity: selMes.size > 0 && !ativo ? 0.35 : 1 }}>
                     <span className="font-bold tabular-nums">{t}</span>
-                    <div className="flex w-full max-w-[40px] flex-col-reverse overflow-hidden rounded-t-sm" style={{ height: `${(t / maxMes) * 120}px` }}>
-                      {m.carteira > 0 && <div style={{ flex: m.carteira, background: COR.carteira }} />}
-                      {m.matricula > 0 && <div style={{ flex: m.matricula, background: COR.matricula }} />}
-                      {m.herdados > 0 && <div style={{ flex: m.herdados, background: COR.herdado }} />}
-                    </div>
-                    <span className={m.mes === hoje ? 'font-bold' : 'text-muted-foreground'}>{nomeMes(m.mes, m.mes.slice(0, 4) !== hoje.slice(0, 4))}</span>
-                  </div>
+                    <span className="flex w-full max-w-[40px] flex-col-reverse overflow-hidden rounded-t-sm" style={{ height: `${(t / maxMes) * 120}px` }}>
+                      {m.carteira > 0 && <span style={{ flex: m.carteira, background: COR.carteira, opacity: op('carteira') }} />}
+                      {m.matricula > 0 && <span style={{ flex: m.matricula, background: COR.matricula, opacity: op('matricula') }} />}
+                      {m.herdados > 0 && <span style={{ flex: m.herdados, background: COR.herdado, opacity: op('herdado') }} />}
+                    </span>
+                    <span className={m.mes === hoje || ativo ? 'font-bold' : 'text-muted-foreground'}>{nomeMes(m.mes, m.mes.slice(0, 4) !== hoje.slice(0, 4))}</span>
+                  </button>
                 );
               })}
             </div>
           </div>
-          <Legenda items={series.map(s => [s.label, s.cor])} />
+          <LegendaCat cats={cats} ctx={ctx} />
           {herdados.length > 0 && (
             <p className="mt-2 text-[11px] text-muted-foreground">
               Os {herdados.length} herdados têm entrega prevista entre {nomeMes(mesesHerdados[0], true)} e {nomeMes(mesesHerdados[mesesHerdados.length - 1], true)}.
             </p>
           )}
         </Card>
-        <Card title="Por vendedor">
-          <Barras rows={porResp} series={series} />
+        <Card title="Por vendedor" action={dica}>
+          <Barras dim="resp" ctx={sub} cats={cats} />
+          <LegendaCat cats={cats} ctx={ctx} />
         </Card>
       </div>
+      <ModeloPagamento ctx={ctx} cats={cats} filtro={isEmCarteira} />
       {atrasados.length > 0 && (
-        <Card title={<>Atrasados <span className="font-normal text-muted-foreground">· {atrasados.length}</span></>}>
-          <Tabela rows={atrasados} onOpen={onOpen} />
-        </Card>
+        <DetalheNegocios titulo="Atrasados" rows={atrasados} openEditor={ctx.onOpen} badge={herdadoBadge}
+          defaultSort="neg" csvNome="negocio_vn_atrasados" maxH="max-h-[40vh]" />
       )}
-      <Card title={<>Toda a carteira <span className="font-normal text-muted-foreground">· ordenada por entrega</span></>}>
-        <Tabela rows={[...cart].sort((a, b) => mesEntrega(a).localeCompare(mesEntrega(b)))} onOpen={onOpen} />
-      </Card>
+      <DetalheNegocios titulo="Toda a carteira" rows={cart} openEditor={ctx.onOpen} badge={herdadoBadge}
+        defaultSort="neg" csvNome="negocio_vn_carteira" />
     </div>
   );
 }
