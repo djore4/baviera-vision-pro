@@ -66,8 +66,11 @@ const ALL_TABS: TabDef[] = [
   { key: 'end-of-term', label: 'End-of-Term', path: '/end-of-term', area: 'vn' },
   { key: 'ficha-margem', label: 'Ficha Margem', path: '/ficha-margem', area: 'vn' },
   // ── Kaizen: o que se controla de perto e é lateral à operação. Na barra lateral os três
-  // aparecem como um só item (KAIZEN), com sub-tabs; nas permissões continuam três tabs
+  // aparecem como um só item (KAIZEN), com sub-tabs; nas permissões continuam tabs
   // independentes (as chaves são as que a RLS usa). Ver KAIZEN_TAB_KEYS.
+  // Bizagi: negócios com data de fecho e ainda sem número de processo Bizagi (control_records).
+  // Só consulta ('view'); o comercial vê os seus por omissão, a chefia todos. Ver lib/bizagi.
+  { key: 'bizagi', label: 'Bizagi', path: '/kaizen/bizagi', area: 'vn' },
   // Leads CME: oportunidades que o concessionário abre na plataforma BMW para adjudicar a
   // instalação da wallbox. Controla a data de abertura por BEV em carteira (tabela leads_cme,
   // chaveada pela ENC). 'view': consulta; 'edit': regista/limpa a data (RLS: migração leads_cme).
@@ -158,7 +161,7 @@ export const veNoMenu = (tab: TabDef, canView: (key: string) => boolean): boolea
  * A ordem de KAIZEN_TAB_KEYS é a ordem dos sub-tabs. As rotas antigas (/leads-cme, /multas,
  * /escala) redirecionam para /kaizen/… (ver App.tsx). */
 export const KAIZEN = { key: 'kaizen', label: 'Kaizen', path: '/kaizen' } as const;
-export const KAIZEN_TAB_KEYS = ['leads-cme', 'multas', 'escala'];
+export const KAIZEN_TAB_KEYS = ['bizagi', 'leads-cme', 'multas', 'escala'];
 export const isKaizenTab = (key: string) => KAIZEN_TAB_KEYS.includes(key);
 /** Caminhos antigos dos sub-tabs, para redirecionar favoritos e ligações guardadas. */
 export const KAIZEN_LEGACY_PATHS: Record<string, string> = {

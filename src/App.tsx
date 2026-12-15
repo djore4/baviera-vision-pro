@@ -36,6 +36,7 @@ import ProdutoPage from "./pages/ProdutoPage";
 import ContratosPage from "./pages/ContratosPage";
 import MarketingPage from "./pages/MarketingPage";
 import LeadsCmePage from "./pages/LeadsCmePage";
+import BizagiPage from "./pages/BizagiPage";
 import SegurosPage from "./pages/SegurosPage";
 import CcgoPage from "./pages/CcgoPage";
 import SugestoesPage from "./pages/SugestoesPage";
@@ -125,8 +126,9 @@ const App = () => (
               <Route path="/negocio" element={tab('negocio', <NegocioPage />)} />
               <Route path="/end-of-term" element={tab('end-of-term', <EndOfTermPage />)} />
               <Route path="/pendentes" element={tab('pendentes', <PendentesPage />)} />
-              {/* Kaizen: Leads CME, Multas e Escala como sub-tabs (cada um com a sua permissão). */}
+              {/* Kaizen: Bizagi, Leads CME, Multas e Escala como sub-tabs (cada um com a sua permissão). */}
               <Route path="/kaizen" element={<KaizenIndex />} />
+              <Route path="/kaizen/bizagi" element={tab('bizagi', <KaizenLayout atual="bizagi"><BizagiPage /></KaizenLayout>)} />
               <Route path="/kaizen/leads-cme" element={tab('leads-cme', <KaizenLayout atual="leads-cme"><LeadsCmePage /></KaizenLayout>)} />
               <Route path="/kaizen/multas" element={tab('multas', <KaizenLayout atual="multas"><MultasPage /></KaizenLayout>)} />
               <Route path="/kaizen/escala" element={tab('escala', <KaizenLayout atual="escala"><EscalaPage /></KaizenLayout>)} />

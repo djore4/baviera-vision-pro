@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import type { ControlRecord } from '@/types/data';
+import { linhasSemBizagi, porResponsavel, semBizagi, urgenciaBizagi } from '@/lib/bizagi';
+
+const rec = (over: Partial<ControlRecord>): ControlRecord => ({
+  status: 'Carteira', neg: new Date(2026, 11, 1), mes1: '', resp: 'BR', cliente: 'Cliente', type: '', biz: '', enc: '123',
+  chas: '', mat: '', model: 'X1', version: '', gar: '', qor: 0, xev: 0, bev: 0, mPerf: 0, csc: 0, ret: 0, fin: '',
+  week198: '', dmat: null, date298: null, dfat: null, obs: '', ...over,
+});
+
+describe('Bizagi: quem entra', () => {
+  it('só negócios com data de fecho e sem número Bizagi', () => {
+    expect(semBizagi(rec({}))).toBe(true);
+    expect(semBizagi(rec({ neg: null }))).toBe(false);
+    expect(semBizagi(rec({ biz: '12345' }))).toBe(false);
+    expect(semBizagi(rec({ biz: '   ' }))).toBe(true);
+  });
+
+  it('mesmos cortes do Diário: antes de 2026 e o resp excluído ficam de fora', () => {
+    expect(semBizagi(rec({ neg: new Date(2025, 11, 31) }))).toBe(false);
+    expect(semBizagi(rec({ resp: 'JD' }))).toBe(false);
+  });
+});
+
+describe('Bizagi: urgência e ordem', () => {
+  it('aviso a partir de 15 dias, atrasado a partir de 30', () => {
+    expect(urgenciaBizagi(0)).toBe('recente');
+    expect(urgenciaBizagi(14)).toBe('recente');
+    expect(urgenciaBizagi(15)).toBe('aviso');
+    expect(urgenciaBizagi(30)).toBe('atrasado');
+  });
+
+  it('conta os dias desde o fecho e põe o mais antigo primeiro', () => {
+    const hoje = new Date(2026, 11, 15, 18, 0);
+    const l = linhasSemBizagi([
+      rec({ enc: 'a', neg: new Date(2026, 11, 15) }),
+      rec({ enc: 'b', neg: new Date(2026, 10, 1) }),
+      rec({ enc: 'c', biz: '9' }),
+    ], hoje);
+    expect(l.map(x => [x.r.enc, x.dias, x.urgencia])).toEqual([['b', 44, 'atrasado'], ['a', 0, 'recente']]);
+  });
+
+  it('conta por responsável, do maior para o menor', () => {
+    const l = linhasSemBizagi([rec({ resp: 'PM' }), rec({ resp: 'BR' }), rec({ resp: 'PM' })], new Date(2026, 11, 15));
+    expect(porResponsavel(l)).toEqual([{ resp: 'PM', n: 2 }, { resp: 'BR', n: 1 }]);
+  });
+});

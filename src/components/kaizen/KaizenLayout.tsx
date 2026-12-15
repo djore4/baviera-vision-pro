@@ -1,24 +1,25 @@
 import { Link, Navigate } from 'react-router-dom';
-import { CalendarDays, Coins, Zap, type LucideIcon } from 'lucide-react';
+import { CalendarDays, Coins, FileWarning, Zap, type LucideIcon } from 'lucide-react';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { KAIZEN_TAB_KEYS, TABS } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 
 /* ── Kaizen (Vendas VN) ───────────────────────────────────────────────────────
- * O que é preciso controlar de perto e é lateral à operação: Leads CME, Multas e
- * Escala, como sub-tabs. Cada sub-tab mantém a sua permissão (a guarda de rota é a de cada um, ver App.tsx).
+ * O que é preciso controlar de perto e é lateral à operação: Bizagi, Leads CME,
+ * Multas e Escala, como sub-tabs. Cada sub-tab mantém a sua permissão (a guarda de rota é a de cada um, ver App.tsx).
  * ──────────────────────────────────────────────────────────────────────────── */
 
-const KAIZEN_ICONS: Record<string, LucideIcon> = { 'leads-cme': Zap, multas: Coins, escala: CalendarDays };
+const KAIZEN_ICONS: Record<string, LucideIcon> = { bizagi: FileWarning, 'leads-cme': Zap, multas: Coins, escala: CalendarDays };
 
 /* Descrição de cada sub-tab, ao lado do seletor (como no cabeçalho das Demos). */
 const DESCRICAO: Record<string, string> = {
+  bizagi: 'Negócios com data de fecho e ainda sem processo Bizagi.',
   'leads-cme': 'BEV em carteira e abertura da lead CME (wallbox BMW).',
   multas: 'Multas de equipa do ciclo em curso.',
   escala: 'Escala mensal da equipa VN: stand, apoio, folgas e férias.',
 };
 
-/** Seletor dos sub-tabs do Kaizen (Leads CME | Multas | Escala), com o mesmo desenho do
+/** Seletor dos sub-tabs do Kaizen (Bizagi | Leads CME | Multas | Escala), com o mesmo desenho do
  *  seletor de vistas das Demos. Só mostra os sub-tabs a que a pessoa tem acesso; o atual
  *  aparece sempre, para o topo ter sempre a mesma forma. */
 export function KaizenNav({ atual, className }: { atual: string; className?: string }) {

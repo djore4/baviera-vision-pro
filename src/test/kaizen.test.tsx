@@ -86,12 +86,12 @@ describe('Kaizen: página', () => {
     expect(screen.getByText('conteúdo')).toBeTruthy();
   });
 
-  it('o seletor mostra Leads CME | Multas | Escala, por esta ordem, a quem vê os três', () => {
-    visiveis = new Set(['leads-cme', 'multas', 'escala']);
+  it('o seletor mostra Bizagi | Leads CME | Multas | Escala, por esta ordem, a quem vê os quatro', () => {
+    visiveis = new Set(['bizagi', 'leads-cme', 'multas', 'escala']);
     render(<MemoryRouter><KaizenLayout atual="escala">x</KaizenLayout></MemoryRouter>);
     const links = within(screen.getByRole('navigation', { name: 'Kaizen' })).getAllByRole('link');
-    expect(links.map(a => a.textContent)).toEqual(['Leads CME', 'Multas', 'Escala']);
-    expect(links.map(a => a.getAttribute('href'))).toEqual(['/kaizen/leads-cme', '/kaizen/multas', '/kaizen/escala']);
+    expect(links.map(a => a.textContent)).toEqual(['Bizagi', 'Leads CME', 'Multas', 'Escala']);
+    expect(links.map(a => a.getAttribute('href'))).toEqual(['/kaizen/bizagi', '/kaizen/leads-cme', '/kaizen/multas', '/kaizen/escala']);
   });
 
   it('/kaizen abre o primeiro sub-tab acessível', () => {
