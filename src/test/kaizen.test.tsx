@@ -46,6 +46,7 @@ describe('Kaizen: registo de tabs', () => {
   it('os caminhos antigos redirecionam para os novos', () => {
     expect(KAIZEN_LEGACY_PATHS).toEqual({
       '/leads-cme': '/kaizen/leads-cme', '/multas': '/kaizen/multas', '/escala': '/kaizen/escala',
+      '/vendedores': '/kaizen/vendedores',
     });
   });
 });
@@ -86,12 +87,12 @@ describe('Kaizen: página', () => {
     expect(screen.getByText('conteúdo')).toBeTruthy();
   });
 
-  it('o seletor mostra Bizagi | Leads CME | Multas | Escala, por esta ordem, a quem vê os quatro', () => {
-    visiveis = new Set(['bizagi', 'leads-cme', 'multas', 'escala']);
+  it('o seletor mostra Bizagi | Leads CME | Multas | Escala | Performance, por esta ordem, a quem vê os cinco', () => {
+    visiveis = new Set(['bizagi', 'leads-cme', 'multas', 'escala', 'vendedores']);
     render(<MemoryRouter><KaizenLayout atual="escala">x</KaizenLayout></MemoryRouter>);
     const links = within(screen.getByRole('navigation', { name: 'Kaizen' })).getAllByRole('link');
-    expect(links.map(a => a.textContent)).toEqual(['Bizagi', 'Leads CME', 'Multas', 'Escala']);
-    expect(links.map(a => a.getAttribute('href'))).toEqual(['/kaizen/bizagi', '/kaizen/leads-cme', '/kaizen/multas', '/kaizen/escala']);
+    expect(links.map(a => a.textContent)).toEqual(['Bizagi', 'Leads CME', 'Multas', 'Escala', 'Performance']);
+    expect(links.map(a => a.getAttribute('href'))).toEqual(['/kaizen/bizagi', '/kaizen/leads-cme', '/kaizen/multas', '/kaizen/escala', '/kaizen/vendedores']);
   });
 
   it('/kaizen abre o primeiro sub-tab acessível', () => {

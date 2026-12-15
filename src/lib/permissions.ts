@@ -79,7 +79,7 @@ const ALL_TABS: TabDef[] = [
   // ciclo e apagar multas lançadas é só do administrador (UI e RLS: migração multas_gestao_admin).
   { key: 'multas', label: 'Multas', path: '/kaizen/multas', area: 'vn' },
   { key: 'escala', label: 'Escala', path: '/kaizen/escala', area: 'vn' },
-  { key: 'vendedores', label: 'Performance', path: '/vendedores', area: 'vn' },
+  { key: 'vendedores', label: 'Performance', path: '/kaizen/vendedores', area: 'vn' },
   // Visão do vendedor face aos colegas, em todos os KPIs. Só administradores "para já":
   // fora da matriz de funções até se decidir quem o pode ver (ver TabDef.adminOnly).
   // Parque de demonstradores (tabela `viaturas`, ainda partilhada com a plataforma Caetano).
@@ -159,15 +159,16 @@ export const veNoMenu = (tab: TabDef, canView: (key: string) => boolean): boolea
  * Agrupador de navegação, NÃO de permissão: não é chave da matriz nem da RLS. Mostra-se
  * a quem vê pelo menos um dos seus sub-tabs, e cada sub-tab continua a exigir o seu acesso.
  * A ordem de KAIZEN_TAB_KEYS é a ordem dos sub-tabs. As rotas antigas (/leads-cme, /multas,
- * /escala) redirecionam para /kaizen/… (ver App.tsx). */
+ * /escala, /vendedores) redirecionam para /kaizen/… (ver App.tsx). */
 export const KAIZEN = { key: 'kaizen', label: 'Kaizen', path: '/kaizen' } as const;
-export const KAIZEN_TAB_KEYS = ['bizagi', 'leads-cme', 'multas', 'escala'];
+export const KAIZEN_TAB_KEYS = ['bizagi', 'leads-cme', 'multas', 'escala', 'vendedores'];
 export const isKaizenTab = (key: string) => KAIZEN_TAB_KEYS.includes(key);
 /** Caminhos antigos dos sub-tabs, para redirecionar favoritos e ligações guardadas. */
 export const KAIZEN_LEGACY_PATHS: Record<string, string> = {
   '/leads-cme': '/kaizen/leads-cme',
   '/multas': '/kaizen/multas',
   '/escala': '/kaizen/escala',
+  '/vendedores': '/kaizen/vendedores',
 };
 
 /* Tabs "arrumados" dentro do Arquivo (não aparecem diretamente na barra lateral). */
