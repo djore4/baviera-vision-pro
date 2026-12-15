@@ -455,6 +455,20 @@ export default function DemosPage() {
   const selected = selectedChassis ? viewRows.find(r => r.chassis === selectedChassis) ?? null : null;
   const precosRow = precosChassis ? viewRows.find(r => r.chassis === precosChassis) ?? null : null;
 
+  // Ligação direta a uma viatura (/demos?chassis=…, ex.: aviso de revisão de preço): abre-a uma vez,
+  // no editor de preços para quem os gere, senão no cartão. Viatura já vendida/inexistente: nada.
+  const chassisLink = searchParams.get('chassis');
+  const linkAberto = useRef<string | null>(null);
+  useEffect(() => {
+    if (!chassisLink || vista !== 'parque' || loading || linkAberto.current === chassisLink) return;
+    linkAberto.current = chassisLink;
+    const r = rows.find(x => x.chassis === chassisLink);
+    if (!r) return;
+    if (podeGerirPrecos(r)) setPrecosChassis(r.chassis); else setSelectedChassis(r.chassis);
+    // podeGerirPrecos muda a cada render; o ref garante que só se abre uma vez por ligação.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chassisLink, vista, loading, rows]);
+
   // Preços gravados: atualiza a linha em memória (a base de dados já tem os valores novos).
   const handlePrecosSaved = (chassis: string, changed: Partial<PricingInputs>) => {
     setRows(prev => prev.map(r => r.chassis === chassis
