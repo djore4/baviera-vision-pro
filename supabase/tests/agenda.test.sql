@@ -70,6 +70,30 @@ select t.check('gravado normalizado, com autor e no histórico',
      from public.agenda_demos where chassis = 'AG-AV1' and tipo = 'interno')
   and exists (select 1 from public.historico where tabela = 'agenda_demos' and acao = 'DELETE'));
 
+
+-- Troca entre colegas (agenda_passar)
+begin; select t.as_user('ag_edit@x.pt');
+insert into public.agenda_demos (chassis, inicio, fim, responsavel_nome, responsavel_email)
+  values ('AG-AV2', '2027-04-01 09:00+00', '2027-04-05 18:00+00', 'Ag Edit', 'ag_edit@x.pt');
+select t.check('troca: fecha a atual e abre a do colega até ao fim original',
+  t.sqlstate_of($q$ select public.agenda_passar((select id from public.agenda_demos where chassis = 'AG-AV2' and inicio = '2027-04-01 09:00+00'),
+     '2027-04-02 14:00+00', 'Ag View', 'AG_VIEW@x.pt') $q$) = 'ok');
+select t.check('troca: a atual termina na troca e a do colega vai até ao fim original',
+  (select array_agg(responsavel_email || ' ' || to_char(inicio at time zone 'UTC', 'DD HH24') || '-' || to_char(fim at time zone 'UTC', 'DD HH24') order by inicio)
+         from public.agenda_demos where chassis = 'AG-AV2' and inicio >= '2027-04-01')
+      = array['ag_edit@x.pt 01 09-02 14', 'ag_view@x.pt 02 14-05 18']);
+select t.check('troca: momento fora da reserva ou para quem já a tem é recusado',
+  t.sqlstate_of($q$ select public.agenda_passar((select id from public.agenda_demos where chassis = 'AG-AV2' and inicio = '2027-04-02 14:00+00'),
+     '2027-04-06 10:00+00', 'Ag Edit', 'ag_edit@x.pt') $q$) = '22023'
+  and t.sqlstate_of($q$ select public.agenda_passar((select id from public.agenda_demos where chassis = 'AG-AV2' and inicio = '2027-04-02 14:00+00'),
+     '2027-04-03 10:00+00', 'Ag View', 'ag_view@x.pt') $q$) = '22023');
+delete from public.agenda_demos where chassis = 'AG-AV2';
+select t.back(); commit;
+begin; select t.as_user('ag_view@x.pt');
+select t.check('troca: só com edit',
+  t.sqlstate_of($q$ select public.agenda_passar((select id from public.agenda_demos where chassis = 'AG-AV1' limit 1), now(), 'X') $q$) = '42501');
+select t.back(); commit;
+
 -- Só consulta
 begin; select t.as_user('ag_view@x.pt');
 select t.check('view: lê as reservas', (select count(*) from public.agenda_demos where chassis like 'AG-%') = 2);
@@ -87,7 +111,8 @@ select t.back(); commit;
 begin; select t.as_anon();
 select t.check('anon: sem acesso à tabela nem à função',
   not has_table_privilege('anon', 'public.agenda_demos', 'select')
-  and not has_function_privilege('anon', 'public.agenda_viaturas(text)', 'execute'));
+  and not has_function_privilege('anon', 'public.agenda_viaturas(text)', 'execute')
+  and not has_function_privilege('anon', 'public.agenda_passar(uuid, timestamptz, text, text)', 'execute'));
 select t.back(); commit;
 
 delete from public.agenda_demos where chassis like 'AG-%';

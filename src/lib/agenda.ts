@@ -1,6 +1,7 @@
 import { supabase } from '@/integrations/supabase/client';
 import { locaisDoPerfil } from '@/lib/locations';
 import { nomeCurto } from '@/lib/nome';
+import { equipaDe } from '@/lib/cartao-go';
 
 /* ── Agenda de demos (Vendas VN) ──────────────────────────────────────────────
  * Grelha viatura × tempo: uma linha por demo de Aveiro (matrícula e versão); no
@@ -47,7 +48,13 @@ export interface Reserva {
 
 export type ReservaInput = Pick<Reserva, 'chassis' | 'inicio' | 'fim' | 'tipo' | 'responsavel_nome' | 'responsavel_email' | 'cliente_nome' | 'notas'>;
 
-export interface Responsavel { nome: string; email: string | null }
+/** Responsável possível. `vn`: equipa BMW VN — quem anda de demo e conta para "sem carro". */
+export interface Responsavel { nome: string; email: string | null; vn?: boolean }
+
+/** Chave de uma pessoa: o email; sem email, o nome. */
+export const chavePessoa = (p: { email: string | null; nome: string }) => p.email?.toLowerCase() || `nome:${p.nome}`;
+export const chaveResponsavel = (r: Pick<Reserva, 'responsavel_email' | 'responsavel_nome'>) =>
+  chavePessoa({ email: r.responsavel_email, nome: r.responsavel_nome });
 
 /* ── Geometria ─────────────────────────────────────────────────────────────── */
 
@@ -168,13 +175,14 @@ export async function apagarReserva(id: string): Promise<void> {
 
 /** Utilizadores da plataforma do local (responsáveis possíveis), por nome. */
 export async function carregarResponsaveis(local = AGENDA_LOCAL): Promise<Responsavel[]> {
-  const { data, error } = await supabase.from('app_users').select('nome, email, local');
+  const { data, error } = await supabase.from('app_users').select('nome, email, local, equipa, negocio, marca');
   if (error) throw error;
-  const rows = (data ?? []) as { nome: string | null; email: string | null; local: unknown }[];
-  return responsaveisDoLocal(rows, local);
+  return responsaveisDoLocal((data ?? []) as UtilizadorAgenda[], local);
 }
 
-export function responsaveisDoLocal(rows: { nome: string | null; email: string | null; local: unknown }[], local = AGENDA_LOCAL): Responsavel[] {
+interface UtilizadorAgenda { nome: string | null; email: string | null; local: unknown; equipa?: string | null; negocio?: unknown; marca?: unknown }
+
+export function responsaveisDoLocal(rows: UtilizadorAgenda[], local = AGENDA_LOCAL): Responsavel[] {
   const vistos = new Set<string>();
   const out: Responsavel[] = [];
   for (const u of rows) {
@@ -184,7 +192,92 @@ export function responsaveisDoLocal(rows: { nome: string | null; email: string |
     const k = (u.email ?? nome).toLowerCase();
     if (vistos.has(k)) continue;
     vistos.add(k);
-    out.push({ nome, email: u.email?.toLowerCase() ?? null });
+    out.push({ nome, email: u.email?.toLowerCase() ?? null, vn: equipaDe(u) === 'BMW VN' });
   }
   return out.sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
+}
+
+/* ── Quem tem que carro ────────────────────────────────────────────────────────
+ * "Ter carro" é ter uma utilização interna a decorrer: num empréstimo a cliente a
+ * viatura está com o cliente, não com o vendedor. Uma viatura está livre quando
+ * não tem nenhuma reserva (de qualquer tipo) a decorrer.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+export interface EstadoParque {
+  livres: { viatura: ViaturaAgenda; ate: Date | null }[]; // `ate`: início da próxima reserva conhecida
+  ocupadas: { viatura: ViaturaAgenda; reserva: Reserva }[];
+  comCarro: { pessoa: Responsavel; reserva: Reserva }[];
+  semCarro: { pessoa: Responsavel; desde: Date | null; proxima: Reserva | null }[];
+}
+
+/** Estado no instante `t` para as `pessoas` dadas (normalmente a equipa VN). Puro. */
+export function estadoParque(viaturas: ViaturaAgenda[], reservas: Reserva[], pessoas: Responsavel[], t: Date): EstadoParque {
+  const ativas = reservas.filter(r => ativaEm(r, t));
+  const ativaDaViatura = new Map(ativas.map(r => [r.chassis, r]));
+  const futuras = reservas.filter(r => Date.parse(r.inicio) > t.getTime()).sort((a, b) => Date.parse(a.inicio) - Date.parse(b.inicio));
+
+  const livres: EstadoParque['livres'] = [];
+  const ocupadas: EstadoParque['ocupadas'] = [];
+  for (const v of viaturas) {
+    const r = ativaDaViatura.get(v.chassis);
+    if (r) ocupadas.push({ viatura: v, reserva: r });
+    else {
+      const prox = futuras.find(f => f.chassis === v.chassis);
+      livres.push({ viatura: v, ate: prox ? new Date(prox.inicio) : null });
+    }
+  }
+  // Primeiro as que estão livres mais tempo.
+  livres.sort((a, b) => (b.ate?.getTime() ?? Infinity) - (a.ate?.getTime() ?? Infinity));
+
+  const internaDe = new Map<string, Reserva>();
+  for (const r of ativas) if (r.tipo === 'interno') internaDe.set(chaveResponsavel(r), r);
+  const comCarro: EstadoParque['comCarro'] = [];
+  const semCarro: EstadoParque['semCarro'] = [];
+  for (const p of pessoas) {
+    const k = chavePessoa(p);
+    const r = internaDe.get(k);
+    if (r) { comCarro.push({ pessoa: p, reserva: r }); continue; }
+    const minhas = reservas.filter(x => x.tipo === 'interno' && chaveResponsavel(x) === k);
+    const anteriores = minhas.filter(x => Date.parse(x.fim) <= t.getTime());
+    const desde = anteriores.length ? new Date(Math.max(...anteriores.map(x => Date.parse(x.fim)))) : null;
+    const proxima = minhas.filter(x => Date.parse(x.inicio) > t.getTime()).sort((a, b) => Date.parse(a.inicio) - Date.parse(b.inicio))[0] ?? null;
+    semCarro.push({ pessoa: p, desde, proxima });
+  }
+  return { livres, ocupadas, comCarro, semCarro };
+}
+
+/** Pessoas a mostrar na vista por pessoa: a equipa VN (ou todos) e quem tiver reservas, por nome. */
+export function pessoasDaAgenda(responsaveis: Responsavel[], reservas: Reserva[], soVN: boolean): Responsavel[] {
+  const out = new Map<string, Responsavel>();
+  for (const p of responsaveis) if (!soVN || p.vn) out.set(chavePessoa(p), p);
+  for (const r of reservas) {
+    const k = chaveResponsavel(r);
+    if (!out.has(k)) out.set(k, responsaveis.find(p => chavePessoa(p) === k) ?? { nome: r.responsavel_nome, email: r.responsavel_email });
+  }
+  return [...out.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
+}
+
+/** Arredonda para baixo ao quarto de hora (momentos de troca/devolução). */
+export function quartoDeHora(d: Date): Date {
+  const x = new Date(d);
+  x.setSeconds(0, 0);
+  x.setMinutes(x.getMinutes() - (x.getMinutes() % 15));
+  return x;
+}
+
+/** Passa a viatura de uma reserva a outro colega a partir de `momento` (até ao fim que ela tinha). */
+export async function passarViatura(id: string, momento: Date, para: Responsavel): Promise<void> {
+  const { error } = await supabase.rpc('agenda_passar', {
+    p_id: id, p_momento: momento.toISOString(), p_nome: para.nome, p_email: para.email,
+  });
+  if (error) {
+    if (error.code === 'PGRST202' || error.code === '42883') throw new Error('A troca ainda não existe na base de dados (migração por aplicar).');
+    throw new Error(erroReserva(error));
+  }
+}
+
+/** Devolve a viatura em `momento` (a reserva passa a terminar aí). */
+export async function devolverViatura(id: string, momento: Date): Promise<void> {
+  const { error } = await supabase.from('agenda_demos').update({ fim: momento.toISOString() }).eq('id', id);
+  if (error) throw new Error(erroReserva(error));
 }
