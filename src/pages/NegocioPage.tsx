@@ -6,7 +6,8 @@ import { useRecordEditor } from '@/components/RecordEditor';
 import { DetalheNegocios } from '@/components/wip/DetalheNegocios';
 import { RealizacaoCard } from '@/components/wip/RealizacaoObjetivo';
 import { ClickableDonutCard } from '@/components/wip/ClickableDonutCard';
-import { calcRealizacao } from '@/lib/realizacao';
+import { calcRealizacao, quadroMensal } from '@/lib/realizacao';
+import { QuadroObjetivos } from '@/components/negocio/QuadroObjetivos';
 import { ajusteRetails } from '@/lib/viaturas';
 import { STATUS_COLORS, finCor } from '@/lib/estados-vn';
 import {
@@ -430,6 +431,7 @@ function Entregas({ ctx, set, hoje, control, objetivos }: {
   const previsao = retailsObj + pendentes.filter(contaParaObjetivoPendente).length;
   const emMat = pendentes.filter(r => r.status === 'Matricula').length;
   const realizacao = useMemo(() => calcRealizacao(control, objetivos, set), [control, objetivos, set]);
+  const quadro = useMemo(() => quadroMensal(control, objetivos, [...set]), [control, objetivos, set]);
   const temFiltros = (Object.keys(ctx.f) as Dim[]).some(d => ctx.f[d].size > 0);
   const cats = CATS_MODO.entregas;
   const cat = ctx.f.cat;
@@ -458,8 +460,11 @@ function Entregas({ ctx, set, hoje, control, objetivos }: {
         <VendedorCard ctx={sub} cats={cats} />
         <ModeloCard ctx={sub} cats={cats} />
       </div>
-      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3 items-start">
         <Indicadores ctx={sub} />
+        <div className="lg:col-span-1 xl:col-span-2 min-w-0">
+          <QuadroObjetivos meses={quadro.meses} total={quadro.total} hoje={hoje} />
+        </div>
       </div>
       <DetalheNegocios titulo="Negócios do período" rows={[...pendentes, ...entregues]} openEditor={ctx.onOpen} csvNome="negocio_vn_entregas" />
     </div>

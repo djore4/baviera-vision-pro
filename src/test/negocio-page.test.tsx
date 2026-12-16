@@ -56,7 +56,7 @@ describe('Negócio VN', () => {
     render(<NegocioPage />);
     expect(screen.getByText('Realização vs Objetivo')).toBeTruthy();
     expect(screen.getByText('Orçamento')).toBeTruthy();
-    expect(screen.getByText('110%')).toBeTruthy();
+    expect(screen.getAllByText('110%').length).toBeGreaterThan(0);
   });
 
   it('a tabela tem as colunas da WIP VN', () => {
@@ -125,5 +125,20 @@ describe('Negócio VN', () => {
     render(<NegocioPage />);
     fireEvent.click(screen.getAllByTitle('Clicar para editar')[0]);
     expect(openEditor).toHaveBeenCalled();
+  });
+});
+
+describe('Negócio VN · quadro de objetivos', () => {
+  it('mostra o quadro mensal no modo Entregas', () => {
+    render(<NegocioPage />);
+    expect(screen.getByText('Objetivos por mês')).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Dez 26*' })).toBeTruthy();
+    expect(screen.getByRole('rowheader', { name: 'NF / 298' })).toBeTruthy();
+  });
+
+  it('no Acumulado tem uma coluna por mês e o total', () => {
+    render(<NegocioPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Acumulado' }));
+    ['Nov 26', 'Dez 26*', 'Total'].forEach(h => expect(screen.getByRole('columnheader', { name: h })).toBeTruthy());
   });
 });

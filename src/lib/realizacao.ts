@@ -91,3 +91,51 @@ export function calcRealizacao(control: ControlRecord[], objetivos: Pick<Objetiv
   };
 }
 
+
+/* ── Quadro mensal de objetivos (Negócio VN) ───────────────────────────────────
+ * A leitura do Excel de objetivos: uma coluna por mês do período e o total.
+ * Cada mês usa exatamente as contas dos gauges (calcRealizacao com esse mês),
+ * por isso o total bate sempre com os gauges do período.
+ * - 110%: arredondado para cima (como o "110%" do gauge de retails). No total
+ *   é 110% do objetivo do período, não a soma dos 110% mensais.
+ * - NF/298: faturas (inclui VP, como o gauge) a dividir por retails.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+export interface LinhaQuadro {
+  /** 'AAAA/MM', ou 'total'. */
+  mes: string;
+  objOrc: number; objBmw: number; bmw110: number;
+  real: number; realPct: number | null; deltaBmw: number; delta110: number;
+  nf: number; nfPor298: number | null;
+  qorObj: number; qorReal: number; qorPct: number | null;
+  bevObj: number; bev110: number; bevReal: number; bevPct: number | null;
+}
+
+const racio = (v: number, t: number) => (t ? v / t : null);
+const c110 = (t: number) => Math.ceil(Math.round(t * 1.1 * 1000) / 1000);
+
+function linha(mes: string, r: Realizacao): LinhaQuadro {
+  const bmw110 = c110(r.targetBMW);
+  return {
+    mes,
+    objOrc: r.targetCaetano, objBmw: r.targetBMW, bmw110,
+    real: r.retails, realPct: racio(r.retails, r.targetBMW),
+    deltaBmw: r.retails - r.targetBMW, delta110: r.retails - bmw110,
+    nf: r.faturas, nfPor298: racio(r.faturas, r.retails),
+    qorObj: r.qor.target, qorReal: r.qor.atual, qorPct: racio(r.qor.atual, r.qor.target),
+    bevObj: r.bev.target, bev110: c110(r.bev.target), bevReal: r.bev.atual, bevPct: racio(r.bev.atual, r.bev.target),
+  };
+}
+
+/** Uma linha por mês (ordenados) e a linha de total do conjunto. */
+export function quadroMensal(
+  control: ControlRecord[],
+  objetivos: Pick<ObjetivoTotal, 'mes' | 'orcado' | 'range2' | 'qor' | 'bev'>[],
+  meses: string[],
+): { meses: LinhaQuadro[]; total: LinhaQuadro } {
+  const ordenados = [...meses].sort();
+  return {
+    meses: ordenados.map(m => linha(m, calcRealizacao(control, objetivos, new Set([m])))),
+    total: linha('total', calcRealizacao(control, objetivos, new Set(ordenados))),
+  };
+}
