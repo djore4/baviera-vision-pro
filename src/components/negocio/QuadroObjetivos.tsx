@@ -62,16 +62,19 @@ const BLOCOS: { titulo: string; linhas: Linha[] }[] = [
   },
 ];
 
-export function QuadroObjetivos({ meses, total, hoje }: { meses: LinhaQuadro[]; total: LinhaQuadro; hoje: string }) {
+/** `embutido`: sem moldura nem título, para ir dentro de outro cartão (a Realização vs Objetivo). */
+export function QuadroObjetivos({ meses, total, hoje, embutido = false }: { meses: LinhaQuadro[]; total: LinhaQuadro; hoje: string; embutido?: boolean }) {
   // Com um só mês, a coluna Total repetia o mês: fica só o mês.
   const colunas = meses.length > 1 ? [...meses, total] : meses;
   const emCurso = meses.some(m => m.mes === hoje);
   return (
-    <section className="rounded-xl border border-border bg-card p-4 shadow-sm">
-      <div className="mb-3 flex items-baseline justify-between gap-2">
-        <h2 className="text-sm font-semibold">Objetivos por mês</h2>
-        <span className="text-[10px] text-muted-foreground">Total VN, não responde aos filtros</span>
-      </div>
+    <section className={embutido ? '' : 'rounded-xl border border-border bg-card p-4 shadow-sm'}>
+      {!embutido && (
+        <div className="mb-3 flex items-baseline justify-between gap-2">
+          <h2 className="text-sm font-semibold">Objetivos por mês</h2>
+          <span className="text-[10px] text-muted-foreground">Total VN, não responde aos filtros</span>
+        </div>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full text-xs tabular-nums border-separate border-spacing-0">
           <thead>

@@ -455,16 +455,14 @@ function Entregas({ ctx, set, hoje, control, objetivos }: {
       </div>
       {/* Desktop: realização, vendedor e modelo lado a lado. */}
       <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3 items-start">
-        <RealizacaoCard realization={realizacao} qorBev
+        <RealizacaoCard realization={realizacao} qorBev anexoTitulo="Objetivos por mês"
+          anexo={<QuadroObjetivos meses={quadro.meses} total={quadro.total} hoje={hoje} embutido />}
           nota={temFiltros ? 'Total VN do período, como na WIP: os objetivos não são por vendedor nem modelo, por isso os gauges não respondem aos filtros.' : undefined} />
         <VendedorCard ctx={sub} cats={cats} />
         <ModeloCard ctx={sub} cats={cats} />
       </div>
-      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3 items-start">
+      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
         <Indicadores ctx={sub} />
-        <div className="lg:col-span-1 xl:col-span-2 min-w-0">
-          <QuadroObjetivos meses={quadro.meses} total={quadro.total} hoje={hoje} />
-        </div>
       </div>
       <DetalheNegocios titulo="Negócios do período" rows={[...pendentes, ...entregues]} openEditor={ctx.onOpen} csvNome="negocio_vn_entregas" />
     </div>
