@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { ChevronDown, X } from 'lucide-react';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import { useData } from '@/contexts/DataContext';
 import { useRecordEditor } from '@/components/RecordEditor';
@@ -131,6 +131,21 @@ function Kpi({ label, value, color, active, onClick }: { label: string; value: R
   return onClick
     ? <button type="button" onClick={onClick} aria-pressed={!!active} className={`${cls} hover:bg-muted/50`}>{body}</button>
     : <div className={cls}>{body}</div>;
+}
+
+/** Secção colapsada por defeito, com o título no botão que a abre. */
+function Colapsavel({ titulo, children }: { titulo: string; children: ReactNode }) {
+  const [aberto, setAberto] = useState(false);
+  return (
+    <section>
+      <button type="button" onClick={() => setAberto(a => !a)} aria-expanded={aberto}
+        className="flex w-full items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-semibold shadow-sm hover:bg-muted/50">
+        <ChevronDown className={`h-4 w-4 transition-transform ${aberto ? '' : '-rotate-90'}`} />
+        {titulo}
+      </button>
+      {aberto && <div className="mt-3">{children}</div>}
+    </section>
+  );
 }
 
 const dica = <span className="text-[10px] font-normal text-muted-foreground">clicar para filtrar</span>;
@@ -453,17 +468,17 @@ function Entregas({ ctx, set, hoje, control, objetivos }: {
           active={so('matricula')} onClick={() => ctx.definir('cat', so('matricula') ? [] : ['matricula'])} />
         <Kpi label="Previsão" value={previsao} />
       </div>
-      {/* Desktop: realização, vendedor e modelo lado a lado. */}
-      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3 items-start">
-        <RealizacaoCard realization={realizacao} qorBev anexoTitulo="Objetivos por mês"
-          anexo={<QuadroObjetivos meses={quadro.meses} total={quadro.total} hoje={hoje} embutido />}
-          nota={temFiltros ? 'Total VN do período, como na WIP: os objetivos não são por vendedor nem modelo, por isso os gauges não respondem aos filtros.' : undefined} />
-        <VendedorCard ctx={sub} cats={cats} />
-        <ModeloCard ctx={sub} cats={cats} />
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-        <Indicadores ctx={sub} />
-      </div>
+      {/* Realização a toda a largura (quatro gauges numa linha em ecrã grande); o resto dos gráficos colapsado. */}
+      <RealizacaoCard realization={realizacao} qorBev largo anexoTitulo="Objetivos por mês"
+        anexo={<QuadroObjetivos meses={quadro.meses} total={quadro.total} hoje={hoje} embutido />}
+        nota={temFiltros ? 'Total VN do período, como na WIP: os objetivos não são por vendedor nem modelo, por isso os gauges não respondem aos filtros.' : undefined} />
+      <Colapsavel titulo="Indicadores">
+        <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3 items-start">
+          <VendedorCard ctx={sub} cats={cats} />
+          <ModeloCard ctx={sub} cats={cats} />
+          <Indicadores ctx={sub} />
+        </div>
+      </Colapsavel>
       <DetalheNegocios titulo="Negócios do período" rows={[...pendentes, ...entregues]} openEditor={ctx.onOpen} csvNome="negocio_vn_entregas" />
     </div>
   );

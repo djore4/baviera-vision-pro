@@ -32,6 +32,8 @@ vi.mock('@/hooks/useLeadsCme', () => ({ useLeadsCme: () => null }));
 
 import NegocioPage from '@/pages/NegocioPage';
 
+/** Os gráficos do modo Entregas estão colapsados em "Indicadores". */
+const abrirIndicadores = () => fireEvent.click(screen.getByRole('button', { name: 'Indicadores' }));
 const caixa = (k: string) => screen.getByText(k).parentElement as HTMLElement;
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(d('2026-12-15')); });
@@ -59,6 +61,20 @@ describe('Negócio VN', () => {
     expect(screen.getAllByText('110%').length).toBeGreaterThan(0);
   });
 
+  it('os gráficos do modo Entregas vêm colapsados em "Indicadores"', () => {
+    render(<NegocioPage />);
+    const botao = screen.getByRole('button', { name: 'Indicadores' });
+    expect(botao.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('Por vendedor')).toBeNull();
+    expect(screen.queryByText('Método de pagamento')).toBeNull();
+    // A realização e a tabela de negócios continuam visíveis.
+    expect(screen.getByText('Realização vs Objetivo')).toBeTruthy();
+    expect(screen.getByText(/Negócios do período/)).toBeTruthy();
+    abrirIndicadores();
+    expect(botao.getAttribute('aria-expanded')).toBe('true');
+    ['Por vendedor', 'Por modelo', 'Método de pagamento'].forEach(t => expect(screen.getByText(t)).toBeTruthy());
+  });
+
   it('a tabela tem as colunas da WIP VN', () => {
     render(<NegocioPage />);
     ['Resp', 'Status', 'Versão', '198', 'Pag', 'Bizagi', 'Encomenda', 'Chassis', 'Data Fecho', 'Data Retail', 'Data Fatura', 'Lead CME']
@@ -68,6 +84,7 @@ describe('Negócio VN', () => {
   it('clicar num estado no gráfico filtra a página toda', () => {
     render(<NegocioPage />);
     // Dezembro: n1 entregue + n2 em matrícula.
+    abrirIndicadores();
     expect(screen.getByText(/Negócios do período \(2\)/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Matrícula' }));
     expect(screen.getByText(/Negócios do período \(1\)/)).toBeTruthy();
@@ -90,6 +107,7 @@ describe('Negócio VN', () => {
 
   it('o gráfico por vendedor usa "Retail" (e não "Entregue")', () => {
     render(<NegocioPage />);
+    abrirIndicadores();
     expect(screen.getByRole('button', { name: 'Retail' })).toBeTruthy();
     expect(screen.queryByText('Entregue')).toBeNull();
   });
@@ -105,6 +123,7 @@ describe('Negócio VN', () => {
 
   it('cartões QoR / BEV / M da WIP: contam e filtram a página', () => {
     render(<NegocioPage />);
+    abrirIndicadores();
     // Dezembro (entregas): n1 (QoR e BEV) e n2 → QoR 1 de 2.
     const qor = screen.getAllByText('QoR').map(e => e.closest('div.cursor-pointer')).find(Boolean) as HTMLElement;
     expect(within(qor).getByText('1')).toBeTruthy();
@@ -116,6 +135,7 @@ describe('Negócio VN', () => {
 
   it('o método de pagamento filtra a página', () => {
     render(<NegocioPage />);
+    abrirIndicadores();
     fireEvent.click(screen.getByRole('button', { name: /^PP/ }));
     expect(screen.getByText('Pagamento: PP')).toBeTruthy();
     expect(screen.getByText(/Negócios do período \(1\)/)).toBeTruthy();

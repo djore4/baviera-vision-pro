@@ -50,27 +50,31 @@ export function GaugeSimple({ value, retailPct, previsaoPct, size = 'sm' }: { va
 }
 
 /** Cartão com os gauges da WIP VN; com `qorBev`, mais os gauges QoR e BEV (2 × 2).
+ * `largo` (com `qorBev`): em ecrã grande, os quatro gauges numa só linha.
  * `anexo` aparece por baixo, colapsado, atrás do botão `anexoTitulo`. */
-export function RealizacaoCard({ realization, nota, qorBev = false, anexo, anexoTitulo = 'Detalhe' }: {
-  realization: Realizacao; nota?: ReactNode; qorBev?: boolean; anexo?: ReactNode; anexoTitulo?: string;
+export function RealizacaoCard({ realization, nota, qorBev = false, largo = false, anexo, anexoTitulo = 'Detalhe' }: {
+  realization: Realizacao; nota?: ReactNode; qorBev?: boolean; largo?: boolean; anexo?: ReactNode; anexoTitulo?: string;
 }) {
   const r = realization;
+  // Linha única em xl: separadores verticais entre os quatro, sem o separador horizontal.
+  const xl = qorBev && largo;
+  const SEP = 'xl:pr-3 xl:border-r-2 xl:border-dashed xl:border-r-primary/30';
   const [aberto, setAberto] = useState(false);
   return (
     <div className="bg-gradient-to-br from-primary/5 to-primary/15 border-2 border-primary/30 rounded-lg p-3 h-full flex flex-col">
       <p className="text-xs font-bold text-primary uppercase mb-2 tracking-wide text-center">Realização vs Objetivo</p>
-      <div className={`grid grid-cols-2 flex-1 ${qorBev ? 'gap-y-3' : ''}`}>
+      <div className={`grid grid-cols-2 flex-1 ${qorBev ? 'gap-y-3' : ''} ${xl ? 'xl:grid-cols-4 xl:gap-y-0' : ''}`}>
         {/* Faturas vs objetivo Caetano */}
         <GaugeBloco titulo="Faturas" cor="#16A34A" pct={r.faturasPct} prevPct={r.faturasPrevPct} lado="esq"
           stats={[['Orçamento', r.targetCaetano], ['Atual', r.faturas], ['Previsão', r.faturasPrevisao]]} />
         {/* Retails vs objetivo BMW */}
-        <GaugeBloco titulo="Retails" cor="#1C69D4" pct={r.retailsPct} prevPct={r.retailsPrevPct} lado="dir"
+        <GaugeBloco titulo="Retails" cor="#1C69D4" pct={r.retailsPct} prevPct={r.retailsPrevPct} lado="dir" extra={xl ? SEP : ''}
           stats={[['BMW', r.targetBMW], ['Atual', r.retails], ['Previsão', r.retailsPrevisao], ['110%', Math.ceil(r.targetBMW * 1.1)]]} />
         {qorBev && (
           <>
-            <GaugeBloco titulo="QoR" cor="#F59E0B" pct={r.qor.pct} prevPct={r.qor.prevPct} lado="esq" topo
+            <GaugeBloco titulo="QoR" cor="#F59E0B" pct={r.qor.pct} prevPct={r.qor.prevPct} lado="esq" topo extra={xl ? 'xl:pt-0 xl:border-t-0 xl:pl-3' : ''}
               stats={[['Objetivo', r.qor.target], ['Atual', r.qor.atual], ['Previsão', r.qor.previsao]]} />
-            <GaugeBloco titulo="BEV" cor="#16A34A" pct={r.bev.pct} prevPct={r.bev.prevPct} lado="dir" topo
+            <GaugeBloco titulo="BEV" cor="#16A34A" pct={r.bev.pct} prevPct={r.bev.prevPct} lado="dir" topo extra={xl ? 'xl:pt-0 xl:border-t-0' : ''}
               stats={[['Objetivo', r.bev.target], ['Atual', r.bev.atual], ['Previsão', r.bev.previsao]]} />
           </>
         )}
@@ -91,12 +95,12 @@ export function RealizacaoCard({ realization, nota, qorBev = false, anexo, anexo
 }
 
 /** Um gauge com título e a linha de números por baixo (o 1.º é o objetivo, o 2.º o atual, a cor do título). */
-function GaugeBloco({ titulo, cor, pct, prevPct, stats, lado, topo = false }: {
-  titulo: string; cor: string; pct: number; prevPct: number; stats: [string, number][]; lado: 'esq' | 'dir'; topo?: boolean;
+function GaugeBloco({ titulo, cor, pct, prevPct, stats, lado, topo = false, extra = '' }: {
+  titulo: string; cor: string; pct: number; prevPct: number; stats: [string, number][]; lado: 'esq' | 'dir'; topo?: boolean; extra?: string;
 }) {
   const borda = lado === 'esq' ? 'pr-3 border-r-2 border-dashed border-primary/30' : 'pl-3';
   return (
-    <div className={`flex flex-col items-center justify-between ${borda} ${topo ? 'pt-3 border-t border-t-primary/20' : ''}`}>
+    <div className={`flex flex-col items-center justify-between ${borda} ${topo ? 'pt-3 border-t border-t-primary/20' : ''} ${extra}`}>
       <p className="text-xs font-bold uppercase tracking-wide" style={{ color: cor }}>{titulo}</p>
       <GaugeSimple value={pct} previsaoPct={prevPct} size="lg" />
       <div className={`grid gap-1 w-full text-center mt-1 ${stats.length === 4 ? 'grid-cols-4' : 'grid-cols-3'}`}>
