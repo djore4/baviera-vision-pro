@@ -102,6 +102,9 @@ interface Ctx {
   /** Registos com todos os filtros menos `excl`. */
   por: (excl?: Dim) => ControlRecord[];
   onOpen: (id: string) => void;
+  /** Secção "Indicadores" aberta (partilhada pelos três modos). */
+  indicadores: boolean;
+  setIndicadores: (fn: (a: boolean) => boolean) => void;
 }
 
 /* ── Peças visuais ────────────────────────────────────────────────────────── */
@@ -133,9 +136,10 @@ function Kpi({ label, value, color, active, onClick }: { label: string; value: R
     : <div className={cls}>{body}</div>;
 }
 
-/** Secção colapsada por defeito, com o título no botão que a abre. */
-function Colapsavel({ titulo, children }: { titulo: string; children: ReactNode }) {
-  const [aberto, setAberto] = useState(false);
+/** Secção "Indicadores" com os gráficos do modo, colapsada por defeito. O estado
+ * vive na página, por isso mantém-se aberta (ou fechada) ao mudar de modo. */
+function Colapsavel({ titulo, ctx, children }: { titulo: string; ctx: Ctx; children: ReactNode }) {
+  const { indicadores: aberto, setIndicadores: setAberto } = ctx;
   return (
     <section>
       <button type="button" onClick={() => setAberto(a => !a)} aria-expanded={aberto}
@@ -298,6 +302,7 @@ export default function NegocioPage() {
   const [periodo, setPeriodo] = useState<string[]>([hoje]);
   const [modo, setModo] = useState<Modo>('entregas');
   const [f, setF] = useState<Filtros>(VAZIO);
+  const [indicadores, setIndicadores] = useState(false);
   const set = useMemo(() => new Set(periodo), [periodo]);
 
   const toggle = (d: Dim, v: string, multi = false) => setF(prev => {
@@ -309,7 +314,7 @@ export default function NegocioPage() {
   });
   const limpar = (d?: Dim) => setF(prev => (d ? { ...prev, [d]: new Set() } : VAZIO));
   const definir = (d: Dim, v: string[]) => setF(prev => ({ ...prev, [d]: new Set(v) }));
-  const ctx: Ctx = { f, toggle, definir, por: excl => aplicar(records, f, excl), onOpen: id => openEditor(id) };
+  const ctx: Ctx = { f, toggle, definir, por: excl => aplicar(records, f, excl), onOpen: id => openEditor(id), indicadores, setIndicadores };
 
   const filtrados = useMemo(() => aplicar(records, f), [records, f]);
   const p = useMemo(() => ponte(filtrados, periodo), [filtrados, periodo]);
@@ -472,7 +477,7 @@ function Entregas({ ctx, set, hoje, control, objetivos }: {
       <RealizacaoCard realization={realizacao} qorBev largo anexoTitulo="Objetivos por mês"
         anexo={<QuadroObjetivos meses={quadro.meses} total={quadro.total} hoje={hoje} embutido />}
         nota={temFiltros ? 'Total VN do período, como na WIP: os objetivos não são por vendedor nem modelo, por isso os gauges não respondem aos filtros.' : undefined} />
-      <Colapsavel titulo="Indicadores">
+      <Colapsavel titulo="Indicadores" ctx={ctx}>
         <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3 items-start">
           <VendedorCard ctx={sub} cats={cats} />
           <ModeloCard ctx={sub} cats={cats} />
@@ -507,11 +512,13 @@ function Entradas({ ctx, set }: { ctx: Ctx; set: Set<string> }) {
         <Kpi label="Já entregues" value={ent.length - emCarteira.length} />
         <Kpi label="BEV" value={`${ent.length ? Math.round((bev / ent.length) * 100) : 0}%`} />
       </div>
-      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3 items-start">
-        <VendedorCard ctx={sub} cats={cats} />
-        <ModeloCard ctx={sub} cats={cats} />
-        <Indicadores ctx={sub} />
-      </div>
+      <Colapsavel titulo="Indicadores" ctx={ctx}>
+        <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3 items-start">
+          <VendedorCard ctx={sub} cats={cats} />
+          <ModeloCard ctx={sub} cats={cats} />
+          <Indicadores ctx={sub} />
+        </div>
+      </Colapsavel>
       <DetalheNegocios titulo="Negócios fechados no período" rows={ent} openEditor={ctx.onOpen} defaultSort="neg" csvNome="negocio_vn_entradas" />
     </div>
   );
@@ -547,37 +554,41 @@ function Carteira({ ctx, hoje }: { ctx: Ctx; hoje: string }) {
         <Kpi label="Atrasados (mês de entrega já passou)" value={atrasados.length} color={atrasados.length ? '#DC2626' : undefined} />
         <Kpi label="Em matrícula" value={emMat} color={COR.matricula} active={soMat} onClick={() => ctx.definir('cat', soMat ? [] : ['matricula'])} />
       </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Carteira por mês de entrega" action={dica}>
-          <div className="overflow-x-auto">
-            <div className="flex h-44 items-end gap-1.5 pt-4" style={{ minWidth: porMes.length * 44 }}>
-              {porMes.map(m => {
-                const t = m.carteira + m.matricula;
-                const ativo = selMes.has(m.mes);
-                return (
-                  <button key={m.mes} type="button" onClick={e => ctx.toggle('mes', m.mes, e.ctrlKey || e.metaKey)} aria-pressed={ativo}
-                    title={`Filtrar entregas de ${nomeMes(m.mes, true)}`}
-                    className="flex flex-1 flex-col items-center justify-end gap-1 h-full text-[11px] rounded hover:bg-muted/60"
-                    style={{ opacity: selMes.size > 0 && !ativo ? 0.35 : 1 }}>
-                    <span className="font-bold tabular-nums">{t}</span>
-                    <span className="flex w-full max-w-[40px] flex-col-reverse overflow-hidden rounded-t-sm" style={{ height: `${(t / maxMes) * 120}px` }}>
-                      {m.carteira > 0 && <span style={{ flex: m.carteira, background: COR.carteira, opacity: op('carteira') }} />}
-                      {m.matricula > 0 && <span style={{ flex: m.matricula, background: COR.matricula, opacity: op('matricula') }} />}
-                    </span>
-                    <span className={m.mes === hoje || ativo ? 'font-bold' : 'text-muted-foreground'}>{nomeMes(m.mes, m.mes.slice(0, 4) !== hoje.slice(0, 4))}</span>
-                  </button>
-                );
-              })}
-            </div>
+      <Colapsavel titulo="Indicadores" ctx={ctx}>
+        <div className="space-y-4">
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card title="Carteira por mês de entrega" action={dica}>
+              <div className="overflow-x-auto">
+                <div className="flex h-44 items-end gap-1.5 pt-4" style={{ minWidth: porMes.length * 44 }}>
+                  {porMes.map(m => {
+                    const t = m.carteira + m.matricula;
+                    const ativo = selMes.has(m.mes);
+                    return (
+                      <button key={m.mes} type="button" onClick={e => ctx.toggle('mes', m.mes, e.ctrlKey || e.metaKey)} aria-pressed={ativo}
+                        title={`Filtrar entregas de ${nomeMes(m.mes, true)}`}
+                        className="flex flex-1 flex-col items-center justify-end gap-1 h-full text-[11px] rounded hover:bg-muted/60"
+                        style={{ opacity: selMes.size > 0 && !ativo ? 0.35 : 1 }}>
+                        <span className="font-bold tabular-nums">{t}</span>
+                        <span className="flex w-full max-w-[40px] flex-col-reverse overflow-hidden rounded-t-sm" style={{ height: `${(t / maxMes) * 120}px` }}>
+                          {m.carteira > 0 && <span style={{ flex: m.carteira, background: COR.carteira, opacity: op('carteira') }} />}
+                          {m.matricula > 0 && <span style={{ flex: m.matricula, background: COR.matricula, opacity: op('matricula') }} />}
+                        </span>
+                        <span className={m.mes === hoje || ativo ? 'font-bold' : 'text-muted-foreground'}>{nomeMes(m.mes, m.mes.slice(0, 4) !== hoje.slice(0, 4))}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <LegendaCat cats={cats} ctx={ctx} />
+            </Card>
+            <Indicadores ctx={sub} />
           </div>
-          <LegendaCat cats={cats} ctx={ctx} />
-        </Card>
-        <Indicadores ctx={sub} />
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2 items-start">
-        <VendedorCard ctx={sub} cats={cats} />
-        <ModeloCard ctx={sub} cats={cats} />
-      </div>
+          <div className="grid gap-4 lg:grid-cols-2 items-start">
+            <VendedorCard ctx={sub} cats={cats} />
+            <ModeloCard ctx={sub} cats={cats} />
+          </div>
+        </div>
+      </Colapsavel>
       {atrasados.length > 0 && (
         <DetalheNegocios titulo="Atrasados" rows={atrasados} openEditor={ctx.onOpen}
           defaultSort="neg" csvNome="negocio_vn_atrasados" maxH="max-h-[40vh]" />
