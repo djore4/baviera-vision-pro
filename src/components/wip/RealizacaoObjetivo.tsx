@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
 import type { Realizacao } from '@/lib/realizacao';
 
 /* Gauges "Realização vs Objetivo" da WIP VN, partilhados com o Negócio VN.
@@ -48,9 +49,13 @@ export function GaugeSimple({ value, retailPct, previsaoPct, size = 'sm' }: { va
   );
 }
 
-/** Cartão com os gauges da WIP VN; com `qorBev`, mais os gauges QoR e BEV (2 × 2). */
-export function RealizacaoCard({ realization, nota, qorBev = false }: { realization: Realizacao; nota?: ReactNode; qorBev?: boolean }) {
+/** Cartão com os gauges da WIP VN; com `qorBev`, mais os gauges QoR e BEV (2 × 2).
+ * `anexo` aparece por baixo, colapsado, atrás do botão `anexoTitulo`. */
+export function RealizacaoCard({ realization, nota, qorBev = false, anexo, anexoTitulo = 'Detalhe' }: {
+  realization: Realizacao; nota?: ReactNode; qorBev?: boolean; anexo?: ReactNode; anexoTitulo?: string;
+}) {
   const r = realization;
+  const [aberto, setAberto] = useState(false);
   return (
     <div className="bg-gradient-to-br from-primary/5 to-primary/15 border-2 border-primary/30 rounded-lg p-3 h-full flex flex-col">
       <p className="text-xs font-bold text-primary uppercase mb-2 tracking-wide text-center">Realização vs Objetivo</p>
@@ -71,6 +76,16 @@ export function RealizacaoCard({ realization, nota, qorBev = false }: { realizat
         )}
       </div>
       {nota && <p className="mt-2 text-[10px] text-center text-muted-foreground">{nota}</p>}
+      {anexo && (
+        <div className="mt-3 border-t border-t-primary/20 pt-2">
+          <button type="button" onClick={() => setAberto(a => !a)} aria-expanded={aberto}
+            className="flex w-full items-center justify-center gap-1 rounded py-1 text-[11px] font-semibold uppercase tracking-wide text-primary hover:bg-primary/10">
+            {anexoTitulo}
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${aberto ? 'rotate-180' : ''}`} />
+          </button>
+          {aberto && <div className="mt-2 rounded-md bg-card p-2">{anexo}</div>}
+        </div>
+      )}
     </div>
   );
 }

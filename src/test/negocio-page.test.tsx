@@ -129,16 +129,25 @@ describe('Negócio VN', () => {
 });
 
 describe('Negócio VN · quadro de objetivos', () => {
-  it('mostra o quadro mensal no modo Entregas', () => {
+  const abrir = () => fireEvent.click(screen.getByRole('button', { name: 'Objetivos por mês' }));
+
+  it('vem colapsado dentro da Realização vs Objetivo', () => {
     render(<NegocioPage />);
-    expect(screen.getByText('Objetivos por mês')).toBeTruthy();
+    const botao = screen.getByRole('button', { name: 'Objetivos por mês' });
+    expect(botao.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('rowheader', { name: 'NF / 298' })).toBeNull();
+    abrir();
+    expect(botao.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('columnheader', { name: 'Dez 26*' })).toBeTruthy();
     expect(screen.getByRole('rowheader', { name: 'NF / 298' })).toBeTruthy();
+    abrir();
+    expect(screen.queryByRole('rowheader', { name: 'NF / 298' })).toBeNull();
   });
 
   it('no Acumulado tem uma coluna por mês e o total', () => {
     render(<NegocioPage />);
     fireEvent.click(screen.getByRole('button', { name: 'Acumulado' }));
+    abrir();
     ['Nov 26', 'Dez 26*', 'Total'].forEach(h => expect(screen.getByRole('columnheader', { name: h })).toBeTruthy());
   });
 });
