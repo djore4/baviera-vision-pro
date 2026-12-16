@@ -75,6 +75,24 @@ describe('Negócio VN', () => {
     ['Por vendedor', 'Por modelo', 'Método de pagamento'].forEach(t => expect(screen.getByText(t)).toBeTruthy());
   });
 
+  it('Entradas e Carteira também colapsam os gráficos; o estado mantém-se ao mudar de modo', () => {
+    render(<NegocioPage />);
+    fireEvent.click(screen.getByRole('tab', { name: /entradas/i }));
+    expect(screen.getByRole('button', { name: 'Indicadores' }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('Por vendedor')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: /carteira/i }));
+    expect(screen.queryByText('Carteira por mês de entrega')).toBeNull();
+    // KPIs e tabela continuam visíveis.
+    expect(screen.getByText('Em carteira hoje')).toBeTruthy();
+    expect(screen.getByText(/Toda a carteira/)).toBeTruthy();
+    abrirIndicadores();
+    expect(screen.getByText('Carteira por mês de entrega')).toBeTruthy();
+    // Aberto num modo, fica aberto nos outros.
+    fireEvent.click(screen.getByRole('tab', { name: /entregas/i }));
+    expect(screen.getByRole('button', { name: 'Indicadores' }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Por vendedor')).toBeTruthy();
+  });
+
   it('a tabela tem as colunas da WIP VN', () => {
     render(<NegocioPage />);
     ['Resp', 'Status', 'Versão', '198', 'Pag', 'Bizagi', 'Encomenda', 'Chassis', 'Data Fecho', 'Data Retail', 'Data Fatura', 'Lead CME']
