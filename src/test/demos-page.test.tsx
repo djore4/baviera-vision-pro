@@ -2,12 +2,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
-const { perm, rpc, toast, premiosDb, mobile } = vi.hoisted(() => ({ perm: { value: {} as Record<string, unknown> }, rpc: vi.fn(), toast: { success: vi.fn(), error: vi.fn() }, premiosDb: { rows: [] as unknown[] }, mobile: { value: false } }));
+const { perm, rpc, toast, premiosDb, pubsDb, mobile } = vi.hoisted(() => ({ perm: { value: {} as Record<string, unknown> }, rpc: vi.fn(), toast: { success: vi.fn(), error: vi.fn() }, premiosDb: { rows: [] as unknown[] }, pubsDb: { rows: [] as unknown[] }, mobile: { value: false } }));
 
 vi.mock('@/App', () => ({ useAuth: () => ({ session: { user: { email: 'x@x.pt' } } }) }));
 vi.mock('@/contexts/PermissionsContext', () => ({ usePermissions: () => perm.value }));
 vi.mock('@/integrations/supabase/client', () => ({
-  supabase: { rpc: (...a: unknown[]) => rpc(...a), from: (t: string) => ({ select: async () => ({ data: t === 'demos_premios' ? premiosDb.rows : [], error: null }) }) },
+  supabase: { rpc: (...a: unknown[]) => rpc(...a), from: (t: string) => ({ select: () => {
+    const res = { data: t === 'demos_premios' ? premiosDb.rows : t === 'demos_publicacao_site' ? pubsDb.rows : [], error: null };
+    // select() pode ser aguardado logo ou continuar com .eq(…) (pendências de publicação no site).
+    return { eq: async () => res, then: (ok: (r: typeof res) => unknown) => Promise.resolve(res).then(ok) };
+  } }) },
 }));
 vi.mock('sonner', () => ({ toast }));
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => mobile.value }));
@@ -36,7 +40,7 @@ const cabecalhos = () => within(screen.getAllByRole('table')[0]).getAllByRole('c
 
 const dados = { parque: [viatura()] as unknown[], vendidas: [] as unknown[] };
 beforeEach(() => {
-  dados.parque = [viatura()]; dados.vendidas = []; premiosDb.rows = []; mobile.value = false;
+  dados.parque = [viatura()]; dados.vendidas = []; premiosDb.rows = []; pubsDb.rows = []; mobile.value = false;
   try { localStorage.removeItem('demos.modo'); } catch { /* */ }
   toast.success.mockReset(); toast.error.mockReset();
   rpc.mockReset();
@@ -585,5 +589,46 @@ describe('tab Demos: adicionar, arquivar e consultar vendidas', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Recuperar viatura/ }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Já existe no parque uma viatura com este chassis.'));
     expect(screen.getByText('V7')).toBeTruthy();
+  });
+
+  describe('preço por publicar no site', () => {
+    const pend = (over: Record<string, unknown> = {}) => ({
+      chassis: 'WBA0000000000001', preco: 58500, preco_site: 60000,
+      alterado_em: new Date(Date.now() - 3 * 3600_000).toISOString(), alterado_por: 'resp@x.pt', ...over,
+    });
+
+    it('marca a viatura na tabela e no filtro Destaque; o vendedor vê o aviso na ficha, sem confirmar', async () => {
+      perfil();
+      pubsDb.rows = [pend()];
+      dados.parque = [viatura(), viatura({ chassis: 'WBA0000000000002', modelo: 'i4' })];
+      render(<DemosPage />, { wrapper: MemoryRouter });
+      await linha('iX1');
+      expect(screen.getAllByTestId('site-pendente')).toHaveLength(1);
+      expect(screen.getByText('1 com o site por atualizar')).toBeTruthy();
+      fireEvent.click(within(screen.getByRole('group', { name: 'Destaque' })).getByRole('button', { name: 'Site por atualizar' }));
+      expect(screen.queryByText('i4', { selector: 'td span.truncate' })).toBeNull();
+      fireEvent.click(await linha('iX1'));
+      const aviso = await screen.findByTestId('publicacao-aviso');
+      expect(aviso.textContent).toMatch(/Preço por publicar no site/);
+      expect(aviso.textContent).toMatch(/há 3 h por resp@x\.pt/);
+      expect(aviso.textContent).toMatch(/preço acima do atual/);
+      expect(within(aviso).queryByRole('button', { name: /Já está atualizado/ })).toBeNull();
+    });
+
+    it('passadas 24 h fica atrasada; quem gere os preços confirma e a marca desaparece', async () => {
+      perfil({ canEdit: (t: string) => t === 'demos:precos', me: { local: ['Aveiro'] } });
+      pubsDb.rows = [pend({ alterado_em: new Date(Date.now() - 30 * 3600_000).toISOString(), preco_site: null })];
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      render(<DemosPage />, { wrapper: MemoryRouter });
+      fireEvent.click(await linha('iX1'));
+      const aviso = await screen.findByTestId('publicacao-aviso');
+      expect(aviso.getAttribute('data-atrasada')).toBe('sim');
+      expect(aviso.textContent).toMatch(/Site desatualizado/);
+      expect(aviso.textContent).toMatch(/Ainda não publicado/);
+      fireEvent.click(within(aviso).getByRole('button', { name: /Já está atualizado no site/ }));
+      await waitFor(() => expect(rpc).toHaveBeenCalledWith('demos_confirmar_publicacao', { p_chassis: 'WBA0000000000001' }));
+      await waitFor(() => expect(screen.queryByTestId('publicacao-aviso')).toBeNull());
+      expect(toast.success).toHaveBeenCalledWith('Publicação no site confirmada.');
+    });
   });
 });

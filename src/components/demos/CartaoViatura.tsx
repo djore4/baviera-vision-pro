@@ -1,4 +1,4 @@
-import { Loader2, Lock, Star } from 'lucide-react';
+import { Globe, Loader2, Lock, Star } from 'lucide-react';
 
 /* Cartão de uma viatura do parque (vista em cartões, telemóvel e desktop), no estilo da Gestão VD da
  * Sales Force: título com modelo + versão, estado em etiqueta, identificação numa linha, preço final
@@ -25,6 +25,8 @@ export interface CartaoVM {
   reservaAte: string;
   reservaPor: string;
   capa?: string;
+  /** Preço alterado e ainda não confirmado no site: 'atrasada' passadas 24 h. */
+  site?: 'pendente' | 'atrasada';
 }
 
 const eur0 = (n: number) => n.toLocaleString('pt-PT', { maximumFractionDigits: 0 }) + ' €';
@@ -98,6 +100,11 @@ export default function CartaoViatura({ vm, podeReservar, reservando, onReservar
             {vm.reservado
               ? <Pill tom="amarelo"><Lock className="h-2.5 w-2.5" aria-hidden />Reservada</Pill>
               : <Pill tom="verde"><span aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />Disponível</Pill>}
+            {vm.site && (
+              <Pill tom={vm.site === 'atrasada' ? 'vermelho' : 'amarelo'}>
+                <Globe className="h-2.5 w-2.5" aria-hidden />Site por atualizar
+              </Pill>
+            )}
             <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${idadePill}`}>{vm.idade === 0 ? 'Novo' : `${vm.idade} dias`}</span>
           </div>
         </div>
