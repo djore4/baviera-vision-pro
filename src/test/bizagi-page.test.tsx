@@ -1,5 +1,5 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ControlRecord } from '@/types/data';
 
 const rec = (over: Partial<ControlRecord>): ControlRecord => ({
@@ -7,9 +7,10 @@ const rec = (over: Partial<ControlRecord>): ControlRecord => ({
   chas: '', mat: '', model: 'X1', version: '', gar: '', qor: 0, xev: 0, bev: 0, mPerf: 0, csc: 0, ret: 0, fin: '',
   week198: '', dmat: null, date298: null, dfat: null, obs: '', ...over,
 });
+const diasAtras = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d; };
 const control = [
-  rec({ resp: 'PM', cliente: 'Ana' }), rec({ resp: 'PM', cliente: 'Rui' }),
-  rec({ resp: 'BR', cliente: 'Eva' }), rec({ resp: 'NC', cliente: 'Zé', biz: '123' }),
+  rec({ resp: 'PM', cliente: 'Ana', enc: '10', neg: diasAtras(40) }), rec({ resp: 'PM', cliente: 'Rui', enc: '9', neg: diasAtras(2) }),
+  rec({ resp: 'BR', cliente: 'Eva', enc: '200', neg: diasAtras(20) }), rec({ resp: 'NC', cliente: 'Zé', biz: '123' }),
 ];
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
@@ -39,13 +40,15 @@ describe('Bizagi: gráfico por responsável', () => {
     expect(clientes().sort()).toEqual(['Ana', 'Rui']); // PM = Paulo Moreira
   });
 
-  it('o administrador vê todos os pendentes, sem filtros, e o gráfico não filtra', () => {
+  it('o administrador abre em todos, sem barra de filtros, mas o gráfico filtra', () => {
     admin = true;
     render(<BizagiPage />);
     expect(clientes()).toHaveLength(3);
     expect(screen.queryByRole('group', { name: 'Responsável' })).toBeNull();
     expect(screen.queryByPlaceholderText(/Cliente, ENC/)).toBeNull();
     fireEvent.click(screen.getByTitle(/^PM:/));
+    expect(clientes().sort()).toEqual(['Ana', 'Rui']);
+    fireEvent.click(screen.getByText('Ver todos'));
     expect(clientes()).toHaveLength(3);
   });
 
@@ -58,5 +61,53 @@ describe('Bizagi: gráfico por responsável', () => {
     expect(clientes().sort()).toEqual(['Ana', 'Rui']);
     fireEvent.click(pm);
     expect(clientes()).toHaveLength(3);
+  });
+});
+
+describe('Bizagi: filtro por antiguidade na legenda', () => {
+  beforeEach(() => { admin = true; });
+
+  it('clicar num segmento da legenda filtra; combina com o responsável; clicar de novo tira', () => {
+    render(<BizagiPage />);
+    const ant = within(screen.getByRole('group', { name: 'Antiguidade' }));
+    const atrasado = ant.getByRole('button', { name: /30\+ dias/ });
+    fireEvent.click(atrasado);
+    expect(atrasado.getAttribute('aria-pressed')).toBe('true');
+    expect(clientes()).toEqual(['Ana']);
+    fireEvent.click(screen.getByTitle(/^BR:/));
+    expect(screen.getByText('Sem negócios neste filtro.')).toBeTruthy();
+    fireEvent.click(screen.getByTitle(/^BR:/));
+    fireEvent.click(atrasado);
+    expect(clientes()).toHaveLength(3);
+  });
+});
+
+describe('Bizagi: ordenar colunas', () => {
+  beforeEach(() => { admin = true; });
+  const cab = (nome: RegExp) => screen.getByRole('button', { name: nome });
+  const th = (nome: RegExp) => cab(nome).closest('th')!;
+
+  it('abre do fecho mais antigo para o mais recente', () => {
+    render(<BizagiPage />);
+    expect(clientes()).toEqual(['Ana', 'Eva', 'Rui']);
+    expect(th(/Sem Bizagi há/).getAttribute('aria-sort')).toBe('descending');
+  });
+
+  it('clicar no cabeçalho ordena A→Z; de novo, Z→A', () => {
+    render(<BizagiPage />);
+    fireEvent.click(cab(/^Cliente/));
+    expect(clientes()).toEqual(['Ana', 'Eva', 'Rui']);
+    expect(th(/^Cliente/).getAttribute('aria-sort')).toBe('ascending');
+    fireEvent.click(cab(/^Cliente/));
+    expect(clientes()).toEqual(['Rui', 'Eva', 'Ana']);
+    expect(th(/Sem Bizagi há/).getAttribute('aria-sort')).toBe('none');
+  });
+
+  it('ENC ordena como número e a data de fecho do mais antigo para o mais recente', () => {
+    render(<BizagiPage />);
+    fireEvent.click(cab(/^ENC/));
+    expect(clientes()).toEqual(['Rui', 'Ana', 'Eva']); // 9, 10, 200
+    fireEvent.click(cab(/^Data fecho/));
+    expect(clientes()).toEqual(['Ana', 'Eva', 'Rui']);
   });
 });
