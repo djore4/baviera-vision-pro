@@ -1,0 +1,127 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAuth } from '@/App';
+import { useData } from '@/contexts/DataContext';
+import { usePermissions } from '@/contexts/PermissionsContext';
+import { carregarEntradasParque, type EntradasParque } from '@/lib/lead-time-entrega';
+import { listNotifications, type Notification } from '@/lib/notifications';
+import { isRetailType } from '@/lib/viaturas';
+import { isRetiredMember } from '@/lib/team';
+import { carregarLeadsCme, type LeadsPorEnc } from '@/lib/leads-cme';
+import {
+  calcAlertas, calcDetalheDia, calcResumoDia, carregarBaixas, carregarEventosPainel, chaveBaixa, mensagensDoPainel, meuResp, nomeCurto,
+  type Baixa, type EventoPainel, type RegraId,
+} from '@/lib/painel';
+
+/* ── Dados do Diário ─────────────────────────────────────────────────────────
+ * Tudo o que o tab Diário (PainelPage) e o widget de smartphone (DiarioWidgetPage)
+ * mostram: carregamentos, escopo (equipa / os meus / um comercial), alertas por
+ * regra, resumo do dia e mensagens. Um só sítio, para as duas vistas nunca
+ * divergirem nos números.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+const REFRESH_MS = 2 * 60 * 1000;
+const DISPENSADAS_KEY = 'painel:dispensadas';
+
+export type Escopo = 'equipa' | 'meus' | string;
+
+function lerDispensadas(): Set<string> {
+  try { return new Set(JSON.parse(localStorage.getItem(DISPENSADAS_KEY) ?? '[]') as string[]); }
+  catch { return new Set(); }
+}
+
+export const saudacao = (h: number) => (h < 12 ? 'Bom dia' : h < 20 ? 'Boa tarde' : 'Boa noite');
+
+export function useDiario() {
+  const { session } = useAuth();
+  const { data, refresh } = useData();
+  const { isAdmin, canView, canEdit, me, effectiveEmail } = usePermissions();
+  const email = effectiveEmail ?? session?.user.email ?? null;
+  const nome = nomeCurto(me?.nome, email) || email;
+  const nomeSaudacao = nomeCurto(me?.nome, email);
+  const podeAbrirRegistos = canEdit('dados') || canEdit('database');
+
+  const [entradas, setEntradas] = useState<EntradasParque | null>(null);
+  const [eventos, setEventos] = useState<EventoPainel[]>([]);
+  const [baixas, setBaixas] = useState<Baixa[]>([]);
+  const [leadsCme, setLeadsCme] = useState<LeadsPorEnc | null>(null);
+  const [notificacoes, setNotificacoes] = useState<Notification[]>([]);
+  const [dispensadas, setDispensadas] = useState<Set<string>>(lerDispensadas);
+  // "Hoje" refresca com os dados (a página pode ficar aberta de um dia para o outro).
+  const [hoje, setHoje] = useState(() => new Date());
+  const [atualizadoEm, setAtualizadoEm] = useState<Date | null>(null);
+
+  // Os carregamentos são assíncronos: ao sair da página (ou no fim de um teste) já não se escreve no estado.
+  const vivo = useRef(true);
+  useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
+
+  const carregar = useCallback(async () => {
+    const [ent, ev, notif, bx, lc] = await Promise.all([
+      carregarEntradasParque().catch(() => null),
+      carregarEventosPainel().catch(() => [] as EventoPainel[]),
+      listNotifications(60).catch(() => [] as Notification[]),
+      carregarBaixas().catch(() => [] as Baixa[]),
+      carregarLeadsCme().catch(() => null),
+    ]);
+    if (!vivo.current) return;
+    setEntradas(ent); setEventos(ev); setNotificacoes(notif); setBaixas(bx); setLeadsCme(lc);
+    const agora = new Date();
+    setHoje(agora); setAtualizadoEm(agora);
+  }, []);
+
+  useEffect(() => {
+    carregar();
+    const id = window.setInterval(carregar, REFRESH_MS);
+    const onFocus = () => carregar();
+    window.addEventListener('focus', onFocus);
+    return () => { window.clearInterval(id); window.removeEventListener('focus', onFocus); };
+  }, [carregar]);
+
+  const control = useMemo(() => data?.control ?? [], [data]);
+  const resps = useMemo(
+    () => Array.from(new Set(control.filter(r => isRetailType(r.type) && r.resp.trim()).map(r => r.resp.trim())))
+      .filter(r => !isRetiredMember(r)).sort((a, b) => a.localeCompare(b, 'pt')),
+    [control]);
+  const eu = useMemo(() => meuResp(nome, resps), [nome, resps]);
+
+  // Por omissão, quem é comercial vê "Os meus"; os restantes (chefia, financeiro) veem a equipa.
+  const [escopo, setEscopo] = useState<Escopo | null>(null);
+  const escopoAtual: Escopo = escopo ?? (eu ? 'meus' : 'equipa');
+  const respFiltro = escopoAtual === 'equipa' ? null : escopoAtual === 'meus' ? eu : escopoAtual;
+
+  const chavesBaixa = useMemo(() => new Set(baixas.map(b => chaveBaixa(b.regra, b.chave))), [baixas]);
+  const grupos = useMemo(
+    () => calcAlertas(control, { hoje, entradas, eventos, leadsCme, baixas: chavesBaixa, resp: respFiltro }),
+    [control, hoje, entradas, eventos, leadsCme, chavesBaixa, respFiltro]);
+  const resumo = useMemo(() => calcResumoDia(control, hoje, respFiltro), [control, hoje, respFiltro]);
+  const detalheDia = useMemo(() => calcDetalheDia(control, hoje, respFiltro), [control, hoje, respFiltro]);
+  const mensagens = useMemo(() => mensagensDoPainel(notificacoes, email, canView), [notificacoes, email, canView]);
+
+  const contagens = useMemo(() => ({
+    urgentes: grupos.reduce((s, g) => s + g.urgentes, 0),
+    acionaveis: grupos.reduce((s, g) => s + g.itens.filter(i => i.severidade !== 'info').length, 0),
+    avisos: grupos.reduce((s, g) => s + g.itens.filter(i => i.severidade === 'info').length, 0),
+    temPendencias: grupos.some(g => g.itens.length > 0),
+  }), [grupos]);
+
+  const dispensar = useCallback((id: string) => {
+    setDispensadas(prev => {
+      const next = new Set(prev); next.add(id);
+      try { localStorage.setItem(DISPENSADAS_KEY, JSON.stringify([...next].slice(-200))); } catch { /* ignora */ }
+      return next;
+    });
+  }, []);
+  const removerNotificacao = useCallback((id: string) => setNotificacoes(prev => prev.filter(n => n.id !== id)), []);
+  const recarregarTudo = useCallback(async () => { await Promise.all([refresh(), carregar()]); }, [refresh, carregar]);
+
+  return {
+    pronto: !!data,
+    email, nome, nomeSaudacao, isAdmin, canView, podeAbrirRegistos,
+    hoje, atualizadoEm, carregar, recarregarTudo,
+    resps, eu, escopoAtual, setEscopo, respFiltro,
+    grupos, resumo, detalheDia, mensagens, baixas, contagens,
+    dispensadas, dispensar, removerNotificacao,
+  };
+}
+
+export type DiarioEstado = ReturnType<typeof useDiario>;
+export type { RegraId };

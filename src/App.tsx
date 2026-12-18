@@ -11,6 +11,7 @@ import { VuRecordEditorProvider } from "@/components/VuRecordEditor";
 import { AppLayout } from "@/components/AppLayout";
 import Index from "./pages/Index";
 import PainelPage from "./pages/PainelPage";
+import DiarioWidgetPage from "./pages/DiarioWidgetPage";
 import RetailsPage from "./pages/RetailsPage";
 import ProducaoPage from "./pages/ProducaoPage";
 import CarteiraPage from "./pages/CarteiraPage";
@@ -120,6 +121,8 @@ const App = () => (
             <Routes>
               <Route path="/" element={<Index />} />
               <Route path="/painel" element={tab('painel', <PainelPage />)} />
+              {/* Widget do Diário para smartphone: ecrã inteiro, sem o menu da app. */}
+              <Route path="/widget/diario" element={<RequireTab tab="painel"><DiarioWidgetPage /></RequireTab>} />
               <Route path="/retails" element={tab('retails', <RetailsPage />)} />
               <Route path="/producao" element={tab('producao', <ProducaoPage />)} />
               <Route path="/carteira" element={tab('carteira', <CarteiraPage />)} />

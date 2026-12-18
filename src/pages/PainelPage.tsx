@@ -1,8 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, CalendarCheck, FileSignature, Handshake, ParkingSquare, Briefcase, Sparkles, Flame, ChevronDown } from 'lucide-react';
-import { useAuth } from '@/App';
-import { useData } from '@/contexts/DataContext';
-import { usePermissions } from '@/contexts/PermissionsContext';
+import { useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { CheckCircle2, CalendarCheck, FileSignature, Handshake, ParkingSquare, Briefcase, Sparkles, Flame, ChevronDown, Smartphone } from 'lucide-react';
 import { useRecordEditor } from '@/components/RecordEditor';
 import { AlertaCard, DiasChip, REGRA_ICONS, SEV_STYLE } from '@/components/painel/AlertaCard';
 import { ComporMensagem, MensagensLista } from '@/components/painel/MensagensPainel';
@@ -11,57 +9,27 @@ import { BaixasRecentes } from '@/components/painel/BaixasRecentes';
 import { DetalheDia } from '@/components/painel/DetalheDia';
 import { LimparPendentes } from '@/components/painel/LimparPendentes';
 import { ResumoGrafico } from '@/components/painel/ResumoGrafico';
-import { carregarEntradasParque, type EntradasParque } from '@/lib/lead-time-entrega';
-import { listNotifications, type Notification } from '@/lib/notifications';
-import { isRetailType } from '@/lib/viaturas';
-import { isRetiredMember } from '@/lib/team';
 import { cn } from '@/lib/utils';
-import { carregarLeadsCme, type LeadsPorEnc } from '@/lib/leads-cme';
-import {
-  calcAlertas, calcDetalheDia, calcResumoDia, carregarBaixas, carregarEventosPainel, chaveBaixa, mensagensDoPainel, meuResp, nomeCurto,
-  principaisTarefas, REGRAS, ROTULO_CURTO, type AlertaItem, type Baixa, type EventoPainel, type RegraId, type TileKey,
-} from '@/lib/painel';
+import { saudacao, useDiario } from '@/hooks/useDiario';
+import { DESTINO, principaisTarefas, REGRAS, ROTULO_CURTO, type AlertaItem, type RegraId, type TileKey } from '@/lib/painel';
 
 /* ── Painel ──────────────────────────────────────────────────────────────────
  * Ecrã de abertura: resume o dia, indica as principais tarefas, mostra as
  * mensagens da administração e as pendências/alertas por regra (ver lib/painel).
  * Mostra a equipa toda ou só os negócios de um comercial ("Os meus"); os avisos de
  * Demos/Stock (preço, prémios) não têm dono e aparecem sempre.
+ * Os dados vêm de useDiario (partilhado com o widget de smartphone).
  * ──────────────────────────────────────────────────────────────────────────── */
 
-const REFRESH_MS = 2 * 60 * 1000;
-const DISPENSADAS_KEY = 'painel:dispensadas';
-
-/** Para onde cada cartão leva (só se a pessoa tem acesso ao tab). */
-const DESTINO: Record<RegraId, { tab: string; path: string; label: string }> = {
-  'parque-sem-matricula': { tab: 'producao', path: '/producao', label: 'Produção' },
-  'matriculado-sem-certificado': { tab: 'producao', path: '/producao', label: 'Produção' },
-  'financiamento-bmw': { tab: 'carteira', path: '/carteira', label: 'Carteira' },
-  'sem-bizagi': { tab: 'carteira', path: '/carteira', label: 'Carteira' },
-  'bev-lead-cme': { tab: 'leads-cme', path: '/kaizen/leads-cme', label: 'Leads CME' },
-  'entrega-atrasada': { tab: 'carteira', path: '/carteira', label: 'Carteira' },
-  'entrega-fim-mes': { tab: 'carteira', path: '/carteira', label: 'Carteira' },
-  'reducao-preco': { tab: 'demos', path: '/demos', label: 'Demos' },
-  'premio-venda': { tab: 'demos', path: '/demos', label: 'Demos' },
-};
-
-const saudacao = (h: number) => (h < 12 ? 'Bom dia' : h < 20 ? 'Boa tarde' : 'Boa noite');
-
-function lerDispensadas(): Set<string> {
-  try { return new Set(JSON.parse(localStorage.getItem(DISPENSADAS_KEY) ?? '[]') as string[]); }
-  catch { return new Set(); }
-}
-
-type Escopo = 'equipa' | 'meus' | string;
-
 export default function PainelPage() {
-  const { session } = useAuth();
-  const { data, refresh } = useData();
-  const { isAdmin, canView, canEdit, me, effectiveEmail } = usePermissions();
+  const d = useDiario();
+  const {
+    email, nome, nomeSaudacao, isAdmin, canView, podeAbrirRegistos, hoje, carregar, recarregarTudo,
+    resps, eu, escopoAtual, setEscopo, respFiltro, grupos, resumo, detalheDia, mensagens, baixas,
+    dispensadas, dispensar, removerNotificacao,
+  } = d;
+  const { urgentes, acionaveis, avisos, temPendencias } = d.contagens;
   const { openEditor } = useRecordEditor();
-  const email = effectiveEmail ?? session?.user.email ?? null;
-  const nome = nomeCurto(me?.nome, email) || email;
-  const podeAbrirRegistos = canEdit('dados') || canEdit('database');
   const [acao, setAcao] = useState<AlertaItem | null>(null);
   // Cartão em limpeza (administrador): guarda-se a regra para a lista acompanhar os dados recarregados.
   const [limpar, setLimpar] = useState<RegraId | null>(null);
@@ -74,57 +42,6 @@ export default function PainelPage() {
     if (!fechar) requestAnimationFrame(() => detalheRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
   };
 
-  const [entradas, setEntradas] = useState<EntradasParque | null>(null);
-  const [eventos, setEventos] = useState<EventoPainel[]>([]);
-  const [baixas, setBaixas] = useState<Baixa[]>([]);
-  const [leadsCme, setLeadsCme] = useState<LeadsPorEnc | null>(null);
-  const [notificacoes, setNotificacoes] = useState<Notification[]>([]);
-  const [dispensadas, setDispensadas] = useState<Set<string>>(lerDispensadas);
-  // "Hoje" refresca com os dados (a página pode ficar aberta de um dia para o outro).
-  const [hoje, setHoje] = useState(() => new Date());
-
-  // Os carregamentos são assíncronos: ao sair da página (ou no fim de um teste) já não se escreve no estado.
-  const vivo = useRef(true);
-  useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
-
-  const carregar = useCallback(async () => {
-    const [ent, ev, notif, bx, lc] = await Promise.all([
-      carregarEntradasParque().catch(() => null),
-      carregarEventosPainel().catch(() => [] as EventoPainel[]),
-      listNotifications(60).catch(() => [] as Notification[]),
-      carregarBaixas().catch(() => [] as Baixa[]),
-      carregarLeadsCme().catch(() => null),
-    ]);
-    if (!vivo.current) return;
-    setEntradas(ent); setEventos(ev); setNotificacoes(notif); setBaixas(bx); setLeadsCme(lc); setHoje(new Date());
-  }, []);
-
-  useEffect(() => {
-    carregar();
-    const id = window.setInterval(carregar, REFRESH_MS);
-    const onFocus = () => carregar();
-    window.addEventListener('focus', onFocus);
-    return () => { window.clearInterval(id); window.removeEventListener('focus', onFocus); };
-  }, [carregar]);
-
-  const control = useMemo(() => data?.control ?? [], [data]);
-  const resps = useMemo(
-    () => Array.from(new Set(control.filter(r => isRetailType(r.type) && r.resp.trim()).map(r => r.resp.trim())))
-      .filter(r => !isRetiredMember(r)).sort((a, b) => a.localeCompare(b, 'pt')),
-    [control]);
-  const eu = useMemo(() => meuResp(nome, resps), [nome, resps]);
-
-  // Por omissão, quem é comercial vê "Os meus"; os restantes (chefia, financeiro) veem a equipa.
-  const [escopo, setEscopo] = useState<Escopo | null>(null);
-  const escopoAtual: Escopo = escopo ?? (eu ? 'meus' : 'equipa');
-  const respFiltro = escopoAtual === 'equipa' ? null : escopoAtual === 'meus' ? eu : escopoAtual;
-
-  const chavesBaixa = useMemo(() => new Set(baixas.map(b => chaveBaixa(b.regra, b.chave))), [baixas]);
-  const grupos = useMemo(
-    () => calcAlertas(control, { hoje, entradas, eventos, leadsCme, baixas: chavesBaixa, resp: respFiltro }),
-    [control, hoje, entradas, eventos, leadsCme, chavesBaixa, respFiltro]);
-  const resumo = useMemo(() => calcResumoDia(control, hoje, respFiltro), [control, hoje, respFiltro]);
-  const detalheDia = useMemo(() => calcDetalheDia(control, hoje, respFiltro), [control, hoje, respFiltro]);
   // Filtro do gráfico resumo: as regras escolhidas (vazio = todas).
   const [filtro, setFiltro] = useState<Set<RegraId>>(() => new Set());
   const alternarFiltro = (id: RegraId) => setFiltro(prev => {
@@ -140,25 +57,12 @@ export default function PainelPage() {
     () => (filtroAtivo.size ? grupos.filter(g => filtroAtivo.has(g.regra.id)) : grupos),
     [grupos, filtroAtivo]);
   const principais = useMemo(() => principaisTarefas(gruposVistos), [gruposVistos]);
-  const mensagens = useMemo(() => mensagensDoPainel(notificacoes, email, canView), [notificacoes, email, canView]);
 
-  const temPendencias = grupos.some(g => g.itens.length > 0);
   // Os cartões só aparecem para os temas escolhidos no gráfico (o resumo já está no gráfico).
   const comItens = filtroAtivo.size ? gruposVistos.filter(g => g.itens.length > 0) : [];
   const emDia = grupos.filter(g => g.itens.length === 0);
-  const urgentes = grupos.reduce((s, g) => s + g.urgentes, 0);
-  const acionaveis = grupos.reduce((s, g) => s + g.itens.filter(i => i.severidade !== 'info').length, 0);
-  const avisos = grupos.reduce((s, g) => s + g.itens.filter(i => i.severidade === 'info').length, 0);
 
-  const dispensar = (id: string) => {
-    setDispensadas(prev => {
-      const next = new Set(prev); next.add(id);
-      try { localStorage.setItem(DISPENSADAS_KEY, JSON.stringify([...next].slice(-200))); } catch { /* ignora */ }
-      return next;
-    });
-  };
-
-  if (!data) {
+  if (!d.pronto) {
     return <div className="grid h-96 place-items-center text-sm text-muted-foreground">A carregar o diário…</div>;
   }
 
@@ -185,7 +89,7 @@ export default function PainelPage() {
           <div className="min-w-0">
             <p className="text-xs font-medium uppercase tracking-wider text-white/60">{dataLonga}</p>
             <h1 className="mt-1 text-xl font-bold tracking-tight sm:text-2xl">
-              {saudacao(hoje.getHours())}{nomeCurto(me?.nome, email) ? `, ${nomeCurto(me?.nome, email)}` : ''}
+              {saudacao(hoje.getHours())}{nomeSaudacao ? `, ${nomeSaudacao}` : ''}
             </h1>
             <p className="mt-1.5 text-sm text-white/75" data-testid="painel-resumo">
               {acionaveis === 0 && avisos === 0
@@ -205,6 +109,10 @@ export default function PainelPage() {
               {eu && <option value="meus" className="text-foreground">Os meus ({eu})</option>}
               {resps.filter(r => r !== eu).map(r => <option key={r} value={r} className="text-foreground">{r}</option>)}
             </select>
+            <Link to="/widget/diario" title="Abrir o widget do Diário (smartphone)" data-testid="abrir-widget"
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-white/20 bg-white/10 px-2 text-xs font-medium text-white hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40">
+              <Smartphone className="h-3.5 w-3.5" /> Widget
+            </Link>
             {isAdmin && <ComporMensagem autorEmail={email} autorNome={nome} onEnviada={carregar} />}
           </div>
         </div>
@@ -253,7 +161,7 @@ export default function PainelPage() {
       {/* Mensagens da administração */}
       <div className="empty:hidden">
         <MensagensLista mensagens={mensagens} isAdmin={isAdmin} dispensadas={dispensadas}
-          onDispensar={dispensar} onApagada={id => setNotificacoes(prev => prev.filter(n => n.id !== id))} />
+          onDispensar={dispensar} onApagada={removerNotificacao} />
       </div>
 
       {/* Principais tarefas */}
@@ -313,11 +221,11 @@ export default function PainelPage() {
       <BaixasRecentes baixas={baixas} email={email} isAdmin={isAdmin} onMudou={carregar} />
 
       <AcaoSheet item={acao} email={email} podeEditor={podeAbrirRegistos} isAdmin={isAdmin} onAbrirFicha={openEditor}
-        onClose={() => setAcao(null)} onFeito={async () => { await Promise.all([refresh(), carregar()]); }} />
+        onClose={() => setAcao(null)} onFeito={recarregarTudo} />
 
       {isAdmin && (
         <LimparPendentes grupo={limpar ? grupos.find(g => g.regra.id === limpar && g.itens.length > 0) ?? null : null}
-          email={email} onClose={() => setLimpar(null)} onFeito={async () => { await Promise.all([refresh(), carregar()]); }} />
+          email={email} onClose={() => setLimpar(null)} onFeito={recarregarTudo} />
       )}
 
       {/* Regras sem nada a assinalar: uma linha, para não ocupar espaço. */}
