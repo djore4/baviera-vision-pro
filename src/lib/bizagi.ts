@@ -62,3 +62,37 @@ export function porResponsavel(linhas: LinhaBizagi[]): ContagemResp[] {
   return [...m.values()].sort((a, b) =>
     b.n - a.n || b.atrasado - a.atrasado || b.aviso - a.aviso || a.resp.localeCompare(b.resp, 'pt'));
 }
+
+/* ── Ordenação da tabela ──────────────────────────────────────────────────── */
+
+export type ColunaBizagi = 'resp' | 'cliente' | 'viatura' | 'enc' | 'estado' | 'neg' | 'dias';
+export type DirOrdem = 'asc' | 'desc';
+
+const texto = (l: LinhaBizagi, c: ColunaBizagi): string => {
+  switch (c) {
+    case 'resp': return l.r.resp.trim();
+    case 'cliente': return (l.r.cliente ?? '').trim();
+    case 'viatura': return [l.r.model, l.r.version].filter(Boolean).join(' ').trim();
+    case 'enc': return l.r.enc.trim();
+    case 'estado': return (l.r.status ?? '').trim();
+    default: return '';
+  }
+};
+
+/** Ordena as linhas por uma coluna. Vazios ficam sempre no fim, seja qual for o sentido; em
+ *  empate mantém-se a ordem de entrada (mais antigo primeiro). ENC compara como número. */
+export function ordenarBizagi(linhas: LinhaBizagi[], col: ColunaBizagi, dir: DirOrdem): LinhaBizagi[] {
+  const s = dir === 'asc' ? 1 : -1;
+  return linhas.map((l, i) => ({ l, i })).sort((a, b) => {
+    let d: number;
+    if (col === 'dias' || col === 'neg') {
+      // Data de fecho e "sem Bizagi há" são a mesma grandeza em sentidos opostos.
+      d = col === 'dias' ? a.l.dias - b.l.dias : b.l.dias - a.l.dias;
+    } else {
+      const x = texto(a.l, col), y = texto(b.l, col);
+      if (!x !== !y) return x ? -1 : 1;
+      d = x.localeCompare(y, 'pt', { numeric: true, sensitivity: 'base' });
+    }
+    return s * d || a.i - b.i;
+  }).map(({ l }) => l);
+}

@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Search } from 'lucide-react';
 import { useAuth } from '@/App';
 import { useData } from '@/contexts/DataContext';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { meuResp, nomeCurto, PRAZOS } from '@/lib/painel';
-import { linhasSemBizagi, porResponsavel, type UrgenciaBizagi } from '@/lib/bizagi';
+import { linhasSemBizagi, ordenarBizagi, porResponsavel, type ColunaBizagi, type DirOrdem, type UrgenciaBizagi } from '@/lib/bizagi';
 import { formatDate } from '@/lib/viaturas';
 import { chip } from '@/lib/chip';
 import { cn } from '@/lib/utils';
@@ -13,9 +13,17 @@ import { GraficoBizagi } from '@/components/kaizen/GraficoBizagi';
 
 /* ── Kaizen · Bizagi (Vendas VN) ──────────────────────────────────────────────
  * Negócios com data de fecho e ainda sem número de processo Bizagi. Quem é comercial vê, por
- * omissão, os seus; o administrador vê sempre todos, sem filtros; a chefia vê todos e o gráfico por responsável (clicar numa barra filtra). Só consulta: o número
- * Bizagi regista-se no aviso do Diário ou no registo do negócio. Regras em lib/bizagi.
+ * omissão, os seus; o administrador abre em todos, sem barra de filtros. Para todos, o gráfico
+ * filtra por clique: a barra por responsável, a legenda por antiguidade (combinam-se). As colunas
+ * da tabela ordenam-se clicando no cabeçalho. Só consulta: o número Bizagi regista-se no aviso do
+ * Diário ou no registo do negócio. Regras em lib/bizagi.
  * ──────────────────────────────────────────────────────────────────────────── */
+
+const COLUNAS: { key: ColunaBizagi; label: string }[] = [
+  { key: 'resp', label: 'Resp.' }, { key: 'cliente', label: 'Cliente' }, { key: 'viatura', label: 'Viatura' },
+  { key: 'enc', label: 'ENC' }, { key: 'estado', label: 'Estado' }, { key: 'neg', label: 'Data fecho' },
+  { key: 'dias', label: 'Sem Bizagi há' },
+];
 
 const URG: Record<UrgenciaBizagi, { label: string; cls: string }> = {
   atrasado: { label: `${PRAZOS.bizagiDias * 2}+ dias`, cls: 'bg-red-500/15 text-red-600' },
@@ -30,6 +38,9 @@ export default function BizagiPage() {
   const [q, setQ] = useState('');
   // undefined = por omissão (o próprio, se for comercial); null = todos.
   const [respSel, setRespSel] = useState<string | null | undefined>(undefined);
+  const [urg, setUrg] = useState<UrgenciaBizagi | null>(null);
+  // Por omissão: o fecho mais antigo primeiro (a ordem de linhasSemBizagi).
+  const [ordem, setOrdem] = useState<{ col: ColunaBizagi; dir: DirOrdem }>({ col: 'dias', dir: 'desc' });
   const hoje = useMemo(() => new Date(), []);
 
   const linhas = useMemo(() => linhasSemBizagi(data?.control ?? [], hoje), [data, hoje]);
@@ -39,19 +50,26 @@ export default function BizagiPage() {
     () => meuResp(nomeCurto(me?.nome, email) || email, (data?.control ?? []).map(r => r.resp)),
     [me, email, data],
   );
-  // O administrador vê sempre todos os pendentes, sem filtros; o comercial abre nos seus.
-  const resp = isAdmin ? null : respSel === undefined ? eu : respSel;
+  // O administrador abre em todos; o comercial abre nos seus.
+  const resp = respSel === undefined ? (isAdmin ? null : eu) : respSel;
 
   const visiveis = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return linhas
-      .filter(l => !resp || l.r.resp.trim() === resp)
+    const f = linhas
+      .filter(l => !resp || (l.r.resp.trim() || '—') === resp)
+      .filter(l => !urg || l.urgencia === urg)
       .filter(l => !t || `${l.r.cliente} ${l.r.enc} ${l.r.chas} ${l.r.model} ${l.r.version} ${l.r.resp}`.toLowerCase().includes(t));
-  }, [linhas, resp, q]);
+    return ordenarBizagi(f, ordem.col, ordem.dir);
+  }, [linhas, resp, urg, q, ordem]);
+
+  const ordenar = (col: ColunaBizagi) => setOrdem(o => o.col === col
+    ? { col, dir: o.dir === 'asc' ? 'desc' : 'asc' }
+    // Datas/antiguidade começam pelo mais antigo; texto de A a Z.
+    : { col, dir: col === 'dias' ? 'desc' : 'asc' });
 
   if (!data) return <div className="grid h-96 place-items-center text-sm text-muted-foreground">A carregar os negócios…</div>;
 
-  const doEscopo = resp ? linhas.filter(l => l.r.resp.trim() === resp) : linhas;
+  const doEscopo = resp ? linhas.filter(l => (l.r.resp.trim() || '—') === resp) : linhas;
   const tile = (label: string, n: number, cls = '') => (
     <div className="rounded-xl border bg-card p-3">
       <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">{label}</p>
@@ -67,7 +85,7 @@ export default function BizagiPage() {
         {tile(`Há ${PRAZOS.bizagiDias * 2}+ dias`, doEscopo.filter(l => l.urgencia === 'atrasado').length, 'text-red-600')}
       </div>
 
-      <GraficoBizagi dados={contagem} selecionado={resp} eu={eu} onSelect={isAdmin ? undefined : setRespSel} />
+      <GraficoBizagi dados={contagem} selecionado={resp} urgencia={urg} eu={eu} onSelect={setRespSel} onUrgencia={setUrg} />
 
       {!isAdmin && <div className="flex flex-wrap items-center gap-2">
         <div className="mr-2 flex flex-wrap items-center gap-1" role="group" aria-label="Responsável">
@@ -86,9 +104,19 @@ export default function BizagiPage() {
         <table className="w-full min-w-[760px] text-xs">
           <thead>
             <tr className="border-b text-left text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-              <th className="p-2.5">Resp.</th><th className="p-2.5">Cliente</th><th className="p-2.5">Viatura</th>
-              <th className="p-2.5">ENC</th><th className="p-2.5">Estado</th><th className="p-2.5">Data fecho</th>
-              <th className="p-2.5">Sem Bizagi há</th>
+              {COLUNAS.map(c => {
+                const ativa = ordem.col === c.key;
+                const Icone = !ativa ? ArrowUpDown : ordem.dir === 'asc' ? ArrowUp : ArrowDown;
+                return (
+                  <th key={c.key} className="p-0" aria-sort={ativa ? (ordem.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                    <button type="button" onClick={() => ordenar(c.key)}
+                      className={cn('inline-flex w-full items-center gap-1 p-2.5 uppercase tracking-widest transition-colors hover:text-foreground', ativa && 'text-foreground')}>
+                      {c.label}
+                      <Icone className={cn('h-3 w-3 shrink-0', ativa ? 'text-primary' : 'opacity-40')} />
+                    </button>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>

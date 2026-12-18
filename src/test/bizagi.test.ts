@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ControlRecord } from '@/types/data';
-import { linhasSemBizagi, porResponsavel, semBizagi, urgenciaBizagi } from '@/lib/bizagi';
+import { linhasSemBizagi, ordenarBizagi, porResponsavel, semBizagi, urgenciaBizagi } from '@/lib/bizagi';
 
 const rec = (over: Partial<ControlRecord>): ControlRecord => ({
   status: 'Carteira', neg: new Date(2026, 11, 1), mes1: '', resp: 'BR', cliente: 'Cliente', type: '', biz: '', enc: '123',
@@ -52,5 +52,32 @@ describe('Bizagi: urgência e ordem', () => {
       { resp: 'NC', n: 1, recente: 0, aviso: 0, atrasado: 1 }, // empate em n: mais antigos primeiro
       { resp: 'BR', n: 1, recente: 0, aviso: 1, atrasado: 0 },
     ]);
+  });
+});
+
+describe('Bizagi: ordenar a tabela', () => {
+  const hoje = new Date(2026, 11, 18);
+  const linhas = linhasSemBizagi([
+    rec({ cliente: 'Bruno', enc: '100', neg: new Date(2026, 11, 10) }),
+    rec({ cliente: '', enc: '9', neg: new Date(2026, 10, 1) }),
+    rec({ cliente: 'álvaro', enc: '', neg: new Date(2026, 11, 17) }),
+  ], hoje);
+  const nomes = (l: typeof linhas) => l.map(x => x.r.cliente);
+
+  it('texto sem acentos nem maiúsculas a contar; vazios no fim nos dois sentidos', () => {
+    expect(nomes(ordenarBizagi(linhas, 'cliente', 'asc'))).toEqual(['álvaro', 'Bruno', '']);
+    expect(nomes(ordenarBizagi(linhas, 'cliente', 'desc'))).toEqual(['Bruno', 'álvaro', '']);
+  });
+
+  it('ENC como número; data de fecho e antiguidade em sentidos opostos', () => {
+    expect(ordenarBizagi(linhas, 'enc', 'asc').map(x => x.r.enc)).toEqual(['9', '100', '']);
+    expect(nomes(ordenarBizagi(linhas, 'neg', 'asc'))).toEqual(nomes(ordenarBizagi(linhas, 'dias', 'desc')));
+    expect(nomes(ordenarBizagi(linhas, 'dias', 'desc'))).toEqual(['', 'Bruno', 'álvaro']);
+  });
+
+  it('não altera a lista original', () => {
+    const antes = nomes(linhas);
+    ordenarBizagi(linhas, 'cliente', 'asc');
+    expect(nomes(linhas)).toEqual(antes);
   });
 });
