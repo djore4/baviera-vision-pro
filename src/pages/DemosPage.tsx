@@ -20,6 +20,8 @@ import PrecosDialog from '@/components/demos/PrecosDialog';
 import { comissaoTotalFixa } from '@/lib/demo-comissao';
 import VendidasPanel from '@/components/demos/VendidasPanel';
 import CartaoViatura, { type CartaoVM } from '@/components/demos/CartaoViatura';
+import { PublicacaoAviso } from '@/components/demos/PublicacaoSite';
+import { carregarPendentes, pubAtrasada, type PubPendente } from '@/lib/publicacaoSite';
 import { chip, btnPrimary, btnSecondary, btnGhost } from '@/lib/chip';
 import { TIPOS_NEGOCIO, MARCAS, TODAS, TODOS, tipoNegocio, marcasDe, opcoesFiltro, concessaoInicial } from '@/lib/viaturasFiltros';
 
@@ -92,7 +94,7 @@ function isReservado(v: Viatura): boolean {
   return !!v.reserva_expira && new Date(v.reserva_expira).getTime() > Date.now();
 }
 
-function cartaoVM(r: Row, capa: string | undefined): CartaoVM {
+function cartaoVM(r: Row, capa: string | undefined, pub?: PubPendente): CartaoVM {
   return {
     chassis: r.chassis,
     modelo: r.modelo ?? '', versao: r.versao ?? '',
@@ -106,6 +108,7 @@ function cartaoVM(r: Row, capa: string | undefined): CartaoVM {
     comissao: r._comissao, premio: r._premio,
     reservado: isReservado(r), reservaAte: fmtReserva(r.reserva_expira), reservaPor: r.reserva_user ?? '',
     capa,
+    site: pub ? (pubAtrasada(pub) ? 'atrasada' : 'pendente') : undefined,
   };
 }
 
@@ -374,6 +377,9 @@ export default function DemosPage() {
   // Prémios de venda (demos_premios). `premiosOk` = a tabela existe (migração aplicada): só então se edita.
   const [premios, setPremios] = useState<Record<string, number>>({});
   const [premiosOk, setPremiosOk] = useState(false);
+  // Preços por publicar no site (demos_publicacao_site): chassis → pendência.
+  const [pubs, setPubs] = useState<Record<string, PubPendente>>({});
+  const recarregarPubs = useCallback(async () => { setPubs(await carregarPendentes()); }, []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -405,10 +411,11 @@ export default function DemosPage() {
       console.warn('demos_viaturas() em falta na base de dados: a ler a tabela viaturas. Aplicar a migração 20261012120000.');
       viaturasQ = await supabase.from('viaturas').select('*') as unknown as typeof viaturasQ;
     }
-    const [viaturasRes, capasRes, premiosRes] = await Promise.all([
+    const [viaturasRes, capasRes, premiosRes, pubsRes] = await Promise.all([
       Promise.resolve(viaturasQ),
       supabase.from('demo_capas').select('chassis, url'),
       supabase.from('demos_premios').select('chassis, premio'),
+      carregarPendentes(),
     ]);
     if (viaturasRes.error) { setError(viaturasRes.error.message); setRows([]); setLoading(false); return; }
     setError(null);
@@ -422,6 +429,7 @@ export default function DemosPage() {
     }
     setPremios(premioMap);
     setPremiosOk(!premiosRes.error);
+    setPubs(pubsRes);
     setRows(((viaturasRes.data as Viatura[]) ?? []).map(buildRow));
     setCapas(capaMap);
     setLoading(false);
@@ -475,7 +483,11 @@ export default function DemosPage() {
       ? buildRow({ ...r, inputs: { ...r._inps, ...changed } })
       : r));
     setPrecosChassis(null);
+    // O PVP Final mudou: a base de dados marcou (ou limpou) a pendência de publicação no site.
+    if ('pvp_desc' in changed) void recarregarPubs();
   };
+  const handlePubConfirmada = (chassis: string) =>
+    setPubs(prev => { const n = { ...prev }; delete n[chassis]; return n; });
 
   // Reservar / libertar: a base de dados valida quem pode e devolve a reserva gravada.
   const [reservando, setReservando] = useState<string | null>(null);
@@ -558,6 +570,7 @@ export default function DemosPage() {
       if (fTipologia.size && !r._tipologia.some(t => fTipologia.has(t))) return false;
       if (fDestaque === 'Reservadas' && !isReservado(r)) return false;
       if (fDestaque === 'Com prémio' && r._premio <= 0) return false;
+      if (fDestaque === 'Site por atualizar' && !pubs[r.chassis]) return false;
       if (!q) return true;
       return pesquisaCorresponde(q, [r.modelo, r.versao, r.chassis, r.matricula, formatMatricula(r.matricula), r.encomenda, r._local]);
     });
@@ -579,7 +592,7 @@ export default function DemosPage() {
       });
     }
     return list;
-  }, [viewRows, search, fTipo, fMarca, fModelos, fLocal, fTipologia, fDestaque, sort]);
+  }, [viewRows, search, fTipo, fMarca, fModelos, fLocal, fTipologia, fDestaque, sort, pubs]);
 
   // Totais do que está filtrado (como a linha de totais de uma tabela Excel).
   const totals = useMemo(() => {
@@ -605,6 +618,7 @@ export default function DemosPage() {
   };
   const nReservadas = useMemo(() => viewRows.filter(isReservado).length, [viewRows]);
   const nComPremio = useMemo(() => viewRows.filter(r => r._premio > 0).length, [viewRows]);
+  const nSite = useMemo(() => viewRows.filter(r => pubs[r.chassis]).length, [viewRows, pubs]);
 
   // Colunas fixas ao deslizar a tabela. Ecrã grande: Local e Modelo. Telemóvel: congelamento seletivo —
   // primeiro Modelo/Versão, depois a Matrícula, depois o preço (PVP Desc) e a Comissão. Cada coluna só
@@ -687,8 +701,8 @@ export default function DemosPage() {
             <PillFilter label="Concessão" todos={TODAS} options={opcoesLocal} value={fLocal} onChange={setFLocal} />
             <PillFilter label="Tipo" todos={TODOS} options={opcoesTipo} value={fTipo} onChange={setFTipo} divider />
             <PillFilter label="Marca" todos={TODAS} options={opcoesMarca} value={fMarca} onChange={setFMarca} divider />
-            {(nReservadas > 0 || nComPremio > 0) && (
-              <PillFilter label="Destaque" todos={TODAS} options={[nReservadas > 0 || fDestaque === 'Reservadas' ? 'Reservadas' : '', nComPremio > 0 || fDestaque === 'Com prémio' ? 'Com prémio' : ''].filter(Boolean)}
+            {(nReservadas > 0 || nComPremio > 0 || nSite > 0) && (
+              <PillFilter label="Destaque" todos={TODAS} options={[nReservadas > 0 || fDestaque === 'Reservadas' ? 'Reservadas' : '', nComPremio > 0 || fDestaque === 'Com prémio' ? 'Com prémio' : '', nSite > 0 || fDestaque === 'Site por atualizar' ? 'Site por atualizar' : ''].filter(Boolean)}
                 value={fDestaque} onChange={setFDestaque} divider />
             )}
             {!isMobile && <div className="lg:ml-auto w-full lg:w-96">{pesquisaInput}</div>}
@@ -721,6 +735,7 @@ export default function DemosPage() {
             <strong className="text-foreground">{filtered.length}</strong>{filtered.length !== rows.length ? ` de ${rows.length}` : ''} {filtered.length === 1 ? 'viatura' : 'viaturas'}
             {nReservadas > 0 && <> · <span className="font-semibold text-yellow-700 dark:text-yellow-400">{nReservadas} {nReservadas === 1 ? 'reservada' : 'reservadas'}</span></>}
             {nComPremio > 0 && <> · <span className="font-semibold text-orange-600 dark:text-orange-400">{nComPremio} com prémio</span></>}
+            {nSite > 0 && <> · <span className="font-semibold text-red-600 dark:text-red-400">{nSite} com o site por atualizar</span></>}
           </p>
           <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5" role="group" aria-label="Forma de apresentação">
             {([['cartoes', 'Cartões', LayoutGrid], ['tabela', 'Tabela', Table2]] as const).map(([k, label, Icon]) => (
@@ -743,7 +758,7 @@ export default function DemosPage() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" data-testid="demos-cartoes">
           {filtered.map(r => (
             <CartaoViatura
-              key={r.chassis} vm={cartaoVM(r, capas[r.chassis])}
+              key={r.chassis} vm={cartaoVM(r, capas[r.chassis], pubs[r.chassis])}
               podeReservar={podeReservarRow(r)} reservando={reservando === r.chassis}
               onReservar={libertar => void reservar(r.chassis, libertar)}
               onAbrir={() => (podeGerirPrecos(r) ? setPrecosChassis(r.chassis) : setSelectedChassis(r.chassis))}
@@ -825,6 +840,7 @@ export default function DemosPage() {
                           title={[r.modelo, reservado ? '(em negociação)' : ''].filter(Boolean).join(' ')}
                         >
                           {destaque && <span className="text-orange-500 shrink-0 text-[11px] leading-none" title="Prémio de venda" aria-label="Com prémio de venda">★</span>}
+                          {pubs[r.chassis] && <span data-testid="site-pendente" className={`rounded px-1 py-px text-[8px] font-black text-white shrink-0 ${pubAtrasada(pubs[r.chassis]) ? 'bg-red-600' : 'bg-amber-500'}`} title="Preço alterado e ainda não confirmado no site">SITE</span>}
                           {reservado && <span className="inline-flex items-center gap-0.5 rounded bg-yellow-400 px-1 py-px text-[8px] font-black text-black shrink-0" title={`Reservada por ${r.reserva_user || '—'} até ${fmtReserva(r.reserva_expira)}`}><Lock className="h-2 w-2" aria-hidden />RESERVADA</span>}
                           {capas[r.chassis] && (
                             <img src={capas[r.chassis]} alt="" className="h-5 w-7 rounded object-cover border border-border shrink-0" loading="lazy" />
@@ -878,6 +894,9 @@ export default function DemosPage() {
           onReservar={reservar}
           onCapaChange={handleCapaChange}
           onClose={() => setSelectedChassis(null)}
+          aviso={pubs[selected.chassis] && (
+            <PublicacaoAviso pub={pubs[selected.chassis]} podeConfirmar={podeGerirPrecos(selected)} onConfirmado={handlePubConfirmada} />
+          )}
         />
       )}
 
@@ -934,6 +953,9 @@ export default function DemosPage() {
             return n;
           })}
           onAbrirCartao={() => { setPrecosChassis(null); setSelectedChassis(precosRow.chassis); }}
+          aviso={pubs[precosRow.chassis] && (
+            <PublicacaoAviso pub={pubs[precosRow.chassis]} podeConfirmar={podeGerirPrecos(precosRow)} onConfirmado={handlePubConfirmada} />
+          )}
           onArquivar={capabilities.demosGestao ? () => arquivar(precosRow.chassis) : undefined}
         />
       )}
@@ -948,7 +970,7 @@ export default function DemosPage() {
           }}
           inputs={{ ...TEMPLATE_INPUTS }}
           onClose={() => setNovaOpen(false)}
-          onCriada={row => { setRows(prev => [buildRow(row as unknown as Viatura), ...prev]); setNovaOpen(false); }}
+          onCriada={row => { setRows(prev => [buildRow(row as unknown as Viatura), ...prev]); setNovaOpen(false); void recarregarPubs(); }}
         />
       )}
     </div>
@@ -992,8 +1014,9 @@ function shareText(r: Row): string {
   return L.join('\n');
 }
 
-function ShareCard({ row, capa, canEdit, email, podeReservar, reservando, onReservar, onCapaChange, onClose }: {
+function ShareCard({ row, capa, canEdit, email, podeReservar, reservando, onReservar, onCapaChange, onClose, aviso }: {
   row: Row;
+  aviso?: ReactNode;
   podeReservar: boolean;
   reservando: boolean;
   onReservar: (chassis: string, libertar: boolean) => void;
@@ -1225,6 +1248,8 @@ function ShareCard({ row, capa, canEdit, email, podeReservar, reservando, onRese
             )}
           </div>
         </div>
+
+        {!share && aviso}
 
         {/* Meta */}
         <div className="grid grid-cols-3 gap-2 text-center">

@@ -107,6 +107,8 @@ export interface PrecosDialogProps {
   premioDisponivel?: boolean;
   /** Prémio gravado (0 = removido). */
   onPremioSaved?: (valor: number) => void;
+  /** Aviso no topo da janela (ex.: preço por publicar no site). */
+  aviso?: React.ReactNode;
 }
 
 const TECNOLOGIAS = ['ICE', 'BEV', 'PHEV', 'M'];
@@ -121,7 +123,7 @@ const IDENT_VAZIA: Ident = {
   negocio: 'VD', marca: 'BMW', tipologia: [], locais: [], iva: false, linkFotos: '',
 };
 
-export default function PrecosDialog({ veiculo, nova, editarIdent, inputs, tipo: tipoProp, onClose, onSaved, onCriada, onAbrirCartao, onArquivar, comissao, premio = 0, premioDisponivel, onPremioSaved }: PrecosDialogProps) {
+export default function PrecosDialog({ veiculo, nova, editarIdent, inputs, tipo: tipoProp, onClose, onSaved, onCriada, onAbrirCartao, onArquivar, comissao, premio = 0, premioDisponivel, onPremioSaved, aviso }: PrecosDialogProps) {
   const [premioTxt, setPremioTxt] = useState(() => (premio > 0 ? String(premio).replace('.', ',') : ''));
   const [premioSaving, setPremioSaving] = useState(false);
   const premioNum = premioTxt.trim() === '' ? 0 : Number(premioTxt.replace(/\s/g, '').replace(',', '.'));
@@ -379,6 +381,7 @@ export default function PrecosDialog({ veiculo, nova, editarIdent, inputs, tipo:
         </DialogHeader>
 
         <div className="p-4 sm:p-5 space-y-4">
+          {aviso}
           <section className="rounded-xl border border-border bg-muted/20 p-4 space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-widest">0. Identificação da viatura</h3>
             {identEditavel && cfg ? (

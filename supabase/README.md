@@ -93,6 +93,12 @@ segue a mesma lógica (`can_write_excel_file(nome)` decide por ficheiro).
   tabela `viaturas_vendidas` da Sales Force: arquivar cristaliza preço e estatísticas, move a viatura
   e regista em `historico`. A política `auth_rw_viaturas_vendidas` (qualquer autenticado lia e escrevia
   o arquivo, com custos e margens) foi substituída por `salesforce_users`.
+- **Demos — preço por publicar no site** (`20261221100000`): quando o PVP Final (`inputs.pvp_desc`)
+  de um demo muda (janela de preços, viatura nova ou sincronização da Sales Force), um trigger em
+  `viaturas` marca-o como pendente em `demos_publicacao_site` (`preco` ≠ `preco_site`). Quem gere os
+  preços (administrador, ou `demos:precos` no seu local) confirma com `demos_confirmar_publicacao`.
+  Pendências com mais de 24 h geram um aviso `@admin` (`demos_avisos_publicacao`, pg_cron de hora a
+  hora). Na instalação, os demos que já existiam ficaram como publicados ao preço desse momento.
 - **Outras aplicações no mesmo projeto:** a Caetano Sales Force partilha este
   projeto e tem as suas próprias políticas (`salesforce_users*` em `historico`,
   `viaturas`, `utilizadores`; ver `20260930141317`). As políticas somam-se (OR) e
