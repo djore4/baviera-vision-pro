@@ -119,22 +119,12 @@ describe('Painel', () => {
     expect(await abrir('sem-bizagi')).toHaveTextContent('Série 5');
   });
 
-  it('os quadrados do resumo deslocam a página, no próprio Painel, para a lista respetiva', async () => {
-    const scroll = vi.fn();
-    Element.prototype.scrollIntoView = scroll;
+  it('sem os quadrados de resumo no cabeçalho: o gráfico já os cobre', async () => {
     montar();
     await screen.findByTestId('painel');
-    expect(screen.queryByTestId('painel-detalhe')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('tile-parque'));
-    const det = await screen.findByTestId('painel-detalhe');
-    expect(det).toHaveTextContent('Viaturas em parque');
-    expect(det).toHaveTextContent('iX1');                        // a viatura em parque do AC
-    await waitFor(() => expect(scroll).toHaveBeenCalled());
-    // Outro quadrado troca a lista; o mesmo quadrado fecha-a.
-    fireEvent.click(screen.getByTestId('tile-carteira'));
-    expect(screen.getByTestId('painel-detalhe')).toHaveTextContent('Carteira por entregar');
-    fireEvent.click(screen.getByTestId('tile-carteira'));
-    expect(screen.queryByTestId('painel-detalhe')).not.toBeInTheDocument();
+    expect(screen.getByTestId('painel-grafico')).toBeInTheDocument();
+    expect(screen.queryByTestId('tile-parque')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('tile-carteira')).not.toBeInTheDocument();
   });
 
   it('numa viatura em parque sem matrícula, o passo seguinte é pedi-la por email (sem precisar do editor)', async () => {
@@ -275,6 +265,11 @@ describe('Painel', () => {
   it('agenda um lembrete pessoal e lista os já agendados', async () => {
     LEMBRETES = [{ id: 'l1', user_email: 'ana@x.pt', texto: 'Ligar ao Rui', quando: new Date(Date.now() + 3600e3).toISOString(), disparado_em: null, created_at: '' }];
     montar();
+    // Não há cartão no fundo da página: abre-se pelo botão "+ Lembrete", que conta os agendados.
+    const botao = await screen.findByTestId('painel-lembrete-botao');
+    expect(screen.queryByTestId('painel-lembretes')).not.toBeInTheDocument();
+    await waitFor(() => expect(botao).toHaveTextContent('1'));
+    fireEvent.click(botao);
     const card = await screen.findByTestId('painel-lembretes');
     expect(await within(card).findByText('Ligar ao Rui')).toBeInTheDocument();
     fireEvent.change(within(card).getByLabelText('Texto do lembrete'), { target: { value: 'Confirmar entrega X5' } });
@@ -315,6 +310,18 @@ describe('Painel', () => {
     expect(card).toHaveTextContent('X3 expirado');
     expect(card).toHaveTextContent('i4 eDrive35');
     expect(within(card).getByText('3')).toBeInTheDocument();
+  });
+
+  it('seguros pendentes: os vendedores não os veem, os chefes de vendas sim', async () => {
+    PARQUE = [{ origem: 'demos', ref: 'CH1', chassis: 'CH1', matricula: '33-CC-33', modelo: 'i4', versao: 'eDrive35', marca: 'BMW', area: 'bmw_vn' }];
+    ROLE = 'Vendedor';
+    const { unmount } = montar();
+    await screen.findByTestId('painel');
+    expect(screen.queryByTestId('alerta-seguro-pendente')).not.toBeInTheDocument();
+    unmount();
+    ROLE = 'Chefe de Vendas';
+    montar();
+    expect(await screen.findByTestId('alerta-seguro-pendente')).toHaveTextContent('i4 eDrive35');
   });
 
   it('seletor: quem tem viaturas por entregar aparece (TS) e a vista do JD inclui quem lhe reporta', async () => {

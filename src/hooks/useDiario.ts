@@ -34,6 +34,8 @@ function lerDispensadas(): Set<string> {
 /** Perfis que acompanham a equipa toda (p. ex. o Genius, responsável pelas Leads CME de todos):
  *  o Diário abre em "Toda a equipa" mesmo quando as iniciais coincidem com um comercial. */
 export const PERFIS_EQUIPA = new Set(['Genius']);
+/** Os seguros pendentes são geridos pelos chefes de vendas e pelos Genius (e pela administração), não pelos vendedores. */
+export const PERFIS_SEGUROS = new Set(['Chefe de Vendas', 'Genius']);
 
 /** Regras que não são do Genius (tarefas do vendedor/financeiro): ficam de fora da vista dele. */
 export const REGRAS_FORA_GENIUS = new Set<RegraId>(['sem-bizagi', 'financiamento-bmw']);
@@ -51,7 +53,7 @@ export function useDiario() {
   const { session } = useAuth();
   const { data, refresh } = useData();
   const { isAdmin, canView, canEdit, me, effectiveEmail, roleName, allUsers = [] } = usePermissions();
-  const veSeguros = canView('seguros');
+  const veSeguros = canView('seguros') && (isAdmin || (!!roleName && PERFIS_SEGUROS.has(roleName)));
   const email = effectiveEmail ?? session?.user.email ?? null;
   const nome = nomeCurto(me?.nome, email) || email;
   const nomeSaudacao = nomeCurto(me?.nome, email);

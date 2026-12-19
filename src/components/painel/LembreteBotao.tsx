@@ -3,6 +3,9 @@ import { AlarmClock, BellRing, Check, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import {
   apagarLembrete, atalhos, criarLembrete, listarLembretes, paraInputLocal, validarLembrete, type Lembrete,
@@ -23,8 +26,11 @@ async function temSubscricao(): Promise<boolean> {
   } catch { return false; }
 }
 
-/** Lembretes pessoais: o utilizador agenda e recebe-os por notificação à hora marcada. */
-export function LembretesCard({ email }: { email: string | null }) {
+/** Lembretes pessoais: botão "+ Lembrete" no cabeçalho do Diário que abre um pop-up para agendar
+ *  (recebe-se por notificação à hora marcada) e ver/apagar os já agendados. O número no botão
+ *  conta os lembretes por enviar. */
+export function LembreteBotao({ email }: { email: string | null }) {
+  const [open, setOpen] = useState(false);
   const [lista, setLista] = useState<Lembrete[]>([]);
   const [ativo, setAtivo] = useState(true);
   const [texto, setTexto] = useState('');
@@ -86,8 +92,21 @@ export function LembretesCard({ email }: { email: string | null }) {
   const enviados = lista.filter(l => l.disparado_em).reverse();
 
   return (
-    <section className="rounded-xl border border-border bg-card p-4 shadow-sm" data-testid="painel-lembretes">
-      <h2 className="flex items-center gap-2 text-sm font-semibold"><AlarmClock className="h-4 w-4 text-primary" /> Lembretes</h2>
+    <>
+      <Button type="button" size="sm" variant="secondary" className="h-8 gap-1.5 text-xs" onClick={() => setOpen(true)}
+        data-testid="painel-lembrete-botao">
+        <Plus className="h-3.5 w-3.5" /> Lembrete
+        {pendentes.length > 0 && (
+          <span className="rounded-full bg-primary px-1.5 text-[10px] font-semibold leading-4 text-primary-foreground"
+            aria-label={`${pendentes.length} agendado${pendentes.length !== 1 ? 's' : ''}`}>{pendentes.length}</span>
+        )}
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-md" data-testid="painel-lembretes">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><AlarmClock className="h-4 w-4 text-primary" /> Lembretes</DialogTitle>
+            <DialogDescription>Chegam-te por notificação à hora marcada.</DialogDescription>
+          </DialogHeader>
 
           <form onSubmit={guardar} className="mt-2 space-y-2">
             <Input value={texto} onChange={e => setTexto(e.target.value)} maxLength={300} placeholder="Ligar ao cliente, confirmar entrega…"
@@ -113,7 +132,7 @@ export function LembretesCard({ email }: { email: string | null }) {
           )}
 
           {(pendentes.length > 0 || enviados.length > 0) && (
-            <ul className="mt-3 divide-y divide-border/60" data-testid="lembretes-lista">
+            <ul className="mt-1 max-h-64 divide-y divide-border/60 overflow-y-auto" data-testid="lembretes-lista">
               {[...pendentes, ...enviados].map(l => {
                 const feito = !!l.disparado_em;
                 return (
@@ -135,6 +154,8 @@ export function LembretesCard({ email }: { email: string | null }) {
               })}
             </ul>
           )}
-    </section>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
