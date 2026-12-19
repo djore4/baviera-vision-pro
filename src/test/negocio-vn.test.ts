@@ -68,3 +68,18 @@ describe('ponte da carteira', () => {
     ]);
   });
 });
+
+describe('carteira no dia 1 de cada mês', () => {
+  it('reconstrói a partir do 1.º mês com data de negócio, até ao mês atual', async () => {
+    const { carteiraDia1 } = await import('@/lib/negocio-vn');
+    const recs = [
+      rec({ status: 'Carteira', mes1: '2027/02' }),                                // herdado, sempre em carteira
+      rec({ status: 'Retail', neg: d('2026-10-05'), mes1: '2026/11' }),            // entra out, sai nov
+      rec({ status: 'Carteira', neg: d('2026-11-20'), mes1: '2027/01' }),          // entra nov
+    ];
+    expect(carteiraDia1(recs, d('2026-12-15'), 12)).toEqual([
+      { mes: '2026/10', valor: 1 }, { mes: '2026/11', valor: 2 }, { mes: '2026/12', valor: 2 },
+    ]);
+    expect(carteiraDia1(recs, d('2026-12-15'), 2).map(p => p.mes)).toEqual(['2026/11', '2026/12']);
+  });
+});

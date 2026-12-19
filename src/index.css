@@ -107,6 +107,43 @@ html, body {
   font-family: 'Inter', sans-serif !important;
 }
 
+/* Tooltips dos gráficos (Recharts): o mesmo fundo e texto dos popovers em toda a app, legível nos
+ * modos dia e noite. O Recharts pinta cada linha com a cor da série (às vezes escura, ex. #334155) e
+ * algumas páginas punham o fundo do cartão: texto escuro em fundo escuro no modo noite. A cor da
+ * série passa a um quadrado antes do nome; o texto fica sempre na cor de primeiro plano. */
+.recharts-default-tooltip {
+  background-color: hsl(var(--popover)) !important;
+  border: 1px solid hsl(var(--border)) !important;
+  border-radius: 0.5rem;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.15);
+  color: hsl(var(--popover-foreground)) !important;
+  font-size: 11px;
+}
+.recharts-default-tooltip .recharts-tooltip-label {
+  color: hsl(var(--popover-foreground)) !important;
+  font-weight: 600;
+}
+.recharts-default-tooltip .recharts-tooltip-item > span {
+  color: hsl(var(--popover-foreground)) !important;
+}
+/* Realce ao passar o rato: o cinzento claro do Recharts (#ccc) encandeava no modo noite. */
+.recharts-rectangle.recharts-tooltip-cursor {
+  fill: hsl(var(--muted-foreground) / 0.15);
+}
+.recharts-curve.recharts-tooltip-cursor {
+  stroke: hsl(var(--muted-foreground) / 0.5);
+}
+.recharts-default-tooltip .recharts-tooltip-item::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: currentColor;
+  vertical-align: middle;
+}
+
 
 /* Scrollbar styling */
 ::-webkit-scrollbar {
