@@ -26,7 +26,7 @@ vi.mock('@/components/RecordEditor', () => ({ useRecordEditor: () => ({ openEdit
 vi.mock('recharts', async () => {
   const React = await import('react');
   const Stub = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
-  return { ResponsiveContainer: Stub, PieChart: Stub, Pie: Stub, Cell: Stub, Tooltip: Stub };
+  return { ResponsiveContainer: Stub, PieChart: Stub, Pie: Stub, Cell: Stub, Tooltip: Stub, BarChart: Stub, Bar: Stub, XAxis: Stub, YAxis: Stub, CartesianGrid: Stub, LabelList: Stub };
 });
 vi.mock('@/hooks/useLeadsCme', () => ({ useLeadsCme: () => null }));
 
@@ -65,14 +65,14 @@ describe('Negócio VN', () => {
     render(<NegocioPage />);
     const botao = screen.getByRole('button', { name: 'Indicadores' });
     expect(botao.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByText('Por vendedor')).toBeNull();
+    expect(screen.queryByText('Por modelo')).toBeNull();
     expect(screen.queryByText('Método de pagamento')).toBeNull();
     // A realização e a tabela de negócios continuam visíveis.
     expect(screen.getByText('Realização vs Objetivo')).toBeTruthy();
     expect(screen.getByText(/Negócios do período/)).toBeTruthy();
     abrirIndicadores();
     expect(botao.getAttribute('aria-expanded')).toBe('true');
-    ['Por vendedor', 'Por modelo', 'Método de pagamento'].forEach(t => expect(screen.getByText(t)).toBeTruthy());
+    ['Por modelo', 'Método de pagamento', 'Garantia'].forEach(t => expect(screen.getByText(t)).toBeTruthy());
   });
 
   it('barra de meses: mês atual por omissão, sem meses futuros; Shift+seta estica o período', () => {
@@ -112,6 +112,26 @@ describe('Negócio VN', () => {
     expect(screen.getByText('Estado: Matrícula')).toBeTruthy();
     fireEvent.click(screen.getByText('Limpar tudo'));
     expect(screen.getByText(/Negócios do período \(2\)/)).toBeTruthy();
+  });
+
+  it('Status por Responsável à vista (como na WIP VN), sem a frase das viaturas por entregar', () => {
+    render(<NegocioPage />);
+    expect(screen.getByText('Status por Responsável')).toBeTruthy();
+    expect(screen.queryByText(/ainda por entregar em/)).toBeNull();
+  });
+
+  it('previsões com a % do objetivo entre parênteses', () => {
+    render(<NegocioPage />);
+    // Retails: previsão 2 (n1 + n2) contra BMW 2 → 100%; BEV: 1 de 4 → 25%.
+    expect(screen.getAllByText('(100%)').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('(25%)').length).toBeGreaterThan(0);
+  });
+
+  it('contador Gar / nGar filtra a página', () => {
+    render(<NegocioPage />);
+    abrirIndicadores();
+    fireEvent.click(screen.getByTitle('Negócios garantidos'));
+    expect(screen.getByText('Garantia: GAR')).toBeTruthy();
   });
 
   it('o gráfico por vendedor usa "Retail" (e não "Entregue")', () => {

@@ -76,13 +76,14 @@ export function QuadroObjetivos({ meses, total, hoje, embutido = false }: { mese
         </div>
       )}
       <div className="overflow-x-auto">
-        <table className="w-full text-xs tabular-nums border-separate border-spacing-0">
+        {/* Largura do conteúdo, encostada à esquerda: no desktop os números ficam junto das etiquetas. */}
+        <table className="w-auto text-xs tabular-nums border-separate border-spacing-0">
           <thead>
             <tr>
               <th className="sticky left-0 z-10 bg-card" />
               {colunas.map(c => (
                 <th key={c.mes} scope="col"
-                  className={`px-2 py-1 text-right font-semibold whitespace-nowrap ${c.mes === 'total' ? 'border-l-2 border-border' : ''}`}>
+                  className={`min-w-[4.5rem] px-2 py-1 text-right font-semibold whitespace-nowrap ${c.mes === 'total' ? 'border-l-2 border-border' : ''}`}>
                   {c.mes === 'total' ? 'Total' : `${nome(c.mes)}${c.mes === hoje ? '*' : ''}`}
                 </th>
               ))}
