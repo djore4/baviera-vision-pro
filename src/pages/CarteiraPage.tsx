@@ -17,14 +17,19 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import ImportarButton from '@/components/ImportarButton';
 import { FiltrosToggle } from '@/components/FiltrosToggle';
+import { encKey, estadoLead, type EstadoLead, type LeadsPorEnc } from '@/lib/leads-cme';
 
+const COR_GKL = '#1C69D4';
+const COR_M = '#DC2626';
 const COLORS = ['#1C69D4', '#16A34A', '#DC2626', '#F59E0B', '#8B5CF6', '#EC4899', '#06B6D4', '#F97316', '#84CC16', '#6366F1'];
 const FIN_COLORS: Record<string, string> = { PP: '#1C69D4', FS: '#16A34A', Fext: '#F59E0B', Fint: '#8B5CF6' };
 
 type SortKey = 'resp' | 'neg' | 'mes1' | 'type' | 'model' | 'version' | 'cliente' | 'fin' | 'biz' | 'enc' | 'chas' | 'mat' | 'week198';
 type SortDir = 'asc' | 'desc';
 
-export default function CarteiraPage() {
+/** `emNegocio`: sub-tab Carteira do Negócio VN. Sai o método de pagamento e entra a % de BEV com
+ *  lead CME aberta; a Tipologia junta GKL e M a QoR e BEV. */
+export default function CarteiraPage({ emNegocio = false }: { emNegocio?: boolean }) {
   const { data } = useData();
   const leadsCme = useLeadsCme();
   const { openEditor, openNew, deleteRecord } = useRecordEditor();
@@ -40,6 +45,9 @@ export default function CarteiraPage() {
   const [selectedModel, setSelectedModel] = useState<string | null>(null);
   const [selectedQor, setSelectedQor] = useState<boolean | null>(null);
   const [selectedBev, setSelectedBev] = useState<boolean | null>(null);
+  const [selectedGkl, setSelectedGkl] = useState<boolean | null>(null);
+  const [selectedM, setSelectedM] = useState<boolean | null>(null);
+  const [selectedLead, setSelectedLead] = useState<EstadoLead | null>(null);
   const [selectedResps, setSelectedResps] = useState<Set<string>>(new Set());
   const [sortKey, setSortKey] = useState<SortKey>('mes1');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
@@ -59,8 +67,17 @@ export default function CarteiraPage() {
     if (selectedModel) result = result.filter(r => r.model === selectedModel);
     if (selectedQor !== null) result = result.filter(r => (r.qor === 1) === selectedQor);
     if (selectedBev !== null) result = result.filter(r => (r.bev === 1) === selectedBev);
+    if (selectedGkl !== null) result = result.filter(r => (r.gkl === 1) === selectedGkl);
+    if (selectedM !== null) result = result.filter(r => (r.mPerf === 1) === selectedM);
     return result;
-  }, [baseRecords, selectedResps, selectedFin, selectedModel, selectedQor, selectedBev]);
+  }, [baseRecords, selectedResps, selectedFin, selectedModel, selectedQor, selectedBev, selectedGkl, selectedM]);
+
+  // Estado da lead CME de cada BEV (só no Negócio VN); o filtro por estado fica de fora do gráfico,
+  // para o gráfico mostrar sempre a fotografia toda.
+  const estadoDe = useCallback((r: (typeof baseRecords)[number]) => estadoLead(r, leadsCme?.get(encKey(r.enc)), new Date()), [leadsCme]);
+  const filteredTabela = useMemo(
+    () => (selectedLead ? filtered.filter(r => r.bev === 1 && estadoDe(r) === selectedLead) : filtered),
+    [filtered, selectedLead, estadoDe]);
 
   const { respChartData, resps } = useMemo(() => {
     const respSet = new Set(baseRecords.map(r => r.resp).filter(Boolean));
@@ -80,12 +97,14 @@ export default function CarteiraPage() {
   }, [filtered, baseRecords]);
 
   const tipoChartData = useMemo(() => {
-    const monthMap: Record<string, { month: string; QoR: number; BEV: number }> = {};
+    const monthMap: Record<string, { month: string; QoR: number; BEV: number; GKL: number; M: number }> = {};
     filtered.forEach(r => {
       if (!r.mes1) return;
-      if (!monthMap[r.mes1]) monthMap[r.mes1] = { month: r.mes1, QoR: 0, BEV: 0 };
+      if (!monthMap[r.mes1]) monthMap[r.mes1] = { month: r.mes1, QoR: 0, BEV: 0, GKL: 0, M: 0 };
       if (r.qor === 1) monthMap[r.mes1].QoR++;
       if (r.bev === 1) monthMap[r.mes1].BEV++;
+      if (r.gkl === 1) monthMap[r.mes1].GKL++;
+      if (r.mPerf === 1) monthMap[r.mes1].M++;
     });
     return Object.values(monthMap).sort((a, b) => a.month.localeCompare(b.month));
   }, [filtered]);
@@ -93,6 +112,9 @@ export default function CarteiraPage() {
   const totalCarteira = filtered.length;
   const qorCount = useMemo(() => filtered.filter(r => r.qor === 1).length, [filtered]);
   const bevCount = useMemo(() => filtered.filter(r => r.bev === 1).length, [filtered]);
+  const gklCount = useMemo(() => filtered.filter(r => r.gkl === 1).length, [filtered]);
+  const mCount = useMemo(() => filtered.filter(r => r.mPerf === 1).length, [filtered]);
+  const bevEstados = useMemo(() => filtered.filter(r => r.bev === 1).map(estadoDe), [filtered, estadoDe]);
 
   const finData = useMemo(() => {
     const map: Record<string, number> = {};
@@ -120,7 +142,7 @@ export default function CarteiraPage() {
     [resps, respChartData]);
 
   const tableData = useMemo(() => {
-    let rows = [...filtered];
+    let rows = [...filteredTabela];
     if (searchTerm) {
       const term = searchTerm.toLowerCase();
       rows = rows.filter(r =>
@@ -138,7 +160,7 @@ export default function CarteiraPage() {
       return sortDir === 'asc' ? cmp : -cmp;
     });
     return rows;
-  }, [filtered, sortKey, sortDir, searchTerm]);
+  }, [filteredTabela, sortKey, sortDir, searchTerm]);
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) setSortDir(prev => prev === 'asc' ? 'desc' : 'asc');
@@ -173,6 +195,9 @@ export default function CarteiraPage() {
   const handleModelClick = useCallback((name: string) => { toggle(setSelectedModel, name, null as string | null); }, []);
   const handleQorClick = useCallback(() => { setSelectedQor(prev => prev === true ? null : true); }, []);
   const handleBevClick = useCallback(() => { setSelectedBev(prev => prev === true ? null : true); }, []);
+  const handleGklClick = useCallback(() => { setSelectedGkl(prev => prev === true ? null : true); }, []);
+  const handleMClick = useCallback(() => { setSelectedM(prev => prev === true ? null : true); }, []);
+  const handleLeadClick = useCallback((e: EstadoLead) => { setSelectedLead(prev => prev === e ? null : e); }, []);
 
   const exportCSV = useCallback(() => {
     const headers = ['RESP', 'D.Fecho', 'Mes1', 'Tipo', 'Modelo', 'Versão', 'Cliente', 'Fin', 'Bizagi', 'Encomenda', 'Chassis', 'Matrícula', '198'];
@@ -193,8 +218,9 @@ export default function CarteiraPage() {
   ];
 
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
-  const nFiltros = (selectedResps.size > 0 ? 1 : 0) + (selectedFin ? 1 : 0) + (selectedModel ? 1 : 0) + (selectedQor !== null ? 1 : 0) + (selectedBev !== null ? 1 : 0);
-  const hasFilters = selectedResps.size > 0 || !!selectedFin || !!selectedModel || selectedQor !== null || selectedBev !== null;
+  const nFiltros = (selectedResps.size > 0 ? 1 : 0) + (selectedFin ? 1 : 0) + (selectedModel ? 1 : 0) + (selectedQor !== null ? 1 : 0) + (selectedBev !== null ? 1 : 0)
+    + (selectedGkl !== null ? 1 : 0) + (selectedM !== null ? 1 : 0) + (selectedLead ? 1 : 0);
+  const hasFilters = nFiltros > 0;
 
   const clearFilter = (type: string) => {
     if (type === 'resp') setSelectedResps(new Set());
@@ -202,6 +228,9 @@ export default function CarteiraPage() {
     if (type === 'model') setSelectedModel(null);
     if (type === 'qor') setSelectedQor(null);
     if (type === 'bev') setSelectedBev(null);
+    if (type === 'gkl') setSelectedGkl(null);
+    if (type === 'm') setSelectedM(null);
+    if (type === 'lead') setSelectedLead(null);
   };
 
   const HorizontalBarList = ({ data: items, colorMap, selected, onClick }: {
@@ -256,6 +285,9 @@ export default function CarteiraPage() {
             {selectedModel && <Badge variant="secondary" className="text-[10px] cursor-pointer" onClick={() => clearFilter('model')}>{selectedModel} x</Badge>}
             {selectedQor !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer" onClick={() => clearFilter('qor')}>QoR x</Badge>}
             {selectedBev !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer" onClick={() => clearFilter('bev')}>BEV x</Badge>}
+            {selectedGkl !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer" onClick={() => clearFilter('gkl')}>GKL x</Badge>}
+            {selectedM !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer" onClick={() => clearFilter('m')}>M x</Badge>}
+            {selectedLead && <Badge variant="secondary" className="text-[10px] cursor-pointer" onClick={() => clearFilter('lead')}>Lead CME: {LEAD_SEG.find(l => l.e === selectedLead)?.label} x</Badge>}
           </div>
         </div>
       )}
@@ -300,6 +332,8 @@ export default function CarteiraPage() {
               <div className="flex gap-2 text-[10px]">
                 <span className="font-semibold" style={{ color: '#F59E0B' }}>{qorCount} QoR</span>
                 <span className="font-semibold" style={{ color: '#16A34A' }}>{bevCount} BEV</span>
+                {emNegocio && <span className="font-semibold" style={{ color: COR_GKL }}>{gklCount} GKL</span>}
+                {emNegocio && <span className="font-semibold" style={{ color: COR_M }}>{mCount} M</span>}
               </div>
             </div>
             <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
@@ -312,19 +346,32 @@ export default function CarteiraPage() {
                   onClick={(e: any) => {
                     if (e?.dataKey === 'QoR' || e?.value === 'QoR') handleQorClick();
                     if (e?.dataKey === 'BEV' || e?.value === 'BEV') handleBevClick();
+                    if (e?.dataKey === 'GKL' || e?.value === 'GKL') handleGklClick();
+                    if (e?.dataKey === 'M' || e?.value === 'M') handleMClick();
                   }}
-                  formatter={(value: string) => (
-                    <span style={{
-                      opacity: (value === 'QoR' && selectedQor === null && selectedBev !== null) || (value === 'BEV' && selectedBev === null && selectedQor !== null) ? 0.3 : 1,
-                      fontWeight: (value === 'QoR' && selectedQor !== null) || (value === 'BEV' && selectedBev !== null) ? 'bold' : 'normal',
-                    }}>{value}</span>
-                  )} />
+                  formatter={(value: string) => {
+                    const sel: Record<string, boolean | null> = { QoR: selectedQor, BEV: selectedBev, GKL: selectedGkl, M: selectedM };
+                    const algum = Object.values(sel).some(v => v !== null);
+                    return (
+                      <span style={{ opacity: algum && sel[value] === null ? 0.3 : 1, fontWeight: sel[value] !== null ? 'bold' : 'normal' }}>{value}</span>
+                    );
+                  }} />
                 <Bar dataKey="QoR" fill="#F59E0B" stackId="a" cursor="pointer" onClick={handleQorClick} opacity={selectedQor === false ? 0.2 : 1}>
                   <LabelList dataKey="QoR" position="inside" fontSize={8} fill="white" formatter={(v: number) => v > 0 ? v : ''} />
                 </Bar>
                 <Bar dataKey="BEV" fill="#16A34A" stackId="a" cursor="pointer" onClick={handleBevClick} opacity={selectedBev === false ? 0.2 : 1}>
                   <LabelList dataKey="BEV" position="inside" fontSize={8} fill="white" formatter={(v: number) => v > 0 ? v : ''} />
                 </Bar>
+                {emNegocio && (
+                  <Bar dataKey="GKL" fill={COR_GKL} stackId="a" cursor="pointer" onClick={handleGklClick}>
+                    <LabelList dataKey="GKL" position="inside" fontSize={8} fill="white" formatter={(v: number) => v > 0 ? v : ''} />
+                  </Bar>
+                )}
+                {emNegocio && (
+                  <Bar dataKey="M" fill={COR_M} stackId="a" cursor="pointer" onClick={handleMClick}>
+                    <LabelList dataKey="M" position="inside" fontSize={8} fill="white" formatter={(v: number) => v > 0 ? v : ''} />
+                  </Bar>
+                )}
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -341,6 +388,9 @@ export default function CarteiraPage() {
             </div>
           </div>
 
+          {emNegocio ? (
+            <LeadCmeCard estados={bevEstados} leads={leadsCme} selected={selectedLead} onClick={handleLeadClick} />
+          ) : (
           <div className="bg-card border border-border rounded-lg p-2">
             <h3 className="text-[11px] font-semibold text-muted-foreground uppercase mb-1">Método de Pagamento</h3>
             <div className="flex items-center gap-2">
@@ -375,6 +425,7 @@ export default function CarteiraPage() {
               </div>
             </div>
           </div>
+          )}
           </div>
 
           <div className="bg-card border border-border rounded-lg p-2 flex-1 flex flex-col min-h-0">
@@ -462,6 +513,74 @@ export default function CarteiraPage() {
           </table>
         </div>
       </div>
+    </div>
+  );
+}
+
+/* Segmentos da lead CME dos BEV em carteira: aberta e, por abrir, do mais ao menos urgente. */
+const LEAD_SEG: { e: EstadoLead; label: string; cor: string }[] = [
+  { e: 'aberta', label: 'Aberta', cor: '#16A34A' },
+  { e: 'atrasada', label: 'Atrasada', cor: '#DC2626' },
+  { e: 'abrir', label: 'Abrir agora', cor: '#F59E0B' },
+  { e: 'aguarda', label: 'Ainda cedo', cor: '#0EA5E9' },
+  { e: 'sem-previsao', label: 'Sem previsão', cor: '#94A3B8' },
+];
+
+/** % de BEV em carteira com lead CME aberta (imagem macro); clicar num estado filtra a tabela. */
+function LeadCmeCard({ estados, leads, selected, onClick }: {
+  estados: EstadoLead[]; leads: LeadsPorEnc | null; selected: EstadoLead | null; onClick: (e: EstadoLead) => void;
+}) {
+  const total = estados.length;
+  const n = (e: EstadoLead) => estados.filter(x => x === e).length;
+  const abertas = n('aberta');
+  const pct = total ? Math.round((abertas / total) * 100) : 0;
+  const dados = LEAD_SEG.map(s => ({ ...s, value: n(s.e) })).filter(s => s.value > 0);
+  const dim = (e: EstadoLead) => !!selected && selected !== e;
+  return (
+    <div className="bg-card border border-border rounded-lg p-2">
+      <h3 className="text-[11px] font-semibold text-muted-foreground uppercase mb-1">BEV com lead CME aberta</h3>
+      {leads === null ? (
+        <p className="py-6 text-center text-[11px] text-muted-foreground">A carregar as leads CME…</p>
+      ) : total === 0 ? (
+        <p className="py-6 text-center text-[11px] text-muted-foreground">Sem BEV na carteira (com os filtros escolhidos).</p>
+      ) : (
+        <div className="flex items-center gap-2">
+          <div className="relative w-1/2" style={{ height: 120 }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Tooltip formatter={(value: number, name) => [`${value} (${Math.round((Number(value) / total) * 100)}%)`, name]}
+                  contentStyle={{ fontSize: 11, background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))' }} />
+                <Pie data={dados} dataKey="value" nameKey="label" innerRadius={36} outerRadius={52} stroke="hsl(var(--background))" strokeWidth={1.5}
+                  cursor="pointer" onClick={(d: { e?: EstadoLead }) => d?.e && onClick(d.e)}>
+                  {dados.map(d => <Cell key={d.e} fill={d.cor} opacity={dim(d.e) ? 0.3 : 1} />)}
+                </Pie>
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+              <span className="text-xl font-extrabold leading-none tabular-nums" style={{ color: pct >= 80 ? '#16A34A' : pct >= 50 ? '#F59E0B' : '#DC2626' }}>{pct}%</span>
+              <span className="text-[9px] text-muted-foreground">abertas</span>
+            </div>
+          </div>
+          <div className="space-y-1 flex-1">
+            {LEAD_SEG.map(s => {
+              const v = n(s.e);
+              if (v === 0) return null;
+              return (
+                <button key={s.e} type="button" onClick={() => onClick(s.e)} aria-pressed={selected === s.e}
+                  className="flex w-full items-center gap-2 rounded px-0.5 hover:bg-muted/60" style={{ opacity: dim(s.e) ? 0.3 : 1 }}>
+                  <span className="w-2 h-2 rounded-sm flex-shrink-0" style={{ backgroundColor: s.cor }} />
+                  <span className={`text-[10px] flex-1 text-left ${selected === s.e ? 'font-bold' : 'font-medium'}`}>{s.label}</span>
+                  <span className="text-[10px] font-semibold w-6 text-right tabular-nums">{v}</span>
+                </button>
+              );
+            })}
+            <div className="border-t border-border pt-1 mt-1 flex items-center justify-between px-0.5">
+              <span className="text-[10px] font-semibold">BEV em carteira</span>
+              <span className="text-[10px] font-bold tabular-nums">{abertas}/{total}</span>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

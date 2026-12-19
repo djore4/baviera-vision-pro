@@ -17,6 +17,9 @@ export interface ControlRecord {
   xev: number;
   bev: number;
   mPerf: number;
+  /** MPA e GKL (classificação; opcionais nos registos antigos/testes). */
+  mpa?: number;
+  gkl?: number;
   csc: number;
   ret: number;
   fin: string;

@@ -11,7 +11,10 @@ import { ExtraFilters, ExtraFilterChips, isParked, type ExtraFiltersState, type 
 import { formatDate } from '@/lib/viaturas';
 import { toLocalIsoDay } from '@/lib/utils';
 import { RowDeleteButton } from '@/components/RowDeleteButton';
-import { ArrowUpDown, ArrowUp, ArrowDown, Search, Download, Plus } from 'lucide-react';
+import { ArrowUpDown, ArrowUp, ArrowDown, Search, Download, Plus, SlidersHorizontal } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { BarraMeses } from '@/components/negocio/BarraMeses';
+import { usePeriodoNegocio } from '@/lib/periodo-meses';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -27,8 +30,21 @@ const FIN_COLORS: Record<string, string> = { PP: '#1C69D4', FS: '#16A34A', Fext:
 type SortKey = 'neg' | 'mes1' | 'resp' | 'type' | 'model' | 'version' | 'cliente' | 'fin' | 'biz' | 'enc' | 'chas' | 'mat' | 'dmat' | 'date298' | 'dfat';
 type SortDir = 'asc' | 'desc';
 
-export default function ProducaoPage() {
-  const { data, filter } = useData();
+/** `emNegocio`: sub-tab Produção do Negócio VN. O período vem da barra de meses (partilhada com as
+ *  Entregas) em vez do filtro global, os outros filtros ficam num botão ao lado, o "Novo negócio"
+ *  sobe para o topo e sai o gráfico do método de pagamento. */
+export default function ProducaoPage({ emNegocio = false }: { emNegocio?: boolean }) {
+  const { data, filter: filtroGlobal } = useData();
+  const agora = new Date();
+  const [faixa, setFaixa] = usePeriodoNegocio(agora);
+  const filter = useMemo(() => (emNegocio
+    ? { years: [faixa.ano], quarters: [], months: Array.from({ length: faixa.ate - faixa.de + 1 }, (_, i) => faixa.ano * 100 + faixa.de + i) }
+    : filtroGlobal), [emNegocio, faixa.ano, faixa.de, faixa.ate, filtroGlobal]);
+  const anoMin = useMemo(() => {
+    const anos = (data?.control ?? []).map(r => r.neg?.getFullYear()).filter((y): y is number => !!y);
+    return anos.length ? Math.min(...anos) : agora.getFullYear();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
   const { openEditor, openNew, deleteRecord } = useRecordEditor();
   // Espelha a política RLS de control_records: escreve quem edita Dados ou Database.
   const { canEdit } = usePermissions();
@@ -317,11 +333,44 @@ export default function ProducaoPage() {
 
   return (
     <div className="space-y-3 animate-fade-in">
-      <FiltrosToggle open={filtrosAbertos} onToggle={() => setFiltrosAbertos(o => !o)} count={activeFilters.length} />
+      {emNegocio ? (
+        <>
+          <BarraMeses valor={faixa} onChange={setFaixa} hoje={agora} anoMin={anoMin} acoes={
+            <>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" size="sm" className="h-9 gap-1.5">
+                    <SlidersHorizontal className="h-4 w-4" />Filtros
+                    {activeFilters.length > 0 && <span className="rounded-full bg-primary px-1.5 text-[10px] font-semibold leading-4 text-primary-foreground">{activeFilters.length}</span>}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-72">
+                  <ExtraFilters s={extra} parkCount={parkCount} />
+                </PopoverContent>
+              </Popover>
+              {canEditRecords && (
+                <Button size="sm" className="h-9 gap-1.5 px-4 font-semibold shadow-sm" onClick={novoNegocio}>
+                  <Plus className="h-4 w-4" />Novo negócio
+                </Button>
+              )}
+            </>
+          } />
+          {activeFilters.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] text-muted-foreground font-medium">Filtros ativos:</span>
+              {selectedResp && <Badge variant="secondary" className="text-[10px] cursor-pointer" onClick={() => clearFilter('resp')}>{selectedResp} x</Badge>}
+              {selectedModel && <Badge variant="secondary" className="text-[10px] cursor-pointer" onClick={() => clearFilter('model')}>{selectedModel} x</Badge>}
+              <ExtraFilterChips s={extra} className="text-[10px] cursor-pointer" />
+            </div>
+          )}
+        </>
+      ) : (
+        <FiltrosToggle open={filtrosAbertos} onToggle={() => setFiltrosAbertos(o => !o)} count={activeFilters.length} />
+      )}
       <div className="flex flex-col lg:flex-row gap-3">
 
         {/* Left column (filtros escondidos por omissão) */}
-        {filtrosAbertos && <div className="w-full lg:w-44 flex-shrink-0 space-y-2">
+        {!emNegocio && filtrosAbertos && <div className="w-full lg:w-44 flex-shrink-0 space-y-2">
           <PeriodFilter>
             <div className="border-t border-border pt-3">
               <ExtraFilters s={extra} parkCount={parkCount} />
@@ -434,7 +483,7 @@ export default function ProducaoPage() {
 
           {isMobile && (
             <div className="order-4 xl:order-none">
-              <DetailTableBlock tableData={tableData} tableColumns={tableColumns} searchTerm={searchTerm} setSearchTerm={setSearchTerm} toggleSort={toggleSort} SortIcon={SortIcon} exportCSV={exportCSV} openEditor={canEditRecords ? openEditor : undefined} onNew={canEditRecords ? novoNegocio : undefined} onDelete={canEditRecords ? deleteRecord : undefined} />
+              <DetailTableBlock tableData={tableData} tableColumns={tableColumns} searchTerm={searchTerm} setSearchTerm={setSearchTerm} toggleSort={toggleSort} SortIcon={SortIcon} exportCSV={exportCSV} openEditor={canEditRecords ? openEditor : undefined} onNew={canEditRecords && !emNegocio ? novoNegocio : undefined} onDelete={canEditRecords ? deleteRecord : undefined} />
             </div>
           )}
 
@@ -442,7 +491,7 @@ export default function ProducaoPage() {
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-2 xl:items-stretch">
 
             {/* Análise — dropdown */}
-            <div className="xl:col-span-5 bg-card border border-border rounded-lg p-2">
+            <div className={`${emNegocio ? 'xl:col-span-10' : 'xl:col-span-5'} bg-card border border-border rounded-lg p-2`}>
               <div className="flex items-center justify-between mb-2">
                 <h3 className="text-[11px] font-semibold text-muted-foreground uppercase">Mix Modelos</h3>
               </div>
@@ -451,8 +500,8 @@ export default function ProducaoPage() {
               </div>
             </div>
 
-            {/* Método de Pagamento */}
-            <div className="xl:col-span-5 bg-card border border-border rounded-lg p-2">
+            {/* Método de Pagamento (não aparece no Negócio VN) */}
+            {!emNegocio && <div className="xl:col-span-5 bg-card border border-border rounded-lg p-2">
               <h3 className="text-[11px] font-semibold text-muted-foreground uppercase mb-1">Método de Pagamento</h3>
               <div className="flex items-center gap-2">
                 <ResponsiveContainer width="50%" height={Math.max(100, finData.length * 28 + 20)}>
@@ -485,7 +534,7 @@ export default function ProducaoPage() {
                   </div>
                 </div>
               </div>
-            </div>
+            </div>}
 
             {/* QoR + BEV + M */}
             <div className="xl:col-span-2 grid grid-cols-3 gap-2 xl:flex xl:flex-col">
@@ -496,7 +545,7 @@ export default function ProducaoPage() {
           </div>
 
           {!isMobile && (
-            <DetailTableBlock tableData={tableData} tableColumns={tableColumns} searchTerm={searchTerm} setSearchTerm={setSearchTerm} toggleSort={toggleSort} SortIcon={SortIcon} exportCSV={exportCSV} openEditor={canEditRecords ? openEditor : undefined} onNew={canEditRecords ? novoNegocio : undefined} onDelete={canEditRecords ? deleteRecord : undefined} />
+            <DetailTableBlock tableData={tableData} tableColumns={tableColumns} searchTerm={searchTerm} setSearchTerm={setSearchTerm} toggleSort={toggleSort} SortIcon={SortIcon} exportCSV={exportCSV} openEditor={canEditRecords ? openEditor : undefined} onNew={canEditRecords && !emNegocio ? novoNegocio : undefined} onDelete={canEditRecords ? deleteRecord : undefined} />
           )}
         </div>
       </div>
