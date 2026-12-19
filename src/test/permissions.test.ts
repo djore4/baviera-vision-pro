@@ -152,3 +152,21 @@ describe('Agenda como vista do tab Demos', () => {
     expect(PERMISSION_TABS.some(t => t.key === 'agenda')).toBe(true); // continua na matriz
   });
 });
+
+describe('Negócios substitui WIP, Produção e Carteira', () => {
+  it('o Negócios está aberto (não é só de admin) e vem logo a seguir ao Diário, antes do Funil', () => {
+    const negocio = TABS.find(t => t.key === 'negocio');
+    expect(negocio?.label).toBe('Negócios');
+    expect(negocio?.adminOnly).toBeFalsy();
+    expect(PERMISSION_TABS.some(t => t.key === 'negocio')).toBe(true);
+    const vn = TABS.filter(t => t.area === 'vn' && !ARCHIVED_TAB_KEYS.includes(t.key)).map(t => t.key);
+    expect(vn.slice(0, 3)).toEqual(['painel', 'negocio', 'funil']);
+  });
+
+  it('WIP, Produção e Carteira ficam no Arquivo e fora da matriz', () => {
+    for (const k of ['retails', 'producao', 'carteira']) {
+      expect(ARCHIVED_TAB_KEYS).toContain(k);
+      expect(PERMISSION_TABS.some(t => t.key === k)).toBe(false);
+    }
+  });
+});

@@ -13,7 +13,7 @@ import { RolesPanel } from '@/components/users/RolesPanel';
 
 const roles: AppRole[] = [
   { name: 'Comercial', is_admin: false,
-    permissions_matriz: { Aveiro: { 'BMW VN': { retails: 'view', funil: 'edit' }, _: { retails: 'view' } }, Porto: { 'BMW VN': { funil: 'view' } } } },
+    permissions_matriz: { Aveiro: { 'BMW VN': { negocio: 'view', funil: 'edit' }, _: { negocio: 'view' } }, Porto: { 'BMW VN': { funil: 'view' } } } },
   { name: 'Lavador', is_admin: false, permissions_matriz: { Aveiro: { _: { lavagem: 'view', 'lavagem:iniciar': 'edit' } } } },
   { name: 'Chefe', is_admin: true },
 ];
@@ -33,33 +33,33 @@ describe('Matriz de um perfil: Local → Equipa → Tabs', () => {
     expect(screen.getByRole('combobox', { name: 'Perfil' })).toHaveTextContent('Comercial');
     for (const l of ['Maia', 'Porto', 'Gaia', 'Feira', 'Aveiro', 'Sem local']) expect(screen.getAllByRole('columnheader', { name: l }).length, l).toBeGreaterThan(0);
     expect(screen.getAllByRole('columnheader', { name: 'VN' })).toHaveLength(6);   // as equipas repetem-se dentro de cada local
-    expect(cel('WIP', 'Aveiro', 'BMW VN')).toHaveAccessibleName(/Consulta/);
-    expect(cel('WIP', 'Aveiro', 'Sem equipa')).toHaveAccessibleName(/Consulta/);
-    expect(cel('WIP', 'Porto', 'BMW VN')).toHaveAccessibleName(/Sem acesso/);
+    expect(cel('Negócios', 'Aveiro', 'BMW VN')).toHaveAccessibleName(/Consulta/);
+    expect(cel('Negócios', 'Aveiro', 'Sem equipa')).toHaveAccessibleName(/Consulta/);
+    expect(cel('Negócios', 'Porto', 'BMW VN')).toHaveAccessibleName(/Sem acesso/);
     expect(cel('Funil', 'Porto', 'BMW VN')).toHaveAccessibleName(/Consulta/);
   });
 
   it('o clique percorre sem acesso → consulta → edição → sem acesso numa só célula', () => {
     montar();
-    for (const n of ['Consulta', 'Edição', 'Sem acesso']) { fireEvent.click(cel('Produção', 'Gaia', 'BMW VU')); expect(cel('Produção', 'Gaia', 'BMW VU')).toHaveAccessibleName(new RegExp(n)); }
-    expect(cel('Produção', 'Gaia', 'BMW VN')).toHaveAccessibleName(/Sem acesso/);   // as outras não mexem
+    for (const n of ['Consulta', 'Edição', 'Sem acesso']) { fireEvent.click(cel('Ficha Margem', 'Gaia', 'BMW VU')); expect(cel('Ficha Margem', 'Gaia', 'BMW VU')).toHaveAccessibleName(new RegExp(n)); }
+    expect(cel('Ficha Margem', 'Gaia', 'BMW VN')).toHaveAccessibleName(/Sem acesso/);   // as outras não mexem
   });
 
   it('grava a matriz inteira do perfil só com o que mudou', async () => {
     montar();
-    fireEvent.click(cel('Produção', 'Gaia', 'BMW VU'));            // → consulta
+    fireEvent.click(cel('Ficha Margem', 'Gaia', 'BMW VU'));            // → consulta
     fireEvent.click(screen.getByRole('button', { name: /Guardar/ }));
     await waitFor(() => expect(saveRoleMatriz).toHaveBeenCalledTimes(1));
     const [nome, m] = saveRoleMatriz.mock.calls[0];
     expect(nome).toBe('Comercial');
-    expect(m).toEqual({ Aveiro: { 'BMW VN': { retails: 'view', funil: 'edit' }, _: { retails: 'view' } }, Porto: { 'BMW VN': { funil: 'view' } }, Gaia: { 'BMW VU': { producao: 'view' } } });
+    expect(m).toEqual({ Aveiro: { 'BMW VN': { negocio: 'view', funil: 'edit' }, _: { negocio: 'view' } }, Porto: { 'BMW VN': { funil: 'view' } }, Gaia: { 'BMW VU': { 'ficha-margem': 'view' } } });
   });
 
   it('clicar no nome do tab aplica o próximo nível a toda a linha', () => {
     montar();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Carteira' })[0]);
-    expect(cel('Carteira', 'Maia', 'APV')).toHaveAccessibleName(/Consulta/);
-    expect(cel('Carteira', 'Sem local', 'Sem equipa')).toHaveAccessibleName(/Consulta/);
+    fireEvent.click(screen.getAllByRole('button', { name: 'End-of-Term' })[0]);
+    expect(cel('End-of-Term', 'Maia', 'APV')).toHaveAccessibleName(/Consulta/);
+    expect(cel('End-of-Term', 'Sem local', 'Sem equipa')).toHaveAccessibleName(/Consulta/);
   });
 
   it('"Copiar local" leva as equipas de um local para outro', () => {
@@ -68,15 +68,15 @@ describe('Matriz de um perfil: Local → Equipa → Tabs', () => {
     fireEvent.click(screen.getByRole('combobox', { name: 'Copiar para o local' })); fireEvent.click(screen.getByRole('option', { name: 'Maia' }));
     fireEvent.click(screen.getByRole('button', { name: 'Copiar' }));
     expect(cel('Funil', 'Maia', 'BMW VN')).toHaveAccessibleName(/Edição/);
-    expect(cel('WIP', 'Maia', 'Sem equipa')).toHaveAccessibleName(/Consulta/);
+    expect(cel('Negócios', 'Maia', 'Sem equipa')).toHaveAccessibleName(/Consulta/);
   });
 
   it('"Só colunas com contas" mostra apenas as combinações local/equipa que têm contas do perfil', () => {
     montar();
     fireEvent.click(screen.getByRole('checkbox', { name: /Só colunas com contas/ }));
-    expect(screen.queryByRole('button', { name: /^WIP · Aveiro · BMW VN:/ })).toBeNull();
-    expect(cel('WIP', 'Porto', 'BMW VN')).toBeTruthy();
-    expect(cel('WIP', 'Sem local', 'Sem equipa')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Negócios · Aveiro · BMW VN:/ })).toBeNull();
+    expect(cel('Negócios', 'Porto', 'BMW VN')).toBeTruthy();
+    expect(cel('Negócios', 'Sem local', 'Sem equipa')).toBeTruthy();
   });
 
   it('as permissões finas só aparecem com o interruptor ligado', () => {

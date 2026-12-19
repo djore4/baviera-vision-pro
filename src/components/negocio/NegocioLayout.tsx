@@ -12,16 +12,16 @@ export type SubTabNegocio = 'entregas' | 'producao' | 'carteira';
 
 const ITENS: { key: SubTabNegocio; label: string; Icone: LucideIcon; descricao?: string }[] = [
   { key: 'entregas', label: 'Entregas', Icone: Truck },
-  { key: 'producao', label: 'Produção', Icone: Factory, descricao: 'Negócios fechados no período (data de negócio), por responsável e contra o objetivo.' },
-  { key: 'carteira', label: 'Carteira', Icone: Briefcase, descricao: 'Negócios fechados e ainda por entregar, hoje, pelo mês de entrega.' },
+  { key: 'producao', label: 'Produção', Icone: Factory },
+  { key: 'carteira', label: 'Carteira', Icone: Briefcase },
 ];
 
 export function NegocioLayout({ atual, children }: { atual: SubTabNegocio; children: ReactNode }) {
   const itens = ITENS.map(({ key, label, Icone }) => ({ key, label, Icone, to: `/negocio/${key}` }));
   return (
     <div className="space-y-3">
-      <SubTabsHeader titulo="Negócio VN"
-        nav={<SubTabsNav label="Negócio VN" itens={itens} atual={atual} />}
+      <SubTabsHeader titulo="Negócios"
+        nav={<SubTabsNav label="Negócios" itens={itens} atual={atual} />}
         descricao={ITENS.find(i => i.key === atual)?.descricao} />
       <div>{children}</div>
     </div>
