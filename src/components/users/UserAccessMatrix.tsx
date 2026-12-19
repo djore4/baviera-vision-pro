@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AREAS, PERMISSION_TABS, SUB_PERMISSIONS, type AccessLevel, type AppRole, type AppUser } from '@/lib/permissions';
+import { AREAS, KAIZEN, isKaizenTab, PERMISSION_TABS, SUB_PERMISSIONS, type AccessLevel, type AppRole, type AppUser } from '@/lib/permissions';
 import { acessoEfetivo } from '@/lib/role-matrix';
 import { locaisDoPerfil } from '@/lib/locations';
 import { usePermissions } from '@/contexts/PermissionsContext';
@@ -28,7 +28,7 @@ export function UserAccessMatrix({ user, roles }: { user: AppUser; roles: AppRol
     return AREAS.map(area => ({
       area,
       linhas: PERMISSION_TABS.filter(t => t.area === area.key).flatMap(t => [
-        { key: t.key, label: t.label, fina: false, ...acessoEfetivo(role, locais, t.key, opts) },
+        { key: t.key, label: isKaizenTab(t.key) ? `${KAIZEN.label} · ${t.label}` : t.label, fina: false, ...acessoEfetivo(role, locais, t.key, opts) },
         ...SUB_PERMISSIONS.filter(sp => sp.parent === t.key && capabilities[sp.capability])
           .map(sp => ({ key: sp.key, label: sp.label, fina: true, ...acessoEfetivo(role, locais, sp.key, opts) })),
       ]).filter(l => todos || l.nivel !== 'none'),

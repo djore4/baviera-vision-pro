@@ -1,5 +1,5 @@
 import { Fragment, useMemo } from 'react';
-import { PERMISSION_TABS, AREAS, SUB_PERMISSIONS, EQUIPAS_DA_MATRIZ, SEM_EQUIPA, SEM_LOCAL, type AccessLevel, type AppCapabilities, type AppUser, type Matriz } from '@/lib/permissions';
+import { PERMISSION_TABS, AREAS, KAIZEN, isKaizenTab, SUB_PERMISSIONS, EQUIPAS_DA_MATRIZ, SEM_EQUIPA, SEM_LOCAL, type AccessLevel, type AppCapabilities, type AppUser, type Matriz } from '@/lib/permissions';
 import { locaisDoGrupo, locaisDoPerfil } from '@/lib/locations';
 import { nivelDe, proximoNivel } from '@/lib/matriz';
 import { cn } from '@/lib/utils';
@@ -57,11 +57,15 @@ export function MatrizPerfil({ perfil, matriz, users, finas, capabilities, onCel
 
   if (grupos.length === 0) return <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Este perfil ainda não tem contas. Desliga "Só colunas com contas" para o configurar.</div>;
 
-  const linha = (key: string, rotulo: string, fina: boolean) => (
+  /* fina = permissão dentro de um tab (↳); filho = tab que na barra lateral vive dentro de outro item
+   * (sub-tabs do Kaizen, Agenda dentro das Demos), indentado sob esse item. `mostrar` é o texto da
+   * linha; `rotulo` continua a ser o nome completo (usado no nome acessível das células). */
+  const linha = (key: string, rotulo: string, fina: boolean, filho = false, mostrar = rotulo) => (
     <tr className="hover:bg-muted/20">
-      <td className={cn('sticky left-0 z-10 bg-card px-3 py-px whitespace-nowrap', fina ? 'pl-7 text-xs text-muted-foreground' : 'text-[13px]')}>
+      <td className={cn('sticky left-0 z-10 bg-card px-3 py-px whitespace-nowrap',
+        fina ? (filho ? 'pl-11' : 'pl-7') + ' text-xs text-muted-foreground' : filho ? 'pl-7 text-[13px]' : 'text-[13px]')}>
         <button type="button" onClick={() => aplicarLinha(key)} title="Clicar aplica o próximo nível a toda a linha" className="text-left hover:underline">
-          {fina ? `↳ ${rotulo}` : rotulo}
+          {fina ? `↳ ${mostrar}` : mostrar}
         </button>
       </td>
       {grupos.map(g => g.equipas.map((e, i) => {
@@ -111,12 +115,22 @@ export function MatrizPerfil({ perfil, matriz, users, finas, capabilities, onCel
                 <h4 className={cn('text-[11px] font-bold uppercase tracking-wide', area.style === 'admin' ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>{area.label}</h4>
               </td>
             </tr>
-            {tabs.map(t => (
-              <Fragment key={t.key}>
-                {linha(t.key, t.label, false)}
-                {finasDe(t.key).map(sp => <Fragment key={sp.key}>{linha(sp.key, sp.label, true)}</Fragment>)}
-              </Fragment>
-            ))}
+            {tabs.map(t => {
+              const kaizen = isKaizenTab(t.key);
+              const pai = t.navParent ? tabs.find(p => p.key === t.navParent) : undefined;
+              const filho = kaizen || !!pai;
+              // Prefixo "Demos · " fica implícito por estar indentado por baixo das Demos.
+              const mostrar = pai && t.label.startsWith(`${pai.label} · `) ? t.label.slice(pai.label.length + 3) : t.label;
+              return (
+                <Fragment key={t.key}>
+                  {kaizen && tabs.find(x => isKaizenTab(x.key))?.key === t.key && (
+                    <tr><td colSpan={celulas.length + 1} className="sticky left-0 bg-card px-3 pt-1 text-[13px] font-medium text-muted-foreground">{KAIZEN.label}</td></tr>
+                  )}
+                  {linha(t.key, t.label, false, filho, mostrar)}
+                  {finasDe(t.key).map(sp => <Fragment key={sp.key}>{linha(sp.key, sp.label, true, filho)}</Fragment>)}
+                </Fragment>
+              );
+            })}
           </tbody>
         ))}
       </table>
