@@ -5,7 +5,7 @@ import type { Realizacao } from '@/lib/realizacao';
 /* Gauges "Realização vs Objetivo" da WIP VN, partilhados com o Negócio VN.
  * As contas estão em lib/realizacao. */
 
-export function GaugeSimple({ value, retailPct, previsaoPct, size = 'sm' }: { value: number; retailPct?: number; previsaoPct?: number; size?: 'sm' | 'lg' }) {
+export function GaugeSimple({ value, retailPct, previsaoPct, size = 'sm', className }: { value: number; retailPct?: number; previsaoPct?: number; size?: 'sm' | 'lg'; className?: string }) {
   // Escala fixa a 120% — o arco, as zonas e a marca dos 100% param sempre aqui.
   const maxVal = 120;
   // O ponteiro, esse, continua a rodar para lá do fim quando o valor ultrapassa
@@ -34,7 +34,7 @@ export function GaugeSimple({ value, retailPct, previsaoPct, size = 'sm' }: { va
   const previsaoClamped = previsaoPct != null ? Math.min(Math.max(previsaoPct, 0), maxVal) : null;
   const previsaoPoint = previsaoClamped != null ? arcPoint(previsaoClamped) : null;
   return (
-    <svg viewBox="0 0 120 96" className={size === 'lg' ? 'w-full max-w-[280px] h-auto' : 'w-28 h-auto'}>
+    <svg viewBox="0 0 120 96" className={className ?? (size === 'lg' ? 'w-full max-w-[280px] h-auto' : 'w-28 h-auto')}>
       <path d={describeArc(0, maxVal)} fill="none" stroke="hsl(var(--border))" strokeWidth="8" strokeLinecap="round" />
       <path d={describeArc(0, zone80)} fill="none" stroke="#DC262640" strokeWidth="8" strokeLinecap="round" />
       {zone80 < zone100 && <path d={describeArc(zone80, zone100)} fill="none" stroke="#F59E0B40" strokeWidth="8" strokeLinecap="round" />}
@@ -51,9 +51,10 @@ export function GaugeSimple({ value, retailPct, previsaoPct, size = 'sm' }: { va
 
 /** Cartão com os gauges da WIP VN; com `qorBev`, mais os gauges QoR e BEV (2 × 2).
  * `largo` (com `qorBev`): em ecrã grande, os quatro gauges numa só linha.
+ * `compacto`: no desktop, gauges mais pequenos e menos espaço vazio.
  * `anexo` aparece por baixo, colapsado, atrás do botão `anexoTitulo`. */
-export function RealizacaoCard({ realization, nota, qorBev = false, largo = false, anexo, anexoTitulo = 'Detalhe' }: {
-  realization: Realizacao; nota?: ReactNode; qorBev?: boolean; largo?: boolean; anexo?: ReactNode; anexoTitulo?: string;
+export function RealizacaoCard({ realization, nota, qorBev = false, largo = false, compacto = false, anexo, anexoTitulo = 'Detalhe' }: {
+  realization: Realizacao; nota?: ReactNode; qorBev?: boolean; largo?: boolean; compacto?: boolean; anexo?: ReactNode; anexoTitulo?: string;
 }) {
   const r = realization;
   // Linha única em xl: separadores verticais entre os quatro, sem o separador horizontal.
@@ -65,16 +66,16 @@ export function RealizacaoCard({ realization, nota, qorBev = false, largo = fals
       <p className="text-xs font-bold text-primary uppercase mb-2 tracking-wide text-center">Realização vs Objetivo</p>
       <div className={`grid grid-cols-2 flex-1 ${qorBev ? 'gap-y-3' : ''} ${xl ? 'xl:grid-cols-4 xl:gap-y-0' : ''}`}>
         {/* Faturas vs objetivo Caetano */}
-        <GaugeBloco titulo="Faturas" cor="#16A34A" pct={r.faturasPct} prevPct={r.faturasPrevPct} lado="esq"
+        <GaugeBloco titulo="Faturas" cor="#16A34A" pct={r.faturasPct} prevPct={r.faturasPrevPct} lado="esq" compacto={compacto}
           stats={[['Orçamento', r.targetCaetano], ['Atual', r.faturas], ['Previsão', r.faturasPrevisao, r.faturasPrevPct]]} />
         {/* Retails vs objetivo BMW */}
-        <GaugeBloco titulo="Retails" cor="#1C69D4" pct={r.retailsPct} prevPct={r.retailsPrevPct} lado="dir" extra={xl ? SEP : ''}
+        <GaugeBloco titulo="Retails" cor="#1C69D4" pct={r.retailsPct} prevPct={r.retailsPrevPct} lado="dir" compacto={compacto} extra={xl ? SEP : ''}
           stats={[['BMW', r.targetBMW], ['Atual', r.retails], ['Previsão', r.retailsPrevisao, r.retailsPrevPct], ['110%', Math.ceil(r.targetBMW * 1.1)]]} />
         {qorBev && (
           <>
-            <GaugeBloco titulo="QoR" cor="#F59E0B" pct={r.qor.pct} prevPct={r.qor.prevPct} lado="esq" topo extra={xl ? 'xl:pt-0 xl:border-t-0 xl:pl-3' : ''}
+            <GaugeBloco titulo="QoR" cor="#F59E0B" pct={r.qor.pct} prevPct={r.qor.prevPct} lado="esq" compacto={compacto} topo extra={xl ? 'xl:pt-0 xl:border-t-0 xl:pl-3' : ''}
               stats={[['Objetivo', r.qor.target], ['Atual', r.qor.atual], ['Previsão', r.qor.previsao, r.qor.prevPct]]} />
-            <GaugeBloco titulo="BEV" cor="#16A34A" pct={r.bev.pct} prevPct={r.bev.prevPct} lado="dir" topo extra={xl ? 'xl:pt-0 xl:border-t-0' : ''}
+            <GaugeBloco titulo="BEV" cor="#16A34A" pct={r.bev.pct} prevPct={r.bev.prevPct} lado="dir" compacto={compacto} topo extra={xl ? 'xl:pt-0 xl:border-t-0' : ''}
               stats={[['Objetivo', r.bev.target], ['Atual', r.bev.atual], ['Previsão', r.bev.previsao, r.bev.prevPct]]} />
           </>
         )}
@@ -96,14 +97,15 @@ export function RealizacaoCard({ realization, nota, qorBev = false, largo = fals
 
 /** Um gauge com título e a linha de números por baixo (o 1.º é o objetivo, o 2.º o atual, a cor do título).
  *  Um 3.º elemento num número (a previsão) é a % do objetivo, mostrada entre parênteses. */
-function GaugeBloco({ titulo, cor, pct, prevPct, stats, lado, topo = false, extra = '' }: {
-  titulo: string; cor: string; pct: number; prevPct: number; stats: [string, number, number?][]; lado: 'esq' | 'dir'; topo?: boolean; extra?: string;
+function GaugeBloco({ titulo, cor, pct, prevPct, stats, lado, topo = false, extra = '', compacto = false }: {
+  titulo: string; cor: string; pct: number; prevPct: number; stats: [string, number, number?][]; lado: 'esq' | 'dir'; topo?: boolean; extra?: string; compacto?: boolean;
 }) {
   const borda = lado === 'esq' ? 'pr-3 border-r-2 border-dashed border-primary/30' : 'pl-3';
   return (
     <div className={`flex flex-col items-center justify-between ${borda} ${topo ? 'pt-3 border-t border-t-primary/20' : ''} ${extra}`}>
       <p className="text-xs font-bold uppercase tracking-wide" style={{ color: cor }}>{titulo}</p>
-      <GaugeSimple value={pct} previsaoPct={prevPct} size="lg" />
+      <GaugeSimple value={pct} previsaoPct={prevPct} size="lg"
+        className={compacto ? 'w-full max-w-[280px] xl:max-w-[170px] h-auto' : undefined} />
       <div className={`grid gap-1 w-full text-center mt-1 ${stats.length === 4 ? 'grid-cols-4' : 'grid-cols-3'}`}>
         {stats.map(([label, v, p], i) => (
           <div key={label}>
