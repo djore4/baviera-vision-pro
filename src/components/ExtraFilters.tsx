@@ -3,7 +3,7 @@ import { Badge } from '@/components/ui/badge';
 import { RetomaFilter, TipoFilter, GarantiaFilter, FlagsFilter } from '@/components/RetomaFilter';
 
 /* Filtros partilhados pelas páginas VN (WIP, Produção, Carteira): Em Parque, Retoma, Tipo,
- * Garantia e Características (BEV / QoR / M). Cada página guarda o estado; aqui só o desenho. */
+ * Garantia e Características (BEV / QoR / M / MPA / GKL). Cada página guarda o estado; aqui só o desenho. */
 
 /** "Em parque": semana 198 com P e ainda não entregue ao cliente. */
 export const isParked = (r: { week198: string; status: string }) =>
@@ -18,6 +18,8 @@ export interface ExtraFiltersState {
   bev: boolean | null; setBev: (v: boolean | null) => void;
   qor: boolean | null; setQor: (v: boolean | null) => void;
   m: boolean | null; setM: (v: boolean | null) => void;
+  mpa: boolean | null; setMpa: (v: boolean | null) => void;
+  gkl: boolean | null; setGkl: (v: boolean | null) => void;
   park: boolean; setPark: (v: boolean) => void;
 }
 
@@ -51,6 +53,8 @@ export function ExtraFilters({ s, parkCount, layout = 'column' }: { s: ExtraFilt
         { label: 'BEV', value: s.bev, onChange: s.setBev },
         { label: 'QoR', value: s.qor, onChange: s.setQor },
         { label: 'M', value: s.m, onChange: s.setM },
+        { label: 'MPA', value: s.mpa, onChange: s.setMpa },
+        { label: 'GKL', value: s.gkl, onChange: s.setGkl },
       ]} />
     </div>
   );
@@ -67,9 +71,11 @@ export function ExtraFilterChips({ s, className = 'text-[10px] cursor-pointer ju
       {s.bev !== null && <Badge variant="secondary" className={className} onClick={() => s.setBev(null)}>BEV x</Badge>}
       {s.qor !== null && <Badge variant="secondary" className={className} onClick={() => s.setQor(null)}>QoR x</Badge>}
       {s.m !== null && <Badge variant="secondary" className={className} onClick={() => s.setM(null)}>M x</Badge>}
+      {s.mpa !== null && <Badge variant="secondary" className={className} onClick={() => s.setMpa(null)}>MPA x</Badge>}
+      {s.gkl !== null && <Badge variant="secondary" className={className} onClick={() => s.setGkl(null)}>GKL x</Badge>}
     </>
   );
 }
 
 export const hasExtraFilters = (s: ExtraFiltersState) =>
-  s.park || s.ret !== null || s.types.size > 0 || !!s.gar || s.bev !== null || s.qor !== null || s.m !== null;
+  s.park || s.ret !== null || s.types.size > 0 || !!s.gar || s.bev !== null || s.qor !== null || s.m !== null || s.mpa !== null || s.gkl !== null;

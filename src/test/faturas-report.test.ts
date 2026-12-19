@@ -24,7 +24,7 @@ const line = (vin: string, fat: number[], mat: number[] | null, total: number, e
 
 const rec = (over: Partial<ControlRecord>): ControlRecord => ({
   id: 'x', status: 'Carteira', neg: null, mes1: '', resp: 'NC', cliente: 'C', type: 'VN', biz: '', enc: '', chas: '', mat: '',
-  model: '', version: '', gar: '', qor: 0, xev: 0, bev: 0, mPerf: 0, csc: 0, ret: 0, fin: '', week198: '',
+  model: '', version: '', gar: '', qor: 0, xev: 0, bev: 0, mPerf: 0, mpa: 0, gkl: 0, csc: 0, ret: 0, fin: '', week198: '',
   dmat: null, date298: null, dfat: null, obs: '', ...over,
 });
 

@@ -4,7 +4,7 @@ import type { ControlRecord } from '@/types/data';
 
 const rec = (over: Partial<ControlRecord>): ControlRecord => ({
   status: '', neg: null, mes1: '', resp: 'AB', cliente: '', type: 'VN', biz: '', enc: '',
-  chas: '', mat: '', model: 'X1', version: '', gar: '', qor: 0, xev: 0, bev: 0, mPerf: 0,
+  chas: '', mat: '', model: 'X1', version: '', gar: '', qor: 0, xev: 0, bev: 0, mPerf: 0, mpa: 0, gkl: 0,
   csc: 0, ret: 0, fin: '', week198: '', dmat: null, date298: null,
   dfat: null, obs: '', ...over,
 });

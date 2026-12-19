@@ -169,7 +169,7 @@ export function StatusFilter({ value, onChange, className = '' }: {
   );
 }
 
-/** Características (BEV / QoR / M) numa só linha: ligar um botão mostra só os que têm essa
+/** Características (BEV / QoR / M / MPA / GKL), no máximo três por linha: ligar um botão mostra só os que têm essa
  * característica; ligados vários, só os que têm todas. Desligado = sem filtro. Mesmo estilo
  * dos botões do Período (azul quando ligado). */
 export function FlagsFilter({ flags, className = '' }: {
@@ -179,7 +179,7 @@ export function FlagsFilter({ flags, className = '' }: {
   return (
     <div className={className}>
       <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Características</span>
-      <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${flags.length}, minmax(0, 1fr))` }}>
+      <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.min(flags.length, 3)}, minmax(0, 1fr))` }}>
         {flags.map(f => {
           const active = f.value === true;
           return (

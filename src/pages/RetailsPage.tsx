@@ -37,6 +37,8 @@ export default function RetailsPage() {
   const [selectedQor, setSelectedQor] = useState<boolean | null>(null);
   const [selectedBev, setSelectedBev] = useState<boolean | null>(null);
   const [selectedM, setSelectedM] = useState<boolean | null>(null);
+  const [selectedMpa, setSelectedMpa] = useState<boolean | null>(null);
+  const [selectedGkl, setSelectedGkl] = useState<boolean | null>(null);
   const [selectedRet, setSelectedRet] = useState<boolean | null>(null);
   const [selectedGar, setSelectedGar] = useState<'GAR' | 'nGAR' | null>(null);
   const [selectedTypes, setSelectedTypes] = useState<Set<string>>(new Set());
@@ -58,13 +60,15 @@ export default function RetailsPage() {
     if (selectedQor !== null) result = result.filter(r => (r.qor === 1) === selectedQor);
     if (selectedBev !== null) result = result.filter(r => (r.bev === 1) === selectedBev);
     if (selectedM !== null) result = result.filter(r => (r.mPerf === 1) === selectedM);
+    if (selectedMpa !== null) result = result.filter(r => (r.mpa === 1) === selectedMpa);
+    if (selectedGkl !== null) result = result.filter(r => (r.gkl === 1) === selectedGkl);
     if (selectedRet !== null) result = result.filter(r => (r.ret === 1) === selectedRet);
     if (selectedGar) result = result.filter(r => r.gar === selectedGar);
     if (selectedTypes.size > 0) result = result.filter(r => selectedTypes.has(r.type));
     if (selectedPark) result = result.filter(r => r.week198.toUpperCase().includes('P') && r.status !== 'Retail');
     if (selectedStatus.size > 0) result = result.filter(r => selectedStatus.has(r.status));
     return result;
-  }, [baseRecords, selectedFin, selectedModel, selectedQor, selectedBev, selectedM, selectedRet, selectedGar, selectedTypes, selectedPark, selectedStatus]);
+  }, [baseRecords, selectedFin, selectedModel, selectedQor, selectedBev, selectedM, selectedMpa, selectedGkl, selectedRet, selectedGar, selectedTypes, selectedPark, selectedStatus]);
 
   const filtered = useMemo(
     () => selectedResps.size > 0 ? filteredSemResp.filter(r => selectedResps.has(r.resp)) : filteredSemResp,
@@ -189,6 +193,8 @@ export default function RetailsPage() {
     selectedQor !== null && 'QoR',
     selectedBev !== null && 'BEV',
     selectedM !== null && 'M',
+    selectedMpa !== null && 'MPA',
+    selectedGkl !== null && 'GKL',
     selectedRet !== null && `Retoma: ${selectedRet ? 'Com' : 'Sem'}`,
     selectedGar && `Garantia: ${selectedGar}`,
     selectedTypes.size > 0 && `Tipo: ${Array.from(selectedTypes).join(', ')}`,
@@ -203,6 +209,8 @@ export default function RetailsPage() {
     if (type === 'qor') setSelectedQor(null);
     if (type === 'bev') setSelectedBev(null);
     if (type === 'm') setSelectedM(null);
+    if (type === 'mpa') setSelectedMpa(null);
+    if (type === 'gkl') setSelectedGkl(null);
     if (type === 'ret') setSelectedRet(null);
     if (type === 'gar') setSelectedGar(null);
     if (type === 'tipo') setSelectedTypes(new Set());
@@ -237,6 +245,8 @@ export default function RetailsPage() {
                 { label: 'BEV', value: selectedBev, onChange: setSelectedBev },
                 { label: 'QoR', value: selectedQor, onChange: setSelectedQor },
                 { label: 'M', value: selectedM, onChange: setSelectedM },
+                { label: 'MPA', value: selectedMpa, onChange: setSelectedMpa },
+                { label: 'GKL', value: selectedGkl, onChange: setSelectedGkl },
               ]} />
             </div>
           </PeriodFilter>
@@ -254,6 +264,8 @@ export default function RetailsPage() {
               {selectedQor !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('qor')}>QoR x</Badge>}
               {selectedBev !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('bev')}>BEV x</Badge>}
               {selectedM !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('m')}>M x</Badge>}
+              {selectedMpa !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('mpa')}>MPA x</Badge>}
+              {selectedGkl !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('gkl')}>GKL x</Badge>}
               {selectedTypes.size > 0 && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('tipo')}>Tipo: {Array.from(selectedTypes).join(', ')} x</Badge>}
               {selectedGar && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('gar')}>Garantia: {selectedGar} x</Badge>}
               {selectedRet !== null && <Badge variant="secondary" className="text-[10px] cursor-pointer justify-between" onClick={() => clearFilter('ret')}>Retoma: {selectedRet ? 'Com' : 'Sem'} x</Badge>}

@@ -4,7 +4,8 @@ import { ExtraFilters, ExtraFilterChips, hasExtraFilters, isParked, type ExtraFi
 
 const state = (over: Partial<ExtraFiltersState> = {}): ExtraFiltersState => ({
   ret: null, setRet: vi.fn(), gar: null, setGar: vi.fn(), types: new Set(), setTypes: vi.fn(),
-  bev: null, setBev: vi.fn(), qor: null, setQor: vi.fn(), m: null, setM: vi.fn(), park: false, setPark: vi.fn(), ...over,
+  bev: null, setBev: vi.fn(), qor: null, setQor: vi.fn(), m: null, setM: vi.fn(),
+  mpa: null, setMpa: vi.fn(), gkl: null, setGkl: vi.fn(), park: false, setPark: vi.fn(), ...over,
 });
 
 describe('isParked', () => {
@@ -34,6 +35,10 @@ describe('ExtraFilters (WIP, Produção, Carteira)', () => {
     expect(s.setQor).toHaveBeenLastCalledWith(true);
     fireEvent.click(screen.getByRole('button', { name: 'M' }));
     expect(s.setM).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole('button', { name: 'MPA' }));
+    expect(s.setMpa).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole('button', { name: 'GKL' }));
+    expect(s.setGkl).toHaveBeenLastCalledWith(true);
     expect(screen.getByText('3')).toBeInTheDocument();
   });
 
@@ -55,5 +60,16 @@ describe('ExtraFilters (WIP, Produção, Carteira)', () => {
     expect(s.setM).toHaveBeenCalledWith(null);
     fireEvent.click(screen.getByText('Parque x'));
     expect(s.setPark).toHaveBeenCalledWith(false);
+  });
+
+  it('MPA e GKL contam como filtro ativo e têm chip próprio', () => {
+    const s = state({ mpa: true, gkl: true });
+    expect(hasExtraFilters(state({ mpa: true }))).toBe(true);
+    expect(hasExtraFilters(state({ gkl: true }))).toBe(true);
+    render(<ExtraFilterChips s={s} />);
+    fireEvent.click(screen.getByText('MPA x'));
+    expect(s.setMpa).toHaveBeenCalledWith(null);
+    fireEvent.click(screen.getByText('GKL x'));
+    expect(s.setGkl).toHaveBeenCalledWith(null);
   });
 });

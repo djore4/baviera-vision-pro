@@ -5,7 +5,7 @@ import type { ControlRecord } from '@/types/data';
 const d = (s: string) => new Date(s);
 const rec = (o: Partial<ControlRecord>): ControlRecord => ({
   status: 'Retail', neg: null, mes1: '', resp: 'Ana', cliente: '', type: 'VN', biz: '', enc: '', chas: '', mat: '',
-  model: '', version: '', gar: '', qor: 0, xev: 0, bev: 0, mPerf: 0, csc: 0, ret: 0, fin: '', week198: 'P',
+  model: '', version: '', gar: '', qor: 0, xev: 0, bev: 0, mPerf: 0, mpa: 0, gkl: 0, csc: 0, ret: 0, fin: '', week198: 'P',
   dmat: null, date298: null, dfat: null, obs: '', ...o,
 });
 

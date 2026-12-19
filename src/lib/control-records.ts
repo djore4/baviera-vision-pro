@@ -37,8 +37,8 @@ export function controlRecordToRow(r: ControlRecord) {
     date298: isoDate(r.date298),
     dfat: isoDate(r.dfat),
     obs: r.obs || null,
-    mpa: 0,
-    gkl: 0,
+    mpa: r.mpa || 0,
+    gkl: r.gkl || 0,
   };
 }
 

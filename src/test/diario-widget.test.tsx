@@ -8,7 +8,7 @@ const dia = (atras: number) => new Date(hoje.getFullYear(), hoje.getMonth(), hoj
 const rec = (over: Partial<ControlRecord>): ControlRecord => ({
   id: `id-${Math.random().toString(36).slice(2)}`, status: 'Carteira', neg: dia(1), mes1: '2027/01', resp: 'JD',
   cliente: 'Cliente', type: 'VN', biz: 'B1', enc: '', chas: 'WBA0001', mat: '', model: 'X1', version: '20e',
-  gar: '', qor: 0, xev: 0, bev: 0, mPerf: 0, csc: 0, ret: 0, fin: 'FS', week198: '', dmat: null, date298: null,
+  gar: '', qor: 0, xev: 0, bev: 0, mPerf: 0, mpa: 0, gkl: 0, csc: 0, ret: 0, fin: 'FS', week198: '', dmat: null, date298: null,
   dfat: null, obs: '', matPedidaEm: null, ...over,
 });
 

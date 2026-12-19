@@ -4,7 +4,7 @@ import { linhasSemBizagi, ordenarBizagi, porResponsavel, semBizagi, urgenciaBiza
 
 const rec = (over: Partial<ControlRecord>): ControlRecord => ({
   status: 'Carteira', neg: new Date(2026, 11, 1), mes1: '', resp: 'BR', cliente: 'Cliente', type: '', biz: '', enc: '123',
-  chas: '', mat: '', model: 'X1', version: '', gar: '', qor: 0, xev: 0, bev: 0, mPerf: 0, csc: 0, ret: 0, fin: '',
+  chas: '', mat: '', model: 'X1', version: '', gar: '', qor: 0, xev: 0, bev: 0, mPerf: 0, mpa: 0, gkl: 0, csc: 0, ret: 0, fin: '',
   week198: '', dmat: null, date298: null, dfat: null, obs: '', ...over,
 });
 

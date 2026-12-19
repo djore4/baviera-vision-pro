@@ -17,6 +17,10 @@ export interface ControlRecord {
   xev: number;
   bev: number;
   mPerf: number;
+  /** M Performance Accessories (marca de classificação, 0/1). */
+  mpa: number;
+  /** GKL (marca de classificação, 0/1). */
+  gkl: number;
   csc: number;
   ret: number;
   fin: string;

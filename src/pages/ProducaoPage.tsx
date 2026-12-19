@@ -46,6 +46,8 @@ export default function ProducaoPage() {
   const [selectedQor, setSelectedQor] = useState<boolean | null>(null);
   const [selectedBev, setSelectedBev] = useState<boolean | null>(null);
   const [selectedM, setSelectedM] = useState<boolean | null>(null);
+  const [selectedMpa, setSelectedMpa] = useState<boolean | null>(null);
+  const [selectedGkl, setSelectedGkl] = useState<boolean | null>(null);
   const [selectedRet, setSelectedRet] = useState<boolean | null>(null);
   const [selectedGar, setSelectedGar] = useState<Garantia>(null);
   const [selectedTypes, setSelectedTypes] = useState<Set<string>>(new Set());
@@ -75,12 +77,14 @@ export default function ProducaoPage() {
     if (selectedQor !== null) result = result.filter(r => (r.qor === 1) === selectedQor);
     if (selectedBev !== null) result = result.filter(r => (r.bev === 1) === selectedBev);
     if (selectedM !== null) result = result.filter(r => (r.mPerf === 1) === selectedM);
+    if (selectedMpa !== null) result = result.filter(r => (r.mpa === 1) === selectedMpa);
+    if (selectedGkl !== null) result = result.filter(r => (r.gkl === 1) === selectedGkl);
     if (selectedRet !== null) result = result.filter(r => (r.ret === 1) === selectedRet);
     if (selectedGar) result = result.filter(r => r.gar === selectedGar);
     if (selectedTypes.size > 0) result = result.filter(r => selectedTypes.has(r.type));
     if (selectedPark) result = result.filter(isParked);
     return result;
-  }, [baseRecords, selectedFin, selectedModel, selectedQor, selectedBev, selectedM, selectedRet, selectedGar, selectedTypes, selectedPark]);
+  }, [baseRecords, selectedFin, selectedModel, selectedQor, selectedBev, selectedM, selectedMpa, selectedGkl, selectedRet, selectedGar, selectedTypes, selectedPark]);
 
   const filtered = useMemo(
     () => selectedResp ? filteredSemResp.filter(r => r.resp === selectedResp) : filteredSemResp,
@@ -91,7 +95,8 @@ export default function ProducaoPage() {
   const extra: ExtraFiltersState = {
     ret: selectedRet, setRet: setSelectedRet, gar: selectedGar, setGar: setSelectedGar,
     types: selectedTypes, setTypes: setSelectedTypes, bev: selectedBev, setBev: setSelectedBev,
-    qor: selectedQor, setQor: setSelectedQor, m: selectedM, setM: setSelectedM, park: selectedPark, setPark: setSelectedPark,
+    qor: selectedQor, setQor: setSelectedQor, m: selectedM, setM: setSelectedM,
+    mpa: selectedMpa, setMpa: setSelectedMpa, gkl: selectedGkl, setGkl: setSelectedGkl, park: selectedPark, setPark: setSelectedPark,
   };
   const parkCount = useMemo(() => filtered.filter(isParked).length, [filtered]);
 
@@ -264,6 +269,8 @@ export default function ProducaoPage() {
     selectedQor !== null && 'QoR: Sim',
     selectedBev !== null && 'BEV: Sim',
     selectedM !== null && 'M: Sim',
+    selectedMpa !== null && 'MPA: Sim',
+    selectedGkl !== null && 'GKL: Sim',
     selectedRet !== null && `Retoma: ${selectedRet ? 'Com' : 'Sem'}`,
     selectedGar && `Garantia: ${selectedGar}`,
     selectedTypes.size > 0 && `Tipo: ${Array.from(selectedTypes).join(', ')}`,
@@ -277,6 +284,8 @@ export default function ProducaoPage() {
     if (type === 'qor') setSelectedQor(null);
     if (type === 'bev') setSelectedBev(null);
     if (type === 'm') setSelectedM(null);
+    if (type === 'mpa') setSelectedMpa(null);
+    if (type === 'gkl') setSelectedGkl(null);
     if (type === 'ret') setSelectedRet(null);
   };
 
