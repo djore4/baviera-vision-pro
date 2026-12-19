@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Archive, CalendarClock, Database, Car, Fuel, AlertTriangle, ClipboardList, ChevronRight } from 'lucide-react';
+import { Archive, CalendarClock, Database, Car, Fuel, AlertTriangle, ClipboardList, ChevronRight, BarChart3, TrendingUp, Briefcase } from 'lucide-react';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { Card } from '@/components/ui/card';
 
@@ -15,6 +15,10 @@ const ARCHIVED = [
   { key: 'database', label: 'Database', path: '/database', icon: Database, desc: 'Base de dados / registos' },
   { key: 'demos', label: 'Demos', path: '/demos', icon: Car, desc: 'Viaturas de demonstração' },
   { key: 'prospecao', label: 'Diário', path: '/prospecao', icon: ClipboardList, desc: 'Diário de bordo da prospeção' },
+  // Substituídos pelo Negócios (dez/2026).
+  { key: 'retails', label: 'WIP', path: '/retails', icon: BarChart3, desc: 'WIP VN (substituído pelo Negócios)' },
+  { key: 'producao', label: 'Produção', path: '/producao', icon: TrendingUp, desc: 'Produção (substituída pelo Negócios)' },
+  { key: 'carteira', label: 'Carteira', path: '/carteira', icon: Briefcase, desc: 'Carteira (substituída pelo Negócios)' },
 ];
 
 export default function ArquivoPage() {

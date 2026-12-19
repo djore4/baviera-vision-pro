@@ -56,13 +56,13 @@ const ALL_TABS: TabDef[] = [
   // resumo do dia, pendências/alertas do vendedor e mensagens da administração. 'view': consulta
   // e age sobre os avisos; a administração publica mensagens.
   { key: 'painel', label: 'Diário', path: '/painel', area: 'vn' },
-  { key: 'retails', label: 'WIP', path: '/retails', area: 'vn' },
+  // Negócios: substitui o WIP, a Produção e a Carteira (arquivados, ver ARCHIVED_TAB_KEYS).
+  // O acesso inicial copia o desses três (migração negocios_acesso).
+  { key: 'negocio', label: 'Negócios', path: '/negocio', area: 'vn' },
   { key: 'funil', label: 'Funil', path: '/funil', area: 'vn' },
+  { key: 'retails', label: 'WIP', path: '/retails', area: 'vn' },
   { key: 'producao', label: 'Produção', path: '/producao', area: 'vn' },
   { key: 'carteira', label: 'Carteira', path: '/carteira', area: 'vn' },
-  // Protótipo do tab único (WIP + Produção + Carteira, com a ponte da carteira). Só
-  // administradores "para já": valida-se aqui antes de substituir os três tabs.
-  { key: 'negocio', label: 'Negócio VN', path: '/negocio', area: 'vn', adminOnly: true },
   { key: 'end-of-term', label: 'End-of-Term', path: '/end-of-term', area: 'vn' },
   { key: 'ficha-margem', label: 'Ficha Margem', path: '/ficha-margem', area: 'vn' },
   // ── Kaizen: o que se controla de perto e é lateral à operação. Na barra lateral os três
@@ -172,7 +172,7 @@ export const KAIZEN_LEGACY_PATHS: Record<string, string> = {
 };
 
 /* Tabs "arrumados" dentro do Arquivo (não aparecem diretamente na barra lateral). */
-export const ARCHIVED_TAB_KEYS = ['pendentes', 'escala-repsol', 'emprestimos', 'database', 'prospecao'];
+export const ARCHIVED_TAB_KEYS = ['pendentes', 'escala-repsol', 'emprestimos', 'database', 'prospecao', 'retails', 'producao', 'carteira'];
 
 /* Tabs atribuíveis na matriz de permissões. Ficam de fora os desativados (já não
  * estão em TABS), os arrumados no Arquivo e os de acesso restrito a admin: esses

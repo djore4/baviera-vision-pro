@@ -109,13 +109,14 @@ export const REGRAS: Record<RegraId, RegraDef> = {
 
 /** Para onde cada cartão leva (só se a pessoa tem acesso ao tab). */
 export const DESTINO: Record<RegraId, { tab: string; path: string; label: string }> = {
-  'parque-sem-matricula': { tab: 'producao', path: '/producao', label: 'Produção' },
-  'matriculado-sem-certificado': { tab: 'producao', path: '/producao', label: 'Produção' },
-  'financiamento-bmw': { tab: 'carteira', path: '/carteira', label: 'Carteira' },
-  'sem-bizagi': { tab: 'carteira', path: '/carteira', label: 'Carteira' },
+  // Produção e Carteira passaram para sub-tabs do Negócios (os tabs antigos estão no Arquivo).
+  'parque-sem-matricula': { tab: 'negocio', path: '/negocio/producao', label: 'Produção' },
+  'matriculado-sem-certificado': { tab: 'negocio', path: '/negocio/producao', label: 'Produção' },
+  'financiamento-bmw': { tab: 'negocio', path: '/negocio/carteira', label: 'Carteira' },
+  'sem-bizagi': { tab: 'negocio', path: '/negocio/carteira', label: 'Carteira' },
   'bev-lead-cme': { tab: 'leads-cme', path: '/kaizen/leads-cme', label: 'Leads CME' },
-  'entrega-atrasada': { tab: 'carteira', path: '/carteira', label: 'Carteira' },
-  'entrega-fim-mes': { tab: 'carteira', path: '/carteira', label: 'Carteira' },
+  'entrega-atrasada': { tab: 'negocio', path: '/negocio/carteira', label: 'Carteira' },
+  'entrega-fim-mes': { tab: 'negocio', path: '/negocio/carteira', label: 'Carteira' },
   'reducao-preco': { tab: 'demos', path: '/demos', label: 'Demos' },
   'premio-venda': { tab: 'demos', path: '/demos', label: 'Demos' },
 };
