@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { comQoR } from '@/lib/texto';
 import type { LinhaQuadro } from '@/lib/realizacao';
 
 /* Quadro mensal de objetivos do Negócio VN: a leitura do Excel (BMW, orçamento,
@@ -93,7 +94,7 @@ export function QuadroObjetivos({ meses, total, hoje, embutido = false }: { mese
             <tbody key={b.titulo}>
               <tr>
                 <th colSpan={colunas.length + 1} scope="rowgroup"
-                  className="pt-3 pb-1 text-left text-[10px] font-bold uppercase tracking-wide text-primary">{b.titulo}</th>
+                  className="pt-3 pb-1 text-left text-[10px] font-bold uppercase tracking-wide text-primary">{comQoR(b.titulo)}</th>
               </tr>
               {b.linhas.map(ln => (
                 <tr key={ln.label} className="border-t border-border">

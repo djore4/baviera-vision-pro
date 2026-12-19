@@ -169,7 +169,8 @@ function Colapsavel({ titulo, ctx, children }: { titulo: string; ctx: Ctx; child
 const dica = <span className="text-[10px] font-normal text-muted-foreground">clicar para filtrar</span>;
 
 /** Legenda clicável: filtra a página pela categoria. */
-function LegendaCat({ cats, ctx }: { cats: Cat[]; ctx: Ctx }) {
+/** `contagens`: o número de cada série entre parênteses, como na WIP VN. */
+function LegendaCat({ cats, ctx, contagens }: { cats: Cat[]; ctx: Ctx; contagens?: Record<Cat, number> }) {
   const sel = ctx.f.cat;
   return (
     <div className="flex flex-wrap gap-x-1 gap-y-1 mt-auto pt-3 text-[11px]">
@@ -177,7 +178,7 @@ function LegendaCat({ cats, ctx }: { cats: Cat[]; ctx: Ctx }) {
         <button key={c} type="button" onClick={e => ctx.toggle('cat', c, e.ctrlKey || e.metaKey)} aria-pressed={sel.has(c)}
           className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-muted ${sel.has(c) ? 'font-semibold text-foreground' : 'text-muted-foreground'}`}
           style={{ opacity: sel.size > 0 && !sel.has(c) ? 0.4 : 1 }}>
-          <span className="w-2.5 h-2.5 rounded-sm" style={{ background: COR[c] }} />{CAT_LABEL[c]}
+          <span className="w-2.5 h-2.5 rounded-sm" style={{ background: COR[c] }} />{CAT_LABEL[c]}{contagens && <span className="tabular-nums"> ({contagens[c]})</span>}
         </button>
       ))}
     </div>
@@ -347,9 +348,9 @@ function Garantia({ ctx }: { ctx: Ctx }) {
   );
 }
 
-/** Status por Responsável da WIP VN: retails, matrículas e carteira por vendedor, com os números
- *  atuais e a previsão de retails e faturas. Clicar numa barra filtra pelo vendedor; a legenda, pelo estado. */
-function StatusResponsavel({ ctx, realizacao }: { ctx: Ctx; realizacao: ReturnType<typeof calcRealizacao> }) {
+/** Status por Responsável da WIP VN: retails, matrículas e carteira por vendedor, com o número de cada
+ *  série na legenda. Clicar numa barra filtra pelo vendedor; a legenda, pelo estado. */
+function StatusResponsavel({ ctx }: { ctx: Ctx }) {
   const list = ctx.por('resp');
   const map: Record<string, Record<Cat, number>> = {};
   list.forEach(r => {
@@ -364,21 +365,8 @@ function StatusResponsavel({ ctx, realizacao }: { ctx: Ctx; realizacao: ReturnTy
   const sel = ctx.f.resp;
   const dim = (resp: string) => sel.size > 0 && !sel.has(resp);
   const opCat = (c: Cat) => (selCat.size > 0 && !selCat.has(c) ? 0.2 : 1);
-  const kpis = [
-    { label: 'Retails', color: '#1C69D4', atual: realizacao.retails, prev: realizacao.retailsPrevisao },
-    { label: 'Faturas', color: '#16A34A', atual: realizacao.faturas, prev: realizacao.faturasPrevisao },
-  ];
   return (
-    <Card className="min-h-[320px] xl:min-h-0" title="Status por Responsável" action={
-      <div className="flex items-center gap-1.5">
-        {kpis.map(k => (
-          <span key={k.label} className="rounded px-2 py-0.5 text-[11px] font-semibold tabular-nums" title={`${k.label}: atual / previsão`}
-            style={{ color: k.color, background: `${k.color}1A` }}>
-            {k.label} <b className="text-sm">{k.atual}</b><span className="text-muted-foreground">/{k.prev}</span>
-          </span>
-        ))}
-      </div>
-    }>
+    <Card className="min-h-[320px] xl:min-h-0" title="Status por Responsável">
       {dados.length === 0 ? (
         <p className="py-6 text-center text-xs text-muted-foreground">Sem negócios para os filtros escolhidos.</p>
       ) : (
@@ -406,7 +394,7 @@ function StatusResponsavel({ ctx, realizacao }: { ctx: Ctx; realizacao: ReturnTy
           </ResponsiveContainer>
         </div>
       )}
-      <LegendaCat cats={CATS} ctx={ctx} />
+      <LegendaCat cats={CATS} ctx={ctx} contagens={Object.fromEntries(CATS.map(c => [c, list.filter(r => categoria(r) === c).length])) as Record<Cat, number>} />
     </Card>
   );
 }
@@ -499,7 +487,9 @@ function Entregas({ ctx, set, hoje, control, objetivos }: {
   const entregues = list.filter(isEntregue);
   const pendentes = list.filter(isEmCarteira);
   const retailsObj = entregues.filter(contaParaObjetivo).length + ajusteRetails(set);
-  const previsao = retailsObj + pendentes.filter(contaParaObjetivoPendente).length;
+  // Previsão como na WIP VN (gauge dos retails): o que já é retail e conta para o objetivo mais o que
+  // ainda está previsto entregar, sem o ajuste excecional (esse só corrige os retails já feitos).
+  const previsao = entregues.filter(contaParaObjetivo).length + pendentes.filter(contaParaObjetivoPendente).length;
   const emMat = pendentes.filter(r => r.status === 'Matricula').length;
   const realizacao = useMemo(() => calcRealizacao(control, objetivos, set), [control, objetivos, set]);
   const quadro = useMemo(() => quadroMensal(control, objetivos, [...set]), [control, objetivos, set]);
@@ -516,7 +506,7 @@ function Entregas({ ctx, set, hoje, control, objetivos }: {
         {/* No desktop os KPIs ficam por baixo do Status, ao lado dos gauges (sem espaço vazio);
          *  em ecrãs mais pequenos vêm primeiro, como antes. */}
         <div className="flex flex-col gap-4">
-          <StatusResponsavel ctx={sub} realizacao={realizacao} />
+          <StatusResponsavel ctx={sub} />
           <div className="order-first grid grid-cols-2 gap-3 lg:grid-cols-4 xl:order-none xl:grid-cols-2">
             <Kpi label={`Retails para objetivo${ajusteRetails(set) ? ` (ajuste ${ajusteRetails(set)})` : ''}`} value={retailsObj} color={COR.retail}
               active={so('retail')} onClick={() => ctx.definir('cat', so('retail') ? [] : ['retail'])} />
