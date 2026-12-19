@@ -38,19 +38,15 @@ const NegocioPage = () => <MemoryRouter><NegocioPageBase /></MemoryRouter>;
 
 /** Os gráficos do modo Entregas estão colapsados em "Indicadores". */
 const abrirIndicadores = () => fireEvent.click(screen.getByRole('button', { name: 'Indicadores' }));
-const caixa = (k: string) => screen.getByText(k).parentElement as HTMLElement;
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(d('2026-12-15')); reporPeriodoNegocio(); });
 afterEach(() => vi.useRealTimers());
 
 describe('Negócio VN', () => {
-  it('abre em dezembro com a ponte a fechar', () => {
+  it('sem a ponte da carteira nem a nota do eixo', () => {
     render(<NegocioPage />);
-    // Início dez: h2 + n2 + n1 (h1 saiu em nov) = 3; entra n3; sai n1 → fim 3.
-    expect(within(caixa('Carteira no início')).getByText('3')).toBeTruthy();
-    expect(within(caixa('Entradas')).getByText('1')).toBeTruthy();
-    expect(within(caixa('Entregas')).getByText('1')).toBeTruthy();
-    expect(within(caixa('Carteira no fim')).getByText('3')).toBeTruthy();
+    expect(screen.queryByText('Carteira no início')).toBeNull();
+    expect(screen.queryByText(/^Eixo:/)).toBeNull();
   });
 
   it('já não mostra a evolução da carteira', () => {
@@ -79,24 +75,16 @@ describe('Negócio VN', () => {
     ['Por vendedor', 'Por modelo', 'Método de pagamento'].forEach(t => expect(screen.getByText(t)).toBeTruthy());
   });
 
-  it('a ponte leva aos sub-tabs Produção (entradas) e Carteira (carteira no fim)', () => {
-    render(<NegocioPage />);
-    expect(screen.getByText('Entradas').closest('a')?.getAttribute('href')).toBe('/negocio/producao');
-    expect(screen.getByText('Carteira no fim').closest('a')?.getAttribute('href')).toBe('/negocio/carteira');
-    // Já não há modos dentro das Entregas.
-    expect(screen.queryByRole('tab')).toBeNull();
-  });
-
   it('barra de meses: mês atual por omissão, sem meses futuros; Shift+seta estica o período', () => {
     render(<NegocioPage />);
     expect(screen.getByRole('button', { name: 'Dez' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'Mês atual' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'Ano seguinte' })).toHaveProperty('disabled', true);
-    // Nov–Dez: entra também n1 e n2 em novembro → 3 entradas, início = h1 + h2 = 2.
+    // Dezembro: n1 entregue + n2 por entregar. Nov–Dez junta h1 (retail em novembro).
+    expect(screen.getByText(/Negócios do período \(2\)/)).toBeTruthy();
     fireEvent.keyDown(screen.getByRole('button', { name: 'Dez' }), { key: 'ArrowLeft', shiftKey: true });
     expect(screen.getByText('Nov – Dez 2026')).toBeTruthy();
-    expect(within(caixa('Entradas')).getByText('3')).toBeTruthy();
-    expect(within(caixa('Carteira no início')).getByText('2')).toBeTruthy();
+    expect(screen.getByText(/Negócios do período \(3\)/)).toBeTruthy();
   });
 
   it('o ano anterior não tem meses futuros e o trimestre escolhe-se por baixo', () => {
@@ -122,8 +110,6 @@ describe('Negócio VN', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Matrícula' }));
     expect(screen.getByText(/Negócios do período \(1\)/)).toBeTruthy();
     expect(screen.getByText('Estado: Matrícula')).toBeTruthy();
-    // A ponte também responde: só n2 (matrícula) entra no início de dezembro, e não sai.
-    expect(within(caixa('Entregas')).getByText('0')).toBeTruthy();
     fireEvent.click(screen.getByText('Limpar tudo'));
     expect(screen.getByText(/Negócios do período \(2\)/)).toBeTruthy();
   });

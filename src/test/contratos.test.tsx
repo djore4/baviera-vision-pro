@@ -74,8 +74,8 @@ describe('tab Contratos', () => {
 
   it('mostra a extensão de garantia (RI)', () => {
     render(<ContratosPage />);
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Extensão de Garantia' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Extensão de Garantia' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Extensão de Garantia' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Extensão de Garantia' }));
     expect(screen.getByText('07CK')).toBeTruthy();
     expect(screen.getAllByText('4 anos / 200 000 km').length).toBeGreaterThan(0);
   });

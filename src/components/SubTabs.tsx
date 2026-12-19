@@ -4,7 +4,8 @@ import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 /* ── Seletor de sub-tabs ──────────────────────────────────────────────────────
- * Um só desenho para escolher sub-tabs/vistas dentro de um tab (Kaizen, Demos): botões
+ * Um só desenho para escolher sub-tabs/vistas dentro de um tab (Kaizen, Demos, Negócio VN,
+ * Objetivos, Contratos, Produto), sempre no mesmo sítio: no topo da página, alinhado com o conteúdo: botões
  * segmentados com ícone, o atual a azul, e o contador vermelho do sub-tab quando há
  * pendências (o mesmo que aparece no item do tab na barra lateral). SubTabsHeader junta o seletor, uma linha de
  * descrição e as ações à direita, com o mesmo espaço por cima em todos os tabs (afasta o
@@ -16,15 +17,18 @@ import { cn } from '@/lib/utils';
 export interface SubTabItem {
   key: string;
   label: string;
-  to: string;
+  /** Rota do sub-tab. Sem rota, o sub-tab é um botão e a escolha vai para `onSelect` do SubTabsNav. */
+  to?: string;
   Icone?: LucideIcon;
   /** Contador vermelho (o mesmo do item na barra lateral); 0 ou ausente = sem contador. */
   badge?: number;
   badgeTitulo?: string;
 }
 
-export function SubTabsNav({ label, itens, atual, className }: {
+export function SubTabsNav({ label, itens, atual, className, onSelect }: {
   label: string; itens: SubTabItem[]; atual: string; className?: string;
+  /** Sub-tabs sem rota (vistas dentro da mesma página): recebe a chave escolhida. */
+  onSelect?: (key: string) => void;
 }) {
   // Barra deslizante: se não couber (telemóvel), desliza na horizontal em vez de alargar a página;
   // o sub-tab atual fica sempre à vista.
@@ -40,10 +44,10 @@ export function SubTabsNav({ label, itens, atual, className }: {
       className={cn('no-scrollbar flex h-8 w-fit min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-md border bg-card', className)}>
       {itens.map(({ key, label: texto, to, Icone, badge, badgeTitulo }) => {
         const ativo = key === atual;
-        return (
-          <Link key={key} to={to} aria-current={ativo ? 'page' : undefined}
-            className={cn('inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 text-xs font-semibold transition-colors sm:px-3',
-              ativo ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
+        const cls = cn('inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 text-xs font-semibold transition-colors sm:px-3',
+          ativo ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground');
+        const conteudo = (
+          <>
             {Icone && <Icone className="h-3.5 w-3.5" />}{texto}
             {!!badge && badge > 0 && (
               <span className="rounded-full bg-destructive px-1.5 py-0.5 text-[10px] font-semibold leading-none text-destructive-foreground"
@@ -51,8 +55,11 @@ export function SubTabsNav({ label, itens, atual, className }: {
                 {badge}
               </span>
             )}
-          </Link>
+          </>
         );
+        return to
+          ? <Link key={key} to={to} aria-current={ativo ? 'page' : undefined} className={cls}>{conteudo}</Link>
+          : <button key={key} type="button" aria-current={ativo ? 'page' : undefined} onClick={() => onSelect?.(key)} className={cls}>{conteudo}</button>;
       })}
     </nav>
   );

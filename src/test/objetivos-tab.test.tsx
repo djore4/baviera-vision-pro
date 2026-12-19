@@ -25,7 +25,7 @@ describe('tab único de Objetivos', () => {
     canEdit.mockReturnValue(true);
     render(<ObjetivosPage />);
     expect(screen.getByText('painel-vn:true')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'Vendas VU' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Vendas VU' }));
     expect(screen.getByText('painel-vu:true')).toBeInTheDocument();
     expect(screen.queryByText(/painel-vn/)).toBeNull();
   });
@@ -34,7 +34,7 @@ describe('tab único de Objetivos', () => {
     canEdit.mockImplementation((k: string) => k === 'objetivos' ? false : true);
     render(<ObjetivosPage />);
     expect(screen.getByText('painel-vn:false')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'Vendas VU' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Vendas VU' }));
     expect(screen.getByText('painel-vu:false')).toBeInTheDocument();
     expect(canEdit).toHaveBeenCalledWith('objetivos');
   });
@@ -50,9 +50,9 @@ describe('Objetivos — áreas', () => {
   it('as novas áreas estão assinaladas em desenvolvimento e mostram o aviso', () => {
     canEdit.mockReturnValue(true);
     render(<ObjetivosPage />);
-    expect(screen.getAllByText('em desenvolvimento')).toHaveLength(4);
+    expect(screen.getAllByRole('button', { name: /em desenv\./ })).toHaveLength(4);
     ['Vendas Motorrad VN', 'Vendas Motorrad VU', 'Finance', 'APV'].forEach(nome => {
-      fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${nome}`) }));
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${nome}`) }));
       expect(screen.getByRole('status')).toHaveTextContent(`${nome}`);
       expect(screen.getByRole('status')).toHaveTextContent(/em desenvolvimento/i);
       expect(screen.queryByText(/painel-v[nu]/)).toBeNull();
@@ -63,7 +63,7 @@ describe('Objetivos — áreas', () => {
     canEdit.mockReturnValue(true);
     render(<ObjetivosPage />);
     expect(screen.queryByRole('status')).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: 'Vendas VU' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Vendas VU' }));
     expect(screen.queryByRole('status')).toBeNull();
   });
 });
