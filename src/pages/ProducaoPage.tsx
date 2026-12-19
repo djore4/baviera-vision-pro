@@ -491,7 +491,8 @@ export default function ProducaoPage({ emNegocio = false }: { emNegocio?: boolea
             </div>
           </div>
 
-          {rankings && <RankingVendedores rankings={rankings} selected={selectedResp} onClick={handleRespClick} />}
+          {/* No telemóvel o ranking fica aqui, antes da tabela; nos outros ecrãs vai para a linha do Mix Modelos. */}
+          {rankings && isMobile && <RankingVendedores rankings={rankings} selected={selectedResp} onClick={handleRespClick} />}
 
           {isMobile && (
             <div className="order-4 xl:order-none">
@@ -502,8 +503,11 @@ export default function ProducaoPage({ emNegocio = false }: { emNegocio?: boolea
           {/* Row 2 */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-2 xl:items-stretch">
 
+            {/* Desktop (Negócio VN): ranking, Mix Modelos e QoR/BEV/M na mesma linha. */}
+            {rankings && !isMobile && <RankingVendedores rankings={rankings} selected={selectedResp} onClick={handleRespClick} compacto className="xl:col-span-5" />}
+
             {/* Análise — dropdown */}
-            <div className={`${emNegocio ? 'xl:col-span-10' : 'xl:col-span-5'} bg-card border border-border rounded-lg p-2`}>
+            <div className={`${emNegocio ? (rankings ? 'xl:col-span-5' : 'xl:col-span-10') : 'xl:col-span-5'} bg-card border border-border rounded-lg p-2`}>
               <div className="flex items-center justify-between mb-2">
                 <h3 className="text-[11px] font-semibold text-muted-foreground uppercase">Mix Modelos</h3>
               </div>
@@ -568,8 +572,10 @@ export default function ProducaoPage({ emNegocio = false }: { emNegocio?: boolea
 type Ranking = { titulo: string; linhas: { resp: string; n: number }[] };
 
 /** Dois rankings de vendedores (negócios fechados): trimestre e ano em curso, até hoje. Clicar filtra. */
-function RankingVendedores({ rankings, selected, onClick }: {
+function RankingVendedores({ rankings, selected, onClick, compacto = false, className = '' }: {
   rankings: { trimestre: Ranking; ano: Ranking }; selected: string | null; onClick: (resp: string) => void;
+  /** Ao lado do Mix Modelos (desktop): listas com scroll na altura da linha. */
+  compacto?: boolean; className?: string;
 }) {
   const MEDALHA = ['#D4A017', '#9CA3AF', '#B87333'];
   const lista = (r: Ranking) => {
@@ -577,14 +583,14 @@ function RankingVendedores({ rankings, selected, onClick }: {
     const total = r.linhas.reduce((s, l) => s + l.n, 0);
     return (
       <div className="min-w-0">
-        <div className="mb-1.5 flex items-baseline justify-between gap-2">
+        <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-2">
           <h4 className="text-[11px] font-semibold text-foreground">{r.titulo}</h4>
           <span className="text-[10px] text-muted-foreground tabular-nums">{total} negócios</span>
         </div>
         {r.linhas.length === 0 ? (
           <p className="py-4 text-center text-[11px] text-muted-foreground">Sem negócios.</p>
         ) : (
-          <ol className="space-y-1">
+          <ol className={`space-y-1 ${compacto ? 'max-h-44 overflow-y-auto pr-1' : ''}`}>
             {r.linhas.map((l, i) => {
               const dim = !!selected && selected !== l.resp;
               return (
@@ -608,12 +614,12 @@ function RankingVendedores({ rankings, selected, onClick }: {
     );
   };
   return (
-    <div className="bg-card border border-border rounded-lg p-2">
+    <div className={`bg-card border border-border rounded-lg p-2 ${className}`}>
       <div className="mb-2 flex items-center gap-1.5">
         <Trophy className="h-3.5 w-3.5 text-primary" />
         <h3 className="text-[11px] font-semibold text-muted-foreground uppercase">Ranking de vendedores · negócios fechados</h3>
       </div>
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className={`grid md:grid-cols-2 ${compacto ? 'gap-3' : 'gap-4'}`}>
         {lista(rankings.trimestre)}
         {lista(rankings.ano)}
       </div>
