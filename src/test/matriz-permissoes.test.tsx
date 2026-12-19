@@ -46,10 +46,23 @@ describe('matriz de permissões', () => {
       const bloco = screen.getAllByRole('heading', { level: 4 }).find(h => h.textContent?.startsWith(area.label))!.closest('tbody') as HTMLElement;
       expect(bloco, `área ${area.label}`).toBeTruthy();
       for (const t of tabs) {
-        expect(within(bloco).getAllByText(t.label).length, `${t.label} em ${area.label}`).toBeGreaterThan(0);
+        // Um tab que vive dentro de outro na barra lateral (Demos · Agenda) aparece indentado só com o seu nome.
+        const texto = t.navParent ? t.label.split(' · ').pop()! : t.label;
+        expect(within(bloco).getAllByText(texto).length, `${t.label} em ${area.label}`).toBeGreaterThan(0);
       }
     }
     const vn = screen.getAllByRole('heading', { level: 4 }).find(h => h.textContent?.startsWith('Vendas VN'))!.closest('tbody') as HTMLElement;
     expect(within(vn).getByText('Multas')).toBeTruthy();
+  });
+
+  it('segue a barra lateral: os sub-tabs do Kaizen ficam juntos por baixo de "Kaizen" e a Agenda por baixo das Demos', () => {
+    render(<RolesPanel roles={roles} users={[]} loading={false} onSaved={async () => {}} />);
+    const vn = screen.getAllByRole('heading', { level: 4 }).find(h => h.textContent?.startsWith('Vendas VN'))!.closest('tbody') as HTMLElement;
+    const linhas = Array.from(vn.querySelectorAll('tr')).map(tr => tr.querySelector('td')?.textContent?.trim());
+    const i = linhas.indexOf('Kaizen');
+    expect(i).toBeGreaterThan(0);
+    expect(linhas.slice(i + 1, i + 6)).toEqual(['Bizagi', 'Leads CME', 'Multas', 'Escala', 'Performance']);
+    expect(linhas.slice(0, 4)).toEqual(['Vendas VN', 'Diário', 'Negócios', 'Funil']);
+    expect(linhas[linhas.indexOf('Demos') + 1]).toBe('Agenda');
   });
 });
