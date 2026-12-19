@@ -98,17 +98,21 @@ export function calcRealizacao(control: ControlRecord[], objetivos: Pick<Objetiv
  * por isso o total bate sempre com os gauges do período.
  * - 110%: arredondado para cima (como o "110%" do gauge de retails). No total
  *   é 110% do objetivo do período, não a soma dos 110% mensais.
- * - NF/298: faturas (inclui VP, como o gauge) a dividir por retails.
+ * - NF/298: faturas (inclui VP, como o gauge) a dividir pelos retails já feitos.
+ * - Retails, QoR e BEV mostram a PREVISÃO de fecho (dez/2026, pedido do João): o que já é retail
+ *   mais a carteira/matrícula prevista entregar no mês, como a previsão dos gauges (sem o ajuste
+ *   excecional). Serve para decidir antes de o mês fechar; num mês fechado é igual ao real.
  * ──────────────────────────────────────────────────────────────────────────── */
 
 export interface LinhaQuadro {
   /** 'AAAA/MM', ou 'total'. */
   mes: string;
   objOrc: number; objBmw: number; bmw110: number;
-  real: number; realPct: number | null; deltaBmw: number; delta110: number;
+  /** Previsão de fecho de retails (feito + previsto entregar no mês). */
+  prev: number; prevPct: number | null; deltaBmw: number; delta110: number;
   nf: number; nfPor298: number | null;
-  qorObj: number; qorReal: number; qorPct: number | null;
-  bevObj: number; bev110: number; bevReal: number; bevPct: number | null;
+  qorObj: number; qorPrev: number; qorPct: number | null;
+  bevObj: number; bev110: number; bevPrev: number; bevPct: number | null;
 }
 
 const racio = (v: number, t: number) => (t ? v / t : null);
@@ -119,11 +123,11 @@ function linha(mes: string, r: Realizacao): LinhaQuadro {
   return {
     mes,
     objOrc: r.targetCaetano, objBmw: r.targetBMW, bmw110,
-    real: r.retails, realPct: racio(r.retails, r.targetBMW),
-    deltaBmw: r.retails - r.targetBMW, delta110: r.retails - bmw110,
+    prev: r.retailsPrevisao, prevPct: racio(r.retailsPrevisao, r.targetBMW),
+    deltaBmw: r.retailsPrevisao - r.targetBMW, delta110: r.retailsPrevisao - bmw110,
     nf: r.faturas, nfPor298: racio(r.faturas, r.retails),
-    qorObj: r.qor.target, qorReal: r.qor.atual, qorPct: racio(r.qor.atual, r.qor.target),
-    bevObj: r.bev.target, bev110: c110(r.bev.target), bevReal: r.bev.atual, bevPct: racio(r.bev.atual, r.bev.target),
+    qorObj: r.qor.target, qorPrev: r.qor.previsao, qorPct: racio(r.qor.previsao, r.qor.target),
+    bevObj: r.bev.target, bev110: c110(r.bev.target), bevPrev: r.bev.previsao, bevPct: racio(r.bev.previsao, r.bev.target),
   };
 }
 

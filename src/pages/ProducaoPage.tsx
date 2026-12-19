@@ -578,6 +578,7 @@ function RankingVendedores({ rankings, selected, onClick, compacto = false, clas
   compacto?: boolean; className?: string;
 }) {
   const MEDALHA = ['#D4A017', '#9CA3AF', '#B87333'];
+  // Condensado (dez/2026): linhas juntas, sem espaço desperdiçado entre as barras.
   const lista = (r: Ranking) => {
     const max = r.linhas[0]?.n || 1;
     const total = r.linhas.reduce((s, l) => s + l.n, 0);
@@ -590,17 +591,17 @@ function RankingVendedores({ rankings, selected, onClick, compacto = false, clas
         {r.linhas.length === 0 ? (
           <p className="py-4 text-center text-[11px] text-muted-foreground">Sem negócios.</p>
         ) : (
-          <ol className={`space-y-1 ${compacto ? 'max-h-44 overflow-y-auto pr-1' : ''}`}>
+          <ol className={`space-y-0 ${compacto ? 'max-h-44 overflow-y-auto pr-1' : ''}`}>
             {r.linhas.map((l, i) => {
               const dim = !!selected && selected !== l.resp;
               return (
                 <li key={l.resp}>
                   <button type="button" onClick={() => onClick(l.resp)} aria-pressed={selected === l.resp}
-                    className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-muted/60" style={{ opacity: dim ? 0.35 : 1 }}>
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold tabular-nums"
+                    className="flex w-full items-center gap-1.5 rounded px-1 py-px text-left leading-none hover:bg-muted/60" style={{ opacity: dim ? 0.35 : 1 }}>
+                    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-bold tabular-nums"
                       style={i < 3 ? { background: MEDALHA[i], color: 'white' } : undefined}>{i + 1}</span>
                     <span className={`w-12 shrink-0 truncate text-[11px] ${selected === l.resp ? 'font-bold' : 'font-medium'}`}>{l.resp}</span>
-                    <span className="h-3 flex-1 overflow-hidden rounded-sm bg-muted">
+                    <span className="h-2.5 flex-1 overflow-hidden rounded-sm bg-muted">
                       <span className="block h-full rounded-sm bg-[#1C69D4]" style={{ width: `${(l.n / max) * 100}%` }} />
                     </span>
                     <span className="w-7 text-right text-[11px] font-bold tabular-nums">{l.n}</span>

@@ -4,17 +4,17 @@ import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, BarChart, Bar, XAxis
 import { useData } from '@/contexts/DataContext';
 import { useRecordEditor } from '@/components/RecordEditor';
 import { DetalheNegocios } from '@/components/wip/DetalheNegocios';
+import ImportarButton from '@/components/ImportarButton';
 import { RealizacaoCard } from '@/components/wip/RealizacaoObjetivo';
 import { ClickableDonutCard } from '@/components/wip/ClickableDonutCard';
 import { calcRealizacao, quadroMensal } from '@/lib/realizacao';
 import { QuadroObjetivos } from '@/components/negocio/QuadroObjetivos';
 import { BarraMeses } from '@/components/negocio/BarraMeses';
 import { mesesDaFaixa, usePeriodoNegocio } from '@/lib/periodo-meses';
-import { ajusteRetails } from '@/lib/viaturas';
 import { isParked } from '@/components/ExtraFilters';
 import { STATUS_COLORS, finCor } from '@/lib/estados-vn';
 import {
-  contaParaObjetivo, isEmCarteira, isEntregue, mesEntrega, mesKey, noUniverso, primeiroMesNegocio,
+  isEmCarteira, isEntregue, mesEntrega, mesKey, noUniverso, primeiroMesNegocio,
 } from '@/lib/negocio-vn';
 import type { ControlRecord, ObjetivoTotal } from '@/types/data';
 
@@ -136,19 +136,6 @@ function Card({ title, children, className = '', action }: { title?: ReactNode; 
       {children}
     </section>
   );
-}
-
-function Kpi({ label, value, color, active, onClick }: { label: string; value: ReactNode; color?: string; active?: boolean; onClick?: () => void }) {
-  const cls = `rounded-xl border bg-card p-3 shadow-sm text-left ${active ? 'border-primary ring-1 ring-primary' : 'border-border'}`;
-  const body = (
-    <>
-      <div className="text-2xl font-bold tabular-nums leading-none" style={color ? { color } : undefined}>{value}</div>
-      <div className="text-[11px] font-medium text-muted-foreground mt-1">{label}</div>
-    </>
-  );
-  return onClick
-    ? <button type="button" onClick={onClick} aria-pressed={!!active} className={`${cls} hover:bg-muted/50`}>{body}</button>
-    : <div className={cls}>{body}</div>;
 }
 
 /** Secção "Indicadores" com os gráficos, colapsada por defeito. */
@@ -370,7 +357,7 @@ function StatusResponsavel({ ctx }: { ctx: Ctx }) {
       {dados.length === 0 ? (
         <p className="py-6 text-center text-xs text-muted-foreground">Sem negócios para os filtros escolhidos.</p>
       ) : (
-        <div className="h-[260px] xl:h-[230px]">
+        <div className="h-[260px] xl:h-[420px]">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={dados} maxBarSize={72} margin={{ top: 16, right: 8, left: -8, bottom: 0 }}
               onClick={(d: { activePayload?: { payload?: { resp?: string } }[] }, e: { ctrlKey?: boolean; metaKey?: boolean }) => {
@@ -486,37 +473,18 @@ function Entregas({ ctx, set, hoje, control, objetivos }: {
   const list = sub.por();
   const entregues = list.filter(isEntregue);
   const pendentes = list.filter(isEmCarteira);
-  const retailsObj = entregues.filter(contaParaObjetivo).length + ajusteRetails(set);
-  // Previsão como na WIP VN (gauge dos retails): o que já é retail e conta para o objetivo mais o que
-  // ainda está previsto entregar, sem o ajuste excecional (esse só corrige os retails já feitos).
-  const previsao = entregues.filter(contaParaObjetivo).length + pendentes.filter(contaParaObjetivoPendente).length;
-  const emMat = pendentes.filter(r => r.status === 'Matricula').length;
   const realizacao = useMemo(() => calcRealizacao(control, objetivos, set), [control, objetivos, set]);
   const quadro = useMemo(() => quadroMensal(control, objetivos, [...set]), [control, objetivos, set]);
   const temFiltros = (Object.keys(ctx.f) as Dim[]).some(d => ctx.f[d].size > 0);
   const cats = CATS;
-  const cat = ctx.f.cat;
-  const so = (...c: Cat[]) => cat.size === c.length && c.every(x => cat.has(x));
 
   return (
     <div className="space-y-4">
       {/* Como na WIP VN: Status por Responsável (o motor das reuniões de vendas) ao lado da Realização. */}
       {/* items-start: abrir os objetivos por mês só faz crescer o cartão da realização. */}
       <div className="grid gap-4 xl:grid-cols-2 xl:items-start">
-        {/* No desktop os KPIs ficam por baixo do Status, ao lado dos gauges (sem espaço vazio);
-         *  em ecrãs mais pequenos vêm primeiro, como antes. */}
-        <div className="flex flex-col gap-4">
-          <StatusResponsavel ctx={sub} />
-          <div className="order-first grid grid-cols-2 gap-3 lg:grid-cols-4 xl:order-none xl:grid-cols-2">
-            <Kpi label={`Retails para objetivo${ajusteRetails(set) ? ` (ajuste ${ajusteRetails(set)})` : ''}`} value={retailsObj} color={COR.retail}
-              active={so('retail')} onClick={() => ctx.definir('cat', so('retail') ? [] : ['retail'])} />
-            <Kpi label="Por entregar no período" value={pendentes.length} color={COR.carteira}
-              active={so('matricula', 'carteira')} onClick={() => ctx.definir('cat', so('matricula', 'carteira') ? [] : ['matricula', 'carteira'])} />
-            <Kpi label="Em matrícula" value={emMat} color={COR.matricula}
-              active={so('matricula')} onClick={() => ctx.definir('cat', so('matricula') ? [] : ['matricula'])} />
-            <Kpi label="Previsão" value={previsao} />
-          </div>
-        </div>
+        {/* Sem os 4 cartões de resumo (dez/2026): repetiam o Status e os gauges. */}
+        <StatusResponsavel ctx={sub} />
         <RealizacaoCard realization={realizacao} qorBev compacto anexoTitulo="Objetivos por mês"
           anexo={<QuadroObjetivos meses={quadro.meses} total={quadro.total} hoje={hoje} embutido />}
           nota={temFiltros ? 'Total VN do período, como na WIP: os objetivos não são por vendedor nem modelo, por isso os gauges não respondem aos filtros.' : undefined} />
@@ -528,10 +496,8 @@ function Entregas({ ctx, set, hoje, control, objetivos }: {
           <Indicadores ctx={sub} />
         </div>
       </Colapsavel>
-      <DetalheNegocios titulo="Negócios do período" rows={[...pendentes, ...entregues]} openEditor={ctx.onOpen} csvNome="negocio_vn_entregas" />
+      <DetalheNegocios titulo="Negócios do período" rows={[...pendentes, ...entregues]} openEditor={ctx.onOpen} csvNome="negocio_vn_entregas"
+        toolbar={<ImportarButton />} />
     </div>
   );
 }
-
-/** Pendentes que, quando entregues, contarão para o objetivo (VP não conta, como no WIP). */
-const contaParaObjetivoPendente = (r: ControlRecord) => contaParaObjetivo({ ...r, status: 'Retail' });

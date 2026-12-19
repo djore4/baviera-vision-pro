@@ -3,7 +3,7 @@ import { comQoR } from '@/lib/texto';
 import type { LinhaQuadro } from '@/lib/realizacao';
 
 /* Quadro mensal de objetivos do Negócio VN: a leitura do Excel (BMW, orçamento,
- * NF/298, QoR, BEV) com uma coluna por mês do período e o total. As contas
+ * NF/298, QoR, BEV), com a previsão de fecho de cada mês em vez do real, com uma coluna por mês do período e o total. As contas
  * estão em lib/realizacao (quadroMensal). */
 
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
@@ -27,8 +27,8 @@ const BLOCOS: { titulo: string; linhas: Linha[] }[] = [
       { label: 'Obj. orçamento', valor: l => l.objOrc },
       { label: 'Obj. BMW', valor: l => l.objBmw },
       { label: '110% BMW', valor: l => l.bmw110 },
-      { label: 'Real', valor: l => l.real, forte: true },
-      { label: 'Real %', valor: l => pct(l.realPct), cor: l => corPct(l.realPct), forte: true },
+      { label: 'Previsão', valor: l => l.prev, forte: true },
+      { label: 'Previsão %', valor: l => pct(l.prevPct), cor: l => corPct(l.prevPct), forte: true },
       { label: 'Δ BMW', valor: l => sinal(l.deltaBmw), cor: l => corDelta(l.deltaBmw) },
       { label: 'Δ 110%', valor: l => sinal(l.delta110), cor: l => corDelta(l.delta110) },
     ],
@@ -48,7 +48,7 @@ const BLOCOS: { titulo: string; linhas: Linha[] }[] = [
     titulo: 'QoR',
     linhas: [
       { label: 'Objetivo', valor: l => l.qorObj },
-      { label: 'Real', valor: l => l.qorReal, forte: true },
+      { label: 'Previsão', valor: l => l.qorPrev, forte: true },
       { label: '%', valor: l => pct(l.qorPct), cor: l => corPct(l.qorPct) },
     ],
   },
@@ -57,7 +57,7 @@ const BLOCOS: { titulo: string; linhas: Linha[] }[] = [
     linhas: [
       { label: 'Objetivo', valor: l => l.bevObj },
       { label: '110%', valor: l => l.bev110 },
-      { label: 'Real', valor: l => l.bevReal, forte: true },
+      { label: 'Previsão', valor: l => l.bevPrev, forte: true },
       { label: '%', valor: l => pct(l.bevPct), cor: l => corPct(l.bevPct) },
     ],
   },
@@ -113,7 +113,10 @@ export function QuadroObjetivos({ meses, total, hoje, embutido = false }: { mese
           ))}
         </table>
       </div>
-      {emCurso && <p className="mt-2 text-[10px] text-muted-foreground">* Mês em curso: real até hoje.</p>}
+      <p className="mt-2 text-[10px] text-muted-foreground">
+        Previsão de fecho: retails já feitos mais a carteira e as matrículas previstas entregar no mês (sem ajustes excecionais).
+        {emCurso && ' * Mês em curso.'}
+      </p>
     </section>
   );
 }

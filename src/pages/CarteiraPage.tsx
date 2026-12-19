@@ -452,7 +452,9 @@ export default function CarteiraPage({ emNegocio = false }: { emNegocio?: boolea
 
           <div className="bg-card border border-border rounded-lg p-2 flex-1 flex flex-col min-h-0">
             <h3 className="text-[11px] font-semibold text-muted-foreground uppercase mb-1">Distribuição Carteira</h3>
-            <div className="flex-1 min-h-[240px] lg:min-h-0">
+            {/* Altura explícita fora do desktop: com só min-height, o height 100% do gráfico resolvia
+             *  para 0 e a pizza não aparecia no mobile. No desktop estica com flex-1 (coluna absoluta). */}
+            <div className="h-[320px] lg:h-auto lg:flex-1 lg:min-h-0">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Tooltip content={<TooltipPizza total={totalCarteira || 1} />} />
