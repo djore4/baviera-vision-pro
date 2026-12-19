@@ -49,6 +49,14 @@ vi.mock('@/lib/notifications', async (orig) => ({
   createNotification: (...a: unknown[]) => createNotification(...(a as [])),
   deleteNotification: vi.fn(async () => {}),
 }));
+const criarLembrete = vi.fn(async () => {});
+let LEMBRETES: Array<Record<string, unknown>> = [];
+vi.mock('@/lib/lembretes', async (orig) => ({
+  ...(await orig<typeof import('@/lib/lembretes')>()),
+  listarLembretes: vi.fn(async () => ({ lembretes: LEMBRETES, ativo: true })),
+  criarLembrete: (...a: unknown[]) => criarLembrete(...(a as [])),
+  apagarLembrete: vi.fn(async () => {}),
+}));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import PainelPage from '@/pages/PainelPage';
@@ -62,7 +70,7 @@ const abrir = async (id: string) => {
 
 beforeEach(() => {
   openEditor.mockReset(); createNotification.mockClear(); darBaixa.mockClear(); registarBizagi.mockClear(); registarEntrega.mockClear();
-  ADMIN = false; NOTIFS = [];
+  ADMIN = false; NOTIFS = []; LEMBRETES = []; criarLembrete.mockClear();
   localStorage.clear();
   CONTROL = [
     rec({ resp: 'AC', week198: '12P', model: 'iX1', cliente: 'Maria', chas: 'PARK1' }),       // parque sem matrícula
@@ -78,8 +86,13 @@ describe('Painel', () => {
     montar();
     // Primeiro e último nome (não o email nem o nome do meio).
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(/Ana Costa$/);
-    // Sem tema escolhido não há cartões: o resumo está no gráfico.
-    expect(screen.queryByTestId('alerta-sem-bizagi')).not.toBeInTheDocument();
+    // Sem tema escolhido, cada tema do gráfico tem o seu cartão com o detalhe.
+    expect(screen.getByTestId('alerta-sem-bizagi')).toBeInTheDocument();
+    expect(screen.getByTestId('alerta-parque-sem-matricula')).toBeInTheDocument();
+    // Já não há "Para tratar primeiro", botão Widget nem a linha "Em dia".
+    expect(screen.queryByTestId('painel-prioridades')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('abrir-widget')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('painel-em-dia')).not.toBeInTheDocument();
     // "Os meus (AC)": parque + financiamento; o Bizagi do ZZ (Série 5) não aparece, só o meu (X7).
     expect(screen.getByTestId('grafico-parque-sem-matricula')).toBeInTheDocument();
     expect(screen.getByTestId('grafico-financiamento-bmw')).toBeInTheDocument();
@@ -144,7 +157,7 @@ describe('Painel', () => {
     await waitFor(() => expect(registarBizagi).toHaveBeenCalledWith(CONTROL.find(r => r.model === 'X7')!.id, 'BZ-77'));
   });
 
-  it('o gráfico resumo abre os cartões dos temas escolhidos (e fecha-os)', async () => {
+  it('o gráfico resumo filtra os cartões pelos temas escolhidos', async () => {
     montar();
     const g = await screen.findByTestId('painel-grafico');
     expect(within(g).getByTestId('grafico-sem-bizagi')).toHaveTextContent('1');
@@ -152,13 +165,13 @@ describe('Painel', () => {
     expect(within(g).getByTestId('grafico-sem-bizagi')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('alerta-sem-bizagi')).toBeInTheDocument();
     expect(screen.queryByTestId('alerta-parque-sem-matricula')).not.toBeInTheDocument();
-    expect(screen.getByTestId('painel-prioridades')).not.toHaveTextContent('iX1');   // as prioridades seguem o filtro
     // Uma segunda regra junta-se à primeira.
     fireEvent.click(within(g).getByTestId('grafico-parque-sem-matricula'));
     expect(screen.getByTestId('alerta-parque-sem-matricula')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('grafico-limpar-filtro'));
-    expect(screen.queryByTestId('alerta-sem-bizagi')).not.toBeInTheDocument();
-    expect(screen.getByTestId('painel-prioridades')).toHaveTextContent('iX1');
+    // Sem filtro voltam todos os cartões.
+    expect(screen.getByTestId('alerta-sem-bizagi')).toBeInTheDocument();
+    expect(screen.getByTestId('alerta-financiamento-bmw')).toBeInTheDocument();
     expect(screen.queryByTestId('painel-filtro')).not.toBeInTheDocument();
   });
 
@@ -246,5 +259,20 @@ describe('Painel', () => {
     fireEvent.click(screen.getByRole('button', { name: /Publicar/ }));
     await waitFor(() => expect(createNotification).toHaveBeenCalledTimes(1));
     expect(createNotification).toHaveBeenCalledWith(expect.objectContaining({ title: 'Atenção', painel: true, audience: 'all' }));
+  });
+
+  it('agenda um lembrete pessoal e lista os já agendados', async () => {
+    LEMBRETES = [{ id: 'l1', user_email: 'ana@x.pt', texto: 'Ligar ao Rui', quando: new Date(Date.now() + 3600e3).toISOString(), disparado_em: null, created_at: '' }];
+    montar();
+    const card = await screen.findByTestId('painel-lembretes');
+    expect(await within(card).findByText('Ligar ao Rui')).toBeInTheDocument();
+    fireEvent.change(within(card).getByLabelText('Texto do lembrete'), { target: { value: 'Confirmar entrega X5' } });
+    fireEvent.click(within(card).getByRole('button', { name: 'Amanhã 9h' }));
+    fireEvent.click(within(card).getByRole('button', { name: /Agendar/ }));
+    await waitFor(() => expect(criarLembrete).toHaveBeenCalled());
+    const [texto, quando, email] = criarLembrete.mock.calls[0] as unknown as [string, Date, string];
+    expect(texto).toBe('Confirmar entrega X5');
+    expect(quando.getHours()).toBe(9);
+    expect(email).toBe('ana@x.pt');
   });
 });

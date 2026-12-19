@@ -1,21 +1,21 @@
 import { useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { CheckCircle2, CalendarCheck, FileSignature, Handshake, ParkingSquare, Briefcase, Sparkles, Flame, ChevronDown, Smartphone } from 'lucide-react';
+import { CalendarCheck, FileSignature, Handshake, ParkingSquare, Briefcase, Sparkles, ChevronDown } from 'lucide-react';
 import { useRecordEditor } from '@/components/RecordEditor';
-import { AlertaCard, DiasChip, REGRA_ICONS, SEV_STYLE } from '@/components/painel/AlertaCard';
+import { AlertaCard } from '@/components/painel/AlertaCard';
 import { ComporMensagem, MensagensLista } from '@/components/painel/MensagensPainel';
 import { AcaoSheet } from '@/components/painel/AcaoSheet';
 import { BaixasRecentes } from '@/components/painel/BaixasRecentes';
 import { DetalheDia } from '@/components/painel/DetalheDia';
+import { LembretesCard } from '@/components/painel/LembretesCard';
 import { LimparPendentes } from '@/components/painel/LimparPendentes';
 import { ResumoGrafico } from '@/components/painel/ResumoGrafico';
 import { cn } from '@/lib/utils';
 import { saudacao, useDiario } from '@/hooks/useDiario';
-import { DESTINO, principaisTarefas, REGRAS, ROTULO_CURTO, type AlertaItem, type RegraId, type TileKey } from '@/lib/painel';
+import { DESTINO, ROTULO_CURTO, type AlertaItem, type RegraId, type TileKey } from '@/lib/painel';
 
 /* ── Painel ──────────────────────────────────────────────────────────────────
- * Ecrã de abertura: resume o dia, indica as principais tarefas, mostra as
- * mensagens da administração e as pendências/alertas por regra (ver lib/painel).
+ * Ecrã de abertura: resume o dia, mostra as mensagens da administração, as
+ * pendências/alertas por regra (ver lib/painel) e os lembretes de cada um.
  * Mostra a equipa toda ou só os negócios de um comercial ("Os meus"); os avisos de
  * Demos/Stock (preço, prémios) não têm dono e aparecem sempre.
  * Os dados vêm de useDiario (partilhado com o widget de smartphone).
@@ -56,11 +56,9 @@ export default function PainelPage() {
   const gruposVistos = useMemo(
     () => (filtroAtivo.size ? grupos.filter(g => filtroAtivo.has(g.regra.id)) : grupos),
     [grupos, filtroAtivo]);
-  const principais = useMemo(() => principaisTarefas(gruposVistos), [gruposVistos]);
 
-  // Os cartões só aparecem para os temas escolhidos no gráfico (o resumo já está no gráfico).
-  const comItens = filtroAtivo.size ? gruposVistos.filter(g => g.itens.length > 0) : [];
-  const emDia = grupos.filter(g => g.itens.length === 0);
+  // Cada tema do gráfico tem o seu cartão com o detalhe; escolher temas no gráfico filtra os cartões.
+  const comItens = gruposVistos.filter(g => g.itens.length > 0);
 
   if (!d.pronto) {
     return <div className="grid h-96 place-items-center text-sm text-muted-foreground">A carregar o diário…</div>;
@@ -109,10 +107,6 @@ export default function PainelPage() {
               {eu && <option value="meus" className="text-foreground">Os meus ({eu})</option>}
               {resps.filter(r => r !== eu).map(r => <option key={r} value={r} className="text-foreground">{r}</option>)}
             </select>
-            <Link to="/widget/diario" title="Abrir o widget do Diário (smartphone)" data-testid="abrir-widget"
-              className="inline-flex h-8 items-center gap-1 rounded-md border border-white/20 bg-white/10 px-2 text-xs font-medium text-white hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40">
-              <Smartphone className="h-3.5 w-3.5" /> Widget
-            </Link>
             {isAdmin && <ComporMensagem autorEmail={email} autorNome={nome} onEnviada={carregar} />}
           </div>
         </div>
@@ -164,39 +158,6 @@ export default function PainelPage() {
           onDispensar={dispensar} onApagada={removerNotificacao} />
       </div>
 
-      {/* Principais tarefas */}
-      {principais.length > 0 && (
-        <section className="rounded-xl border border-border bg-card p-4 shadow-sm" data-testid="painel-prioridades">
-          <h2 className="flex items-center gap-2 text-sm font-semibold"><Flame className="h-4 w-4 text-destructive" /> Para tratar primeiro</h2>
-          <ol className="mt-2 divide-y divide-border/60">
-            {principais.map((t, i) => {
-              const Icon = REGRA_ICONS[t.regra];
-              const st = SEV_STYLE[t.severidade];
-              const abre = !!t.registo;
-              const corpo = (
-                <>
-                  <span className="w-4 shrink-0 text-center text-xs font-bold tabular-nums text-muted-foreground">{i + 1}</span>
-                  <span className={cn('grid h-7 w-7 shrink-0 place-items-center rounded-md', st.icone)}><Icon className="h-3.5 w-3.5" /></span>
-                  <div className="min-w-0 flex-1 text-left">
-                    <div className="truncate text-sm font-medium">{t.titulo} <span className="font-normal text-muted-foreground">· {t.detalhe}</span></div>
-                    <div className="truncate text-xs text-muted-foreground">{REGRAS[t.regra].titulo}</div>
-                  </div>
-                  {!respFiltro && t.resp && <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">{t.resp}</span>}
-                  <DiasChip item={t} />
-                </>
-              );
-              return (
-                <li key={t.id}>
-                  {abre ? (
-                    <button type="button" onClick={() => setAcao(t)}
-                      className="flex w-full items-center gap-2.5 rounded-md px-1 py-2 transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{corpo}</button>
-                  ) : <div className="flex items-center gap-2.5 px-1 py-2">{corpo}</div>}
-                </li>
-              );
-            })}
-          </ol>
-        </section>
-      )}
 
       {/* Pendências e alertas, por regra */}
       {comItens.map(g => {
@@ -208,6 +169,8 @@ export default function PainelPage() {
                 destino={canView(d.tab) ? { path: d.path, label: d.label } : null} />
             );
       })}
+
+      <LembretesCard email={email} />
 
       {!temPendencias && (
         <section className="grid place-items-center rounded-xl border border-dashed border-border bg-card/50 px-4 py-12 text-center">
@@ -226,14 +189,6 @@ export default function PainelPage() {
       {isAdmin && (
         <LimparPendentes grupo={limpar ? grupos.find(g => g.regra.id === limpar && g.itens.length > 0) ?? null : null}
           email={email} onClose={() => setLimpar(null)} onFeito={recarregarTudo} />
-      )}
-
-      {/* Regras sem nada a assinalar: uma linha, para não ocupar espaço. */}
-      {temPendencias && emDia.length > 0 && (
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-muted-foreground" data-testid="painel-em-dia">
-          <span className="inline-flex items-center gap-1 font-medium text-emerald-600"><CheckCircle2 className="h-3.5 w-3.5" /> Em dia:</span>
-          {emDia.map(g => <span key={g.regra.id}>{g.regra.titulo}</span>)}
-        </p>
       )}
     </div>
   );
