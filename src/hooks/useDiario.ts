@@ -133,8 +133,11 @@ export function useDiario() {
 
   const chavesBaixa = useMemo(() => new Set(baixas.map(b => chaveBaixa(b.regra, b.chave))), [baixas]);
   const pendentesSeguros = useMemo(
-    () => (veSeguros && seguros ? alertasSeguros(seguros.lista, seguros.vendidas, seguros.parque, hoje) : []),
-    [veSeguros, seguros, hoje]);
+    // Os seguros não têm dono: aparecem na vista da equipa, de um Genius ou do próprio (chefe/Genius/admin),
+    // mas não quando se escolhe um comercial no seletor (os vendedores não tratam seguros).
+    () => (veSeguros && seguros && (escopoAtual === 'equipa' || escopoAtual === 'meus' || escopoAtual.startsWith('genius:'))
+      ? alertasSeguros(seguros.lista, seguros.vendidas, seguros.parque, hoje) : []),
+    [veSeguros, seguros, hoje, escopoAtual]);
   const grupos = useMemo(
     () => calcAlertas(control, { hoje, entradas, eventos, leadsCme, baixas: chavesBaixa, resp: respFiltro, seguros: pendentesSeguros, premios })
       .filter(g => !(vistaGenius && REGRAS_FORA_GENIUS.has(g.regra.id))),

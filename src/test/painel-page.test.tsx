@@ -329,6 +329,23 @@ describe('Painel', () => {
     ROLE = 'Chefe de Vendas';
     montar();
     expect(await screen.findByTestId('alerta-seguro-pendente')).toHaveTextContent('i4 eDrive35');
+    // Ao escolher um vendedor no seletor, o Diário é o dele: sem seguros.
+    fireEvent.change(screen.getByLabelText('Ver'), { target: { value: 'AC' } });
+    await waitFor(() => expect(screen.queryByTestId('alerta-seguro-pendente')).not.toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('Ver'), { target: { value: 'equipa' } });
+    expect(await screen.findByTestId('alerta-seguro-pendente')).toBeInTheDocument();
+  });
+
+  it('administrador: escolhe um vendedor no seletor e os seguros desaparecem', async () => {
+    ADMIN = true;
+    PARQUE = [{ origem: 'demos', ref: 'CH1', chassis: 'CH1', matricula: '33-CC-33', modelo: 'i4', versao: 'eDrive35', marca: 'BMW', area: 'bmw_vn' }];
+    CONTROL.push(rec({ resp: 'FS', week198: '12P', model: 'i5', cliente: 'Outro', chas: 'FS1' }));
+    montar();
+    const ver = await screen.findByLabelText('Ver');
+    fireEvent.change(ver, { target: { value: 'equipa' } });
+    expect(await screen.findByTestId('alerta-seguro-pendente')).toBeInTheDocument();
+    fireEvent.change(ver, { target: { value: 'FS' } });
+    await waitFor(() => expect(screen.queryByTestId('alerta-seguro-pendente')).not.toBeInTheDocument());
   });
 
   it('seletor: quem tem viaturas por entregar aparece (TS) e a vista do JD inclui quem lhe reporta', async () => {
