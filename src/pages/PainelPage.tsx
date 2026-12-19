@@ -165,7 +165,7 @@ export default function PainelPage() {
             return (
               <AlertaCard key={g.regra.id} grupo={g} mostrarResp={!respFiltro}
                 onAbrir={setAcao}
-                onLimpar={isAdmin ? () => setLimpar(g.regra.id) : undefined}
+                onLimpar={isAdmin && g.regra.id !== 'seguro-pendente' ? () => setLimpar(g.regra.id) : undefined}
                 destino={canView(d.tab) ? { path: d.path, label: d.label } : null} />
             );
       })}

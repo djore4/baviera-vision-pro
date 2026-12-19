@@ -365,7 +365,7 @@ export default function DiarioWidgetPage() {
                   <RegraPeca key={g.regra.id} grupo={g} aberta={abertas.has(g.regra.id)} onAlternar={() => alternarRegra(g.regra.id)}
                     mostrarResp={mostrarResp} onAbrir={setAcao}
                     destino={canView(dest.tab) ? { path: dest.path, label: dest.label } : null}
-                    onLimpar={isAdmin ? () => setLimpar(g.regra.id) : undefined} />
+                    onLimpar={isAdmin && g.regra.id !== 'seguro-pendente' ? () => setLimpar(g.regra.id) : undefined} />
                 );
               })}
             </div>

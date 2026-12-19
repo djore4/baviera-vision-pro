@@ -45,7 +45,8 @@ export type RegraId =
   | 'entrega-atrasada'
   | 'entrega-fim-mes'
   | 'reducao-preco'
-  | 'premio-venda';
+  | 'premio-venda'
+  | 'seguro-pendente';
 
 export type Severidade = 'alta' | 'media' | 'info';
 
@@ -105,6 +106,11 @@ export const REGRAS: Record<RegraId, RegraDef> = {
     titulo: 'Prémios de venda novos',
     acao: `Prémio de venda acrescentado nos últimos ${PRAZOS.premioDias} dias.`,
   },
+  'seguro-pendente': {
+    id: 'seguro-pendente', base: 'media', para: 'Seguros · Genius',
+    titulo: 'Seguros pendentes',
+    acao: 'Cancelar seguros de viaturas vendidas, renovar ou arquivar os expirados e segurar o parque.',
+  },
 };
 
 /** Para onde cada cartão leva (só se a pessoa tem acesso ao tab). */
@@ -119,6 +125,7 @@ export const DESTINO: Record<RegraId, { tab: string; path: string; label: string
   'entrega-fim-mes': { tab: 'negocio', path: '/negocio/carteira', label: 'Carteira' },
   'reducao-preco': { tab: 'demos', path: '/demos', label: 'Demos' },
   'premio-venda': { tab: 'demos', path: '/demos', label: 'Demos' },
+  'seguro-pendente': { tab: 'seguros', path: '/seguros', label: 'Seguros' },
 };
 
 /** Nomes curtos das regras (gráfico resumo, filtros). */
@@ -132,12 +139,13 @@ export const ROTULO_CURTO: Record<RegraId, string> = {
   'entrega-fim-mes': 'Entrega fim do mês',
   'reducao-preco': 'Redução de PVP',
   'premio-venda': 'Prémios de venda',
+  'seguro-pendente': 'Seguros',
 };
 
 /** Ordem de apresentação dos grupos (o que exige ação primeiro, as notas informativas no fim). */
 export const ORDEM_REGRAS: RegraId[] = [
   'parque-sem-matricula', 'matriculado-sem-certificado', 'sem-bizagi', 'bev-lead-cme',
-  'entrega-atrasada', 'entrega-fim-mes',
+  'entrega-atrasada', 'entrega-fim-mes', 'seguro-pendente',
   'financiamento-bmw', 'reducao-preco', 'premio-venda',
 ];
 
@@ -216,6 +224,8 @@ export interface ContextoPainel {
   baixas?: Set<string>;
   /** Só os negócios deste comercial (iniciais); null = todos. Os eventos de Demos/Stock não têm dono. */
   resp: string | null;
+  /** Pendentes de Seguros (ver alertasSeguros); só para quem tem acesso ao tab Seguros. */
+  seguros?: AlertaItem[];
 }
 
 /** Chave de uma baixa: a regra e o registo (control_records.id) ou, nos eventos, o id do evento. */
@@ -235,6 +245,7 @@ export const MODO_LIMPEZA: Record<RegraId, ModoLimpeza> = {
   'entrega-fim-mes': 'baixa',
   'reducao-preco': 'baixa',
   'premio-venda': 'baixa',
+  'seguro-pendente': 'baixa',
 };
 
 /** Último dia do mês previsto ('AAAA/MM'), ou null se o mês não estiver definido. */
@@ -249,7 +260,7 @@ export function calcAlertas(control: ControlRecord[], ctx: ContextoPainel): Aler
   const out: Record<RegraId, AlertaItem[]> = {
     'parque-sem-matricula': [], 'matriculado-sem-certificado': [], 'financiamento-bmw': [],
     'sem-bizagi': [], 'bev-lead-cme': [], 'entrega-atrasada': [], 'entrega-fim-mes': [],
-    'reducao-preco': [], 'premio-venda': [],
+    'reducao-preco': [], 'premio-venda': [], 'seguro-pendente': [...(ctx.seguros ?? [])],
   };
   const baixado = (regra: RegraId, r: ControlRecord) => !!r.id && !!ctx.baixas?.has(chaveBaixa(regra, r.id));
   const entradaDe = (r: ControlRecord) => entradas?.get(chassisKey(r.chas)) ?? null;
@@ -381,11 +392,13 @@ export function calcAlertas(control: ControlRecord[], ctx: ContextoPainel): Aler
     const itens = out[id].sort(
       id === 'reducao-preco' || id === 'premio-venda' ? (a, b) => (a.dias ?? 0) - (b.dias ?? 0)   // eventos: o mais recente primeiro
       : id === 'entrega-fim-mes' ? (a, b) => (a.restam ?? 0) - (b.restam ?? 0)                    // o prazo mais curto primeiro
+      : id === 'seguro-pendente' ? (a, b) => RANK_SEV[a.severidade] - RANK_SEV[b.severidade] || maisAntigoPrimeiro(a, b)
       : maisAntigoPrimeiro);
     return { regra: REGRAS[id], itens, urgentes: itens.filter(i => i.severidade === 'alta').length };
   });
 }
 
+const RANK_SEV: Record<Severidade, number> = { alta: 0, media: 1, info: 2 };
 const eur = (n: number) => `${Math.round(n).toLocaleString('pt-PT')} €`;
 
 /** As tarefas que pedem ação (exclui as informativas), as mais urgentes e antigas primeiro. */
