@@ -34,6 +34,7 @@ const config: ClientConfig = {
     { nome: 'Feira', aliases: ['Santa Maria da Feira', 'S. Maria da Feira', 'Sta Maria da Feira'] },
     { nome: 'Aveiro' },
   ],
+  qualidadeGestoras: ['Íris Ferreira', 'Marta Andrade'],
   matricula: {
     to: ['sonia.carvalho@caetano.pt', 'lurdes.aguiar@caetano.pt'],
     cc: ['jose.mesquita@caetano.pt', 'joaocarlos.duarte@caetano.pt'],

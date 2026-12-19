@@ -115,6 +115,10 @@ const ALL_TABS: TabDef[] = [
   // Cartão Caetano Go: cartões feitos por responsável e equipa. 'view': consulta; 'edit': regista,
   // apaga e define objetivos (RLS: migração ccgo). Gerir contas/equipas é só do administrador.
   { key: 'ccgo', label: 'Caetano Go', path: '/ccgo', area: 'apv' },
+  // Ações de qualidade e melhoria contínua e auditorias (antes geridas por email). 'view': consulta;
+  // 'edit': regista, altera e dá pontos de situação; apagar é só do administrador (RLS: migração
+  // qualidade). Está na matriz mas nenhuma função o tem à partida: só os administradores o veem.
+  { key: 'qualidade', label: 'Qualidade', path: '/qualidade', area: 'apv' },
   // ── Administração ───────────────────────────────────────────────────────────
   { key: 'dados', label: 'Dados', path: '/dados', area: 'admin' },
   { key: 'arquivo', label: 'Arquivo', path: '/arquivo', area: 'admin' },
