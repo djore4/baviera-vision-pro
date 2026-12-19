@@ -120,11 +120,11 @@ describe('Negócio VN', () => {
     expect(screen.queryByText(/ainda por entregar em/)).toBeNull();
   });
 
-  it('previsão = retails que contam + por entregar, sem o ajuste excecional (como o gauge da WIP)', () => {
+  it('sem os 4 cartões de resumo (redundantes com o Status e os gauges)', () => {
     render(<NegocioPage />);
-    // Dezembro: n1 já é retail, n2 por entregar. O ajuste de dezembro (-1) só entra nos retails feitos.
-    const kpi = screen.getAllByText('Previsão').find(e => e.className.includes('text-[11px]'))!.parentElement!;
-    expect(kpi.firstElementChild!.textContent).toBe('2');
+    expect(screen.queryByText('Por entregar no período')).toBeNull();
+    expect(screen.queryByText('Em matrícula')).toBeNull();
+    expect(screen.queryByText(/Retails para objetivo/)).toBeNull();
   });
 
   it('legenda do Status com o contador de cada série; sem Retails/Faturas no topo', () => {

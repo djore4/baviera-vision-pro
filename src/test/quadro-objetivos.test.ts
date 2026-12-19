@@ -34,8 +34,8 @@ describe('quadroMensal', () => {
   it('bate com o Excel mês a mês', () => {
     const [abr, mai, jun] = q.meses;
     expect([abr.bmw110, mai.bmw110, jun.bmw110]).toEqual([36, 40, 40]);
-    expect([abr.real, mai.real, jun.real]).toEqual([36, 40, 37]);
-    expect(abr.realPct).toBeCloseTo(1.125);
+    expect([abr.prev, mai.prev, jun.prev]).toEqual([36, 40, 37]);
+    expect(abr.prevPct).toBeCloseTo(1.125);
     expect([abr.deltaBmw, mai.deltaBmw, jun.deltaBmw]).toEqual([4, 4, 1]);
     expect([abr.delta110, mai.delta110, jun.delta110]).toEqual([0, 0, -3]);
     expect(abr.nfPor298).toBeCloseTo(1.31, 2);
@@ -46,18 +46,31 @@ describe('quadroMensal', () => {
 
   it('total do trimestre', () => {
     const t = q.total;
-    expect([t.objOrc, t.objBmw, t.bmw110, t.real]).toEqual([107, 104, 115, 113]);
-    expect(t.realPct).toBeCloseTo(1.087, 3);
+    expect([t.objOrc, t.objBmw, t.bmw110, t.prev]).toEqual([107, 104, 115, 113]);
+    expect(t.prevPct).toBeCloseTo(1.087, 3);
     expect([t.deltaBmw, t.delta110]).toEqual([9, -2]);
     expect(t.nf).toBe(119);
     expect(t.nfPor298).toBeCloseTo(1.05, 2);
-    expect([t.qorObj, t.qorReal, Math.round(t.qorPct! * 100)]).toEqual([19, 28, 147]);
-    expect([t.bevObj, t.bevReal, Math.round(t.bevPct! * 100)]).toEqual([48, 60, 125]);
+    expect([t.qorObj, t.qorPrev, Math.round(t.qorPct! * 100)]).toEqual([19, 28, 147]);
+    expect([t.bevObj, t.bevPrev, Math.round(t.bevPct! * 100)]).toEqual([48, 60, 125]);
   });
 
   it('sem objetivo, a percentagem fica vazia em vez de dividir por zero', () => {
     const v = quadroMensal(CONTROL, [], ['2025/04']).meses[0];
-    expect(v.realPct).toBeNull();
+    expect(v.prevPct).toBeNull();
     expect(v.qorPct).toBeNull();
+  });
+
+  it('mostra a previsão de fecho: carteira e matrícula previstas no mês somam aos retails feitos', () => {
+    const extra = [
+      rec({ status: 'Carteira', mes1: '2025/04', qor: 1 }),
+      rec({ status: 'Matricula', mes1: '2025/04', bev: 1 }),
+      rec({ status: 'Carteira', mes1: '2025/04', type: 'VP' }),   // VP não conta para retails
+    ];
+    const abr = quadroMensal([...CONTROL, ...extra], OBJ, ['2025/04']).meses[0];
+    expect(abr.prev).toBe(38);
+    expect([abr.deltaBmw, abr.delta110]).toEqual([6, 2]);
+    expect([abr.qorPrev, abr.bevPrev]).toEqual([10, 23]);
+    expect(abr.nfPor298).toBeCloseTo(47 / 36, 2);                 // NF/298 continua sobre os retails feitos
   });
 });
