@@ -14,7 +14,7 @@ const CONTROL: ControlRecord[] = [
   rec({ id: 'h1', status: 'Retail', mes1: '2026/11' }),                         // herdado entregue em nov
   rec({ id: 'h2', status: 'Carteira', mes1: '2027/02' }),                       // herdado em carteira
   rec({ id: 'n1', status: 'Retail', neg: d('2026-11-03'), mes1: '2026/12', qor: 1, bev: 1, fin: 'PP' }), // entra nov, sai dez
-  rec({ id: 'n2', status: 'Matricula', neg: d('2026-11-10'), mes1: '2026/12' }),// entra nov, por entregar em dez
+  rec({ id: 'n2', status: 'Matricula', neg: d('2026-11-10'), mes1: '2026/12', ret: 1, week198: 'P' }),// entra nov, por entregar em dez
   rec({ id: 'n3', status: 'Carteira', neg: d('2026-12-02'), mes1: '2027/03' }), // entra dez
 ];
 const openEditor = vi.fn();
@@ -125,6 +125,20 @@ describe('Negócio VN', () => {
     // Retails: previsão 2 (n1 + n2) contra BMW 2 → 100%; BEV: 1 de 4 → 25%.
     expect(screen.getAllByText('(100%)').length).toBeGreaterThan(0);
     expect(screen.getAllByText('(25%)').length).toBeGreaterThan(0);
+  });
+
+  it('filtros (P) em parque e (R) com retoma na barra do período', () => {
+    render(<NegocioPage />);
+    const p = screen.getByRole('button', { name: 'Viaturas em parque' });
+    const r = screen.getByRole('button', { name: 'Negócios com retoma' });
+    expect(p.textContent).toBe('(P)1');
+    expect(r.textContent).toBe('(R)1');
+    fireEvent.click(r);
+    expect(r.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('Com retoma (R)')).toBeTruthy();
+    expect(screen.getByText(/Negócios do período \(1\)/i)).toBeTruthy();
+    fireEvent.click(r);
+    expect(screen.queryByText('Com retoma (R)')).toBeNull();
   });
 
   it('contador Gar / nGar filtra a página', () => {

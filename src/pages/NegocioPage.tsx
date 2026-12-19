@@ -11,6 +11,7 @@ import { QuadroObjetivos } from '@/components/negocio/QuadroObjetivos';
 import { BarraMeses } from '@/components/negocio/BarraMeses';
 import { mesesDaFaixa, usePeriodoNegocio } from '@/lib/periodo-meses';
 import { ajusteRetails } from '@/lib/viaturas';
+import { isParked } from '@/components/ExtraFilters';
 import { STATUS_COLORS, finCor } from '@/lib/estados-vn';
 import {
   contaParaObjetivo, isEmCarteira, isEntregue, mesEntrega, mesKey, noUniverso, primeiroMesNegocio,
@@ -57,6 +58,8 @@ interface Filtros {
   qor: Set<string>; bev: Set<string>; m: Set<string>;
   /** Garantia: 'GAR' (garantido) ou 'nGAR' (não garantido). */
   gar: Set<string>;
+  /** (P) viaturas em parque e (R) negócios com retoma (valor '1' quando ativos). */
+  park: Set<string>; ret: Set<string>;
 }
 type Dim = keyof Filtros;
 type Marca = 'qor' | 'bev' | 'm';
@@ -65,7 +68,7 @@ const MARCAS: { dim: Marca; label: string; cor: string }[] = [
   { dim: 'bev', label: 'BEV', cor: '#16A34A' },
   { dim: 'm', label: 'M', cor: '#8B5CF6' },
 ];
-const VAZIO: Filtros = { resp: new Set(), cat: new Set(), model: new Set(), fin: new Set(), mes: new Set(), qor: new Set(), bev: new Set(), m: new Set(), gar: new Set() };
+const VAZIO: Filtros = { resp: new Set(), cat: new Set(), model: new Set(), fin: new Set(), mes: new Set(), qor: new Set(), bev: new Set(), m: new Set(), gar: new Set(), park: new Set(), ret: new Set() };
 const valor: Record<Dim, (r: ControlRecord) => string> = {
   resp: r => r.resp || '—',
   cat: categoria,
@@ -76,9 +79,27 @@ const valor: Record<Dim, (r: ControlRecord) => string> = {
   gar: r => (r.gar || '—'),
   bev: r => (r.bev === 1 ? '1' : '0'),
   m: r => (r.mPerf === 1 ? '1' : '0'),
+  park: r => (isParked(r) ? '1' : '0'),
+  ret: r => (r.ret === 1 ? '1' : '0'),
 };
-const DIM_LABEL: Record<Dim, string> = { resp: 'Vendedor', cat: 'Estado', model: 'Modelo', fin: 'Pagamento', mes: 'Entrega', qor: 'QoR', bev: 'BEV', m: 'M', gar: 'Garantia' };
+const DIM_LABEL: Record<Dim, string> = { resp: 'Vendedor', cat: 'Estado', model: 'Modelo', fin: 'Pagamento', mes: 'Entrega', qor: 'QoR', bev: 'BEV', m: 'M', gar: 'Garantia', park: 'Em parque (P)', ret: 'Com retoma (R)' };
 const isMarca = (d: Dim): d is Marca => d === 'qor' || d === 'bev' || d === 'm';
+/** Filtros de ligar/desligar: o chip mostra só o nome. */
+const isFlag = (d: Dim) => isMarca(d) || d === 'park' || d === 'ret';
+
+/** No período: entregue no mês ou ainda previsto para esse mês. */
+const noPeriodoDe = (set: Set<string>) => (r: ControlRecord) => set.has(mesEntrega(r)) && (isEntregue(r) || isEmCarteira(r));
+
+/** Botão (P) / (R) da barra do período, com quantos negócios tem. */
+function FiltroFlag({ letra, titulo, n, ativo, onClick }: { letra: string; titulo: string; n: number; ativo: boolean; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={ativo} title={titulo} aria-label={titulo}
+      className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-semibold ${ativo ? 'border-primary bg-primary/10 text-primary ring-1 ring-primary' : 'border-border bg-background text-muted-foreground hover:bg-accent'}`}>
+      ({letra})
+      <span className={`rounded px-1.5 text-[10px] tabular-nums ${ativo ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}>{n}</span>
+    </button>
+  );
+}
 
 /** Aplica os filtros todos menos `excl` (o do próprio gráfico). */
 function aplicar(list: ControlRecord[], f: Filtros, excl?: Dim): ControlRecord[] {
@@ -348,7 +369,7 @@ function StatusResponsavel({ ctx, realizacao }: { ctx: Ctx; realizacao: ReturnTy
     { label: 'Faturas', color: '#16A34A', atual: realizacao.faturas, prev: realizacao.faturasPrevisao },
   ];
   return (
-    <Card className="min-h-[320px]" title="Status por Responsável" action={
+    <Card className="min-h-[320px] xl:min-h-0" title="Status por Responsável" action={
       <div className="flex items-center gap-1.5">
         {kpis.map(k => (
           <span key={k.label} className="rounded px-2 py-0.5 text-[11px] font-semibold tabular-nums" title={`${k.label}: atual / previsão`}
@@ -361,7 +382,7 @@ function StatusResponsavel({ ctx, realizacao }: { ctx: Ctx; realizacao: ReturnTy
       {dados.length === 0 ? (
         <p className="py-6 text-center text-xs text-muted-foreground">Sem negócios para os filtros escolhidos.</p>
       ) : (
-        <div className="min-h-[220px] flex-1">
+        <div className="h-[260px] xl:h-[230px]">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={dados} maxBarSize={72} margin={{ top: 16, right: 8, left: -8, bottom: 0 }}
               onClick={(d: { activePayload?: { payload?: { resp?: string } }[] }, e: { ctrlKey?: boolean; metaKey?: boolean }) => {
@@ -427,7 +448,15 @@ export default function NegocioPage() {
 
   return (
     <div className="space-y-4 animate-fade-in">
-      <BarraMeses valor={faixa} onChange={setFaixa} hoje={agora} anoMin={Number(inicio.slice(0, 4))} />
+      <BarraMeses valor={faixa} onChange={setFaixa} hoje={agora} anoMin={Number(inicio.slice(0, 4))} acoes={
+        <>
+          {([['park', 'P', 'Viaturas em parque'], ['ret', 'R', 'Negócios com retoma']] as const).map(([d, letra, titulo]) => {
+            const ativo = f[d].has('1');
+            const n = aplicar(records, f, d).filter(noPeriodoDe(set)).filter(r => valor[d](r) === '1').length;
+            return <FiltroFlag key={d} letra={letra} titulo={titulo} n={n} ativo={ativo} onClick={() => definir(d, ativo ? [] : ['1'])} />;
+          })}
+        </>
+      } />
 
       {/* Filtros ativos (vindos dos cliques nos gráficos) */}
       {ativos.length > 0 && (
@@ -436,7 +465,7 @@ export default function NegocioPage() {
           {ativos.map(d => (
             <button key={d} type="button" onClick={() => limpar(d)} aria-label={`Limpar filtro ${DIM_LABEL[d]}`}
               className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground hover:bg-primary/90">
-              {isMarca(d) ? DIM_LABEL[d] : <>{DIM_LABEL[d]}: {[...(f[d] as Set<string>)].map(v => fmtValor(d, v)).join(', ')}</>}<X className="h-3 w-3" />
+              {isFlag(d) ? DIM_LABEL[d] : <>{DIM_LABEL[d]}: {[...(f[d] as Set<string>)].map(v => fmtValor(d, v)).join(', ')}</>}<X className="h-3 w-3" />
             </button>
           ))}
           <button type="button" onClick={() => limpar()} className="ml-auto text-[11px] font-medium text-primary hover:underline">Limpar tudo</button>
@@ -464,7 +493,7 @@ function Entregas({ ctx, set, hoje, control, objetivos }: {
   ctx: Ctx; set: Set<string>; hoje: string; control: ControlRecord[];
   objetivos: ObjetivoTotal[];
 }) {
-  const noPeriodo = (r: ControlRecord) => set.has(mesEntrega(r)) && (isEntregue(r) || isEmCarteira(r));
+  const noPeriodo = noPeriodoDe(set);
   const sub = restringir(ctx, noPeriodo);
   const list = sub.por();
   const entregues = list.filter(isEntregue);
@@ -481,19 +510,24 @@ function Entregas({ ctx, set, hoje, control, objetivos }: {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Kpi label={`Retails para objetivo${ajusteRetails(set) ? ` (ajuste ${ajusteRetails(set)})` : ''}`} value={retailsObj} color={COR.retail}
-          active={so('retail')} onClick={() => ctx.definir('cat', so('retail') ? [] : ['retail'])} />
-        <Kpi label="Por entregar no período" value={pendentes.length} color={COR.carteira}
-          active={so('matricula', 'carteira')} onClick={() => ctx.definir('cat', so('matricula', 'carteira') ? [] : ['matricula', 'carteira'])} />
-        <Kpi label="Em matrícula" value={emMat} color={COR.matricula}
-          active={so('matricula')} onClick={() => ctx.definir('cat', so('matricula') ? [] : ['matricula'])} />
-        <Kpi label="Previsão" value={previsao} />
-      </div>
       {/* Como na WIP VN: Status por Responsável (o motor das reuniões de vendas) ao lado da Realização. */}
-      <div className="grid gap-4 xl:grid-cols-2">
-        <StatusResponsavel ctx={sub} realizacao={realizacao} />
-        <RealizacaoCard realization={realizacao} qorBev anexoTitulo="Objetivos por mês"
+      {/* items-start: abrir os objetivos por mês só faz crescer o cartão da realização. */}
+      <div className="grid gap-4 xl:grid-cols-2 xl:items-start">
+        {/* No desktop os KPIs ficam por baixo do Status, ao lado dos gauges (sem espaço vazio);
+         *  em ecrãs mais pequenos vêm primeiro, como antes. */}
+        <div className="flex flex-col gap-4">
+          <StatusResponsavel ctx={sub} realizacao={realizacao} />
+          <div className="order-first grid grid-cols-2 gap-3 lg:grid-cols-4 xl:order-none xl:grid-cols-2">
+            <Kpi label={`Retails para objetivo${ajusteRetails(set) ? ` (ajuste ${ajusteRetails(set)})` : ''}`} value={retailsObj} color={COR.retail}
+              active={so('retail')} onClick={() => ctx.definir('cat', so('retail') ? [] : ['retail'])} />
+            <Kpi label="Por entregar no período" value={pendentes.length} color={COR.carteira}
+              active={so('matricula', 'carteira')} onClick={() => ctx.definir('cat', so('matricula', 'carteira') ? [] : ['matricula', 'carteira'])} />
+            <Kpi label="Em matrícula" value={emMat} color={COR.matricula}
+              active={so('matricula')} onClick={() => ctx.definir('cat', so('matricula') ? [] : ['matricula'])} />
+            <Kpi label="Previsão" value={previsao} />
+          </div>
+        </div>
+        <RealizacaoCard realization={realizacao} qorBev compacto anexoTitulo="Objetivos por mês"
           anexo={<QuadroObjetivos meses={quadro.meses} total={quadro.total} hoje={hoje} embutido />}
           nota={temFiltros ? 'Total VN do período, como na WIP: os objetivos não são por vendedor nem modelo, por isso os gauges não respondem aos filtros.' : undefined} />
       </div>
