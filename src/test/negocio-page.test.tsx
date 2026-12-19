@@ -107,7 +107,7 @@ describe('Negócio VN', () => {
     // Dezembro: n1 entregue + n2 em matrícula.
     abrirIndicadores();
     expect(screen.getByText(/Negócios do período \(2\)/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Matrícula' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Matrícula (1)' }));
     expect(screen.getByText(/Negócios do período \(1\)/)).toBeTruthy();
     expect(screen.getByText('Estado: Matrícula')).toBeTruthy();
     fireEvent.click(screen.getByText('Limpar tudo'));
@@ -118,6 +118,26 @@ describe('Negócio VN', () => {
     render(<NegocioPage />);
     expect(screen.getByText('Status por Responsável')).toBeTruthy();
     expect(screen.queryByText(/ainda por entregar em/)).toBeNull();
+  });
+
+  it('previsão = retails que contam + por entregar, sem o ajuste excecional (como o gauge da WIP)', () => {
+    render(<NegocioPage />);
+    // Dezembro: n1 já é retail, n2 por entregar. O ajuste de dezembro (-1) só entra nos retails feitos.
+    const kpi = screen.getAllByText('Previsão').find(e => e.className.includes('text-[11px]'))!.parentElement!;
+    expect(kpi.firstElementChild!.textContent).toBe('2');
+  });
+
+  it('legenda do Status com o contador de cada série; sem Retails/Faturas no topo', () => {
+    render(<NegocioPage />);
+    ['Retail (1)', 'Matrícula (1)', 'Carteira (0)'].forEach(n => expect(screen.getByRole('button', { name: n })).toBeTruthy());
+    expect(screen.queryByTitle('Retails: atual / previsão')).toBeNull();
+    expect(screen.queryByTitle('Faturas: atual / previsão')).toBeNull();
+  });
+
+  it('o gauge QoR escreve "QoR" (não fica "QOR" com as maiúsculas do título)', () => {
+    render(<NegocioPage />);
+    const qor = screen.getAllByText('QoR').find(e => e.classList.contains('normal-case'));
+    expect(qor).toBeTruthy();
   });
 
   it('previsões com a % do objetivo entre parênteses', () => {
@@ -151,7 +171,7 @@ describe('Negócio VN', () => {
   it('o gráfico por vendedor usa "Retail" (e não "Entregue")', () => {
     render(<NegocioPage />);
     abrirIndicadores();
-    expect(screen.getByRole('button', { name: 'Retail' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retail (1)' })).toBeTruthy();
     expect(screen.queryByText('Entregue')).toBeNull();
   });
 

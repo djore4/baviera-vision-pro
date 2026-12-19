@@ -1,4 +1,5 @@
 import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
+import { comQoR } from '@/lib/texto';
 import { toast } from 'sonner';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { fireConfetti } from '@/lib/confetti';
@@ -706,7 +707,7 @@ function ClickableDonutCard({ title, count, total, color, isActive, onClick }: {
   const pieData = [{ name: title, value: count }, { name: 'Outros', value: Math.max(0, total - count) }];
   return (
     <div className={`bg-card border rounded-lg p-2 cursor-pointer transition-all flex flex-col justify-center xl:flex-1 xl:min-h-0 ${isActive ? 'border-primary ring-1 ring-primary' : 'border-border'}`} onClick={onClick}>
-      <h3 className="text-[11px] font-semibold text-muted-foreground uppercase mb-0.5">{title}</h3>
+      <h3 className="text-[11px] font-semibold text-muted-foreground uppercase mb-0.5">{comQoR(title)}</h3>
       <div className="flex items-center gap-2">
         <ResponsiveContainer width={50} height={50}>
           <PieChart>

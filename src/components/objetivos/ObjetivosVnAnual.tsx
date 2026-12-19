@@ -69,7 +69,7 @@ export default function ObjetivosVnAnual({ ano, mes, onSelectMes }: { ano: numbe
               <th className="px-2.5 py-2 text-center font-semibold" style={{ color: COLOR_RETAILS }}>Retails</th>
               <th className="px-2.5 py-2 text-center font-semibold">% GSC</th>
               <th className="px-2.5 py-2 text-center font-semibold">% BMW</th>
-              <th className="px-2.5 py-2 text-center font-semibold" title="Retails QoR / objetivo QoR">QoR</th>
+              <th className="px-2.5 py-2 text-center font-semibold normal-case" title="Retails QoR / objetivo QoR">QoR</th>
               <th className="px-2.5 py-2 text-center font-semibold" title="Retails BEV / objetivo BEV">BEV</th>
             </tr>
           </thead>

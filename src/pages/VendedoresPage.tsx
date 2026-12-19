@@ -1,4 +1,5 @@
 import { useMemo, useState, useCallback, useEffect } from 'react';
+import { comQoR } from '@/lib/texto';
 import { Trophy, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
 import { PeriodFilter } from '@/components/PeriodFilter';
@@ -804,7 +805,7 @@ function Podium({ title, color, entries }: { title: string; color: string; entri
     <div>
       <div className="flex items-center gap-1.5 mb-2">
         <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: color }} />
-        <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{title}</span>
+        <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{comQoR(title)}</span>
       </div>
       <div className="flex items-end justify-center gap-1.5">
         {slots.map((s, i) => (
@@ -854,7 +855,7 @@ function StatTile({ label, value, hint, accent = 'default' }: {
               : 'text-foreground';
   return (
     <div className={`bg-card border rounded-lg p-2.5 ${ring}`}>
-      <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">{label}</div>
+      <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">{comQoR(label)}</div>
       <div className={`text-2xl font-bold tabular-nums ${val}`}>{value}</div>
       {hint && <div className="text-[10px] text-muted-foreground mt-0.5">{hint}</div>}
     </div>
