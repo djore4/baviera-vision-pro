@@ -16,7 +16,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { client } from '@/clients';
 import { chassisCurto, formatMatricula, matriculaCompacta, pesquisaCorresponde } from '@/lib/viaturaFormat';
 import { calcPricing, tipoFlags, type Pricing, type PricingInputs, type Tipo } from '@/lib/demoPricing';
-import PrecosDialog from '@/components/demos/PrecosDialog';
+import PrecosDialog, { type PremioPeriodo } from '@/components/demos/PrecosDialog';
 import { comissaoTotalFixa } from '@/lib/demo-comissao';
 import VendidasPanel from '@/components/demos/VendidasPanel';
 import CartaoViatura, { type CartaoVM } from '@/components/demos/CartaoViatura';
@@ -377,6 +377,8 @@ export default function DemosPage() {
   // Prémios de venda (demos_premios). `premiosOk` = a tabela existe (migração aplicada): só então se edita.
   const [premios, setPremios] = useState<Record<string, number>>({});
   const [premiosOk, setPremiosOk] = useState(false);
+  // Período e descrição de cada prémio (colunas da migração demos_premios_datas; null = por aplicar).
+  const [premiosPeriodo, setPremiosPeriodo] = useState<Record<string, PremioPeriodo> | null>(null);
   // Preços por publicar no site (demos_publicacao_site): chassis → pendência.
   const [pubs, setPubs] = useState<Record<string, PubPendente>>({});
   const recarregarPubs = useCallback(async () => { setPubs(await carregarPendentes()); }, []);
@@ -414,7 +416,8 @@ export default function DemosPage() {
     const [viaturasRes, capasRes, premiosRes, pubsRes] = await Promise.all([
       Promise.resolve(viaturasQ),
       supabase.from('demo_capas').select('chassis, url'),
-      supabase.from('demos_premios').select('chassis, premio'),
+      supabase.from('demos_premios').select('chassis, premio, inicio, fim, descricao')
+        .then(r => (r.error ? supabase.from('demos_premios').select('chassis, premio') : r)),
       carregarPendentes(),
     ]);
     if (viaturasRes.error) { setError(viaturasRes.error.message); setRows([]); setLoading(false); return; }
@@ -429,6 +432,9 @@ export default function DemosPage() {
     }
     setPremios(premioMap);
     setPremiosOk(!premiosRes.error);
+    const linhas = (premiosRes.data ?? []) as { chassis: string; inicio?: string | null; fim?: string | null; descricao?: string | null }[];
+    setPremiosPeriodo(premiosRes.error || (linhas.length > 0 && !('inicio' in linhas[0])) ? null
+      : Object.fromEntries(linhas.map(l => [l.chassis, { inicio: l.inicio ?? null, fim: l.fim ?? null, descricao: l.descricao ?? null }])));
     setPubs(pubsRes);
     setRows(((viaturasRes.data as Viatura[]) ?? []).map(buildRow));
     setCapas(capaMap);
@@ -947,11 +953,15 @@ export default function DemosPage() {
           comissao={precosRow._comissao}
           premio={precosRow._premio}
           premioDisponivel={premiosOk}
-          onPremioSaved={valor => setPremios(prev => {
-            const n = { ...prev };
-            if (valor > 0) n[precosRow.chassis] = valor; else delete n[precosRow.chassis];
-            return n;
-          })}
+          premioPeriodo={premiosPeriodo ? premiosPeriodo[precosRow.chassis] ?? { inicio: null, fim: null, descricao: null } : undefined}
+          onPremioSaved={(valor, periodo) => {
+            setPremios(prev => {
+              const n = { ...prev };
+              if (valor > 0) n[precosRow.chassis] = valor; else delete n[precosRow.chassis];
+              return n;
+            });
+            if (periodo) setPremiosPeriodo(prev => (prev ? { ...prev, [precosRow.chassis]: periodo } : prev));
+          }}
           onAbrirCartao={() => { setPrecosChassis(null); setSelectedChassis(precosRow.chassis); }}
           aviso={pubs[precosRow.chassis] && (
             <PublicacaoAviso pub={pubs[precosRow.chassis]} podeConfirmar={podeGerirPrecos(precosRow)} onConfirmado={handlePubConfirmada} />

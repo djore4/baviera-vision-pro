@@ -46,7 +46,8 @@ export type RegraId =
   | 'entrega-fim-mes'
   | 'reducao-preco'
   | 'premio-venda'
-  | 'seguro-pendente';
+  | 'seguro-pendente'
+  | 'negocio-quente';
 
 export type Severidade = 'alta' | 'media' | 'info';
 
@@ -103,13 +104,18 @@ export const REGRAS: Record<RegraId, RegraDef> = {
   },
   'premio-venda': {
     id: 'premio-venda', base: 'info', para: 'Todos',
-    titulo: 'Prémios de venda novos',
-    acao: `Prémio de venda acrescentado nos últimos ${PRAZOS.premioDias} dias.`,
+    titulo: 'Comissões e animações em vigor',
+    acao: 'Viaturas com comissão ou animação adicional válida hoje (pelas datas definidas nos Demos).',
   },
   'seguro-pendente': {
     id: 'seguro-pendente', base: 'media', para: 'Seguros · Genius',
     titulo: 'Seguros pendentes',
     acao: 'Cancelar seguros de viaturas vendidas, renovar ou arquivar os expirados e segurar o parque.',
+  },
+  'negocio-quente': {
+    id: 'negocio-quente', base: 'info', para: 'Vendedor',
+    titulo: 'Negócios Quentes',
+    acao: 'Negócios no estado Quente do funil de vendas: os mais perto de fechar.',
   },
 };
 
@@ -126,6 +132,7 @@ export const DESTINO: Record<RegraId, { tab: string; path: string; label: string
   'reducao-preco': { tab: 'demos', path: '/demos', label: 'Demos' },
   'premio-venda': { tab: 'demos', path: '/demos', label: 'Demos' },
   'seguro-pendente': { tab: 'seguros', path: '/seguros', label: 'Seguros' },
+  'negocio-quente': { tab: 'funil', path: '/funil', label: 'Funil' },
 };
 
 /** Nomes curtos das regras (gráfico resumo, filtros). */
@@ -138,13 +145,14 @@ export const ROTULO_CURTO: Record<RegraId, string> = {
   'entrega-atrasada': 'Entrega em atraso',
   'entrega-fim-mes': 'Entrega fim do mês',
   'reducao-preco': 'Redução de PVP',
-  'premio-venda': 'Prémios de venda',
+  'premio-venda': 'Comissões/animações',
   'seguro-pendente': 'Seguros',
+  'negocio-quente': 'Negócios quentes',
 };
 
 /** Ordem de apresentação dos grupos (o que exige ação primeiro, as notas informativas no fim). */
 export const ORDEM_REGRAS: RegraId[] = [
-  'parque-sem-matricula', 'matriculado-sem-certificado', 'sem-bizagi', 'bev-lead-cme',
+  'negocio-quente', 'parque-sem-matricula', 'matriculado-sem-certificado', 'sem-bizagi', 'bev-lead-cme',
   'entrega-atrasada', 'entrega-fim-mes', 'seguro-pendente',
   'financiamento-bmw', 'reducao-preco', 'premio-venda',
 ];
@@ -222,11 +230,41 @@ export interface ContextoPainel {
   leadsCme?: LeadsPorEnc | null;
   /** Avisos a que já se deu baixa: `${regra}:${id do registo}` (ver chaveBaixa). */
   baixas?: Set<string>;
-  /** Só os negócios deste comercial (iniciais); null = todos. Os eventos de Demos/Stock não têm dono. */
-  resp: string | null;
+  /** Só os negócios destes comerciais (iniciais); null = todos. Os eventos de Demos/Stock não têm dono. */
+  resp: RespFiltro;
   /** Pendentes de Seguros (ver alertasSeguros); só para quem tem acesso ao tab Seguros. */
   seguros?: AlertaItem[];
+  /** Comissões/animações adicionais das demos (demos_premios), com as datas de validade. */
+  premios?: PremioDemo[];
 }
+
+/** Filtro de responsável: uma ou várias iniciais (p. ex. um chefe e quem lhe reporta); null = todos. */
+export type RespFiltro = string | string[] | null;
+const respsDe = (f: RespFiltro): string[] | null => (f == null ? null : Array.isArray(f) ? f : [f]);
+export function filtrarResp<T extends { resp: string }>(rows: T[], f: RespFiltro): T[] {
+  const lista = respsDe(f);
+  if (!lista) return rows;
+  const set = new Set(lista.map(x => x.trim().toUpperCase()));
+  return rows.filter(r => set.has(r.resp.trim().toUpperCase()));
+}
+
+/** Comissão ou animação adicional de uma demo; vale entre `inicio` e `fim` (vazio = sem limite). */
+export interface PremioDemo {
+  chassis: string;
+  premio: number;
+  inicio: string | null;   // 'AAAA-MM-DD'
+  fim: string | null;
+  descricao: string | null;
+  viatura: string | null;  // modelo, versão e matrícula
+}
+
+const isoDia = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** A comissão/animação está em vigor neste dia? */
+export const premioEmVigor = (p: Pick<PremioDemo, 'inicio' | 'fim'>, hoje: Date) => {
+  const d = isoDia(hoje);
+  return (!p.inicio || p.inicio <= d) && (!p.fim || p.fim >= d);
+};
 
 /** Chave de uma baixa: a regra e o registo (control_records.id) ou, nos eventos, o id do evento. */
 export const chaveBaixa = (regra: RegraId | string, chave: string | undefined) => `${regra}:${chave ?? ''}`;
@@ -246,6 +284,7 @@ export const MODO_LIMPEZA: Record<RegraId, ModoLimpeza> = {
   'reducao-preco': 'baixa',
   'premio-venda': 'baixa',
   'seguro-pendente': 'baixa',
+  'negocio-quente': 'baixa',
 };
 
 /** Último dia do mês previsto ('AAAA/MM'), ou null se o mês não estiver definido. */
@@ -256,11 +295,11 @@ function fimDoMes(mes1: string): Date | null {
 
 export function calcAlertas(control: ControlRecord[], ctx: ContextoPainel): AlertaGrupo[] {
   const { hoje, entradas } = ctx;
-  const meus = ctx.resp ? control.filter(r => r.resp === ctx.resp) : control;
+  const meus = filtrarResp(control, ctx.resp);
   const out: Record<RegraId, AlertaItem[]> = {
     'parque-sem-matricula': [], 'matriculado-sem-certificado': [], 'financiamento-bmw': [],
     'sem-bizagi': [], 'bev-lead-cme': [], 'entrega-atrasada': [], 'entrega-fim-mes': [],
-    'reducao-preco': [], 'premio-venda': [], 'seguro-pendente': [...(ctx.seguros ?? [])],
+    'reducao-preco': [], 'premio-venda': [], 'seguro-pendente': [...(ctx.seguros ?? [])], 'negocio-quente': [],
   };
   const baixado = (regra: RegraId, r: ControlRecord) => !!r.id && !!ctx.baixas?.has(chaveBaixa(regra, r.id));
   const entradaDe = (r: ControlRecord) => entradas?.get(chassisKey(r.chas)) ?? null;
@@ -268,6 +307,16 @@ export function calcAlertas(control: ControlRecord[], ctx: ContextoPainel): Aler
   for (const r of meus) {
     const resp = r.resp || null;
     const base = { resp, recordId: r.id, registo: r, chave: r.id };
+
+    // 0. Negócios Quentes do funil (só informação: abrem-se no Funil).
+    if (r.status === 'Quente') {
+      out['negocio-quente'].push({
+        id: `quente:${r.id ?? r.chas}`, regra: 'negocio-quente', severidade: 'info', resp, recordId: r.id, chave: r.id,
+        titulo: descCliente(r), detalhe: [descVeiculo(r), r.obs.trim()].filter(Boolean).join(' · '),
+        dias: diasDesde(r.neg, hoje),
+      });
+      continue;
+    }
 
     // 1. Em parque, sem matrícula pedida (nem matriculada, nem email "matrícula pedida" recebido).
     if (emParque(r) && !r.mat.trim() && !r.matPedidaEm && !baixado('parque-sem-matricula', r)) {
@@ -378,19 +427,26 @@ export function calcAlertas(control: ControlRecord[], ctx: ContextoPainel): Aler
         nota: `−${eur(antes - depois)}`,
       });
     }
-    if (e.tipo === 'premio' && dias < PRAZOS.premioDias && !eventoBaixado('premio-venda')) {
-      out['premio-venda'].push({
-        id: `premio:${e.id}`, regra: 'premio-venda', severidade: 'info', resp: null, dias, chave,
-        titulo: e.descricao?.trim() || 'Demo',
-        detalhe: e.valor_antes ? `Prémio ${eur(e.valor_antes)} → ${eur(e.valor_depois ?? 0)}` : `Prémio de ${eur(e.valor_depois ?? 0)}`,
-        nota: eur(e.valor_depois ?? 0),
-      });
-    }
+  }
+
+  // 7. Comissões/animações adicionais em vigor hoje (pelas datas).
+  for (const p of ctx.premios ?? []) {
+    if (!(p.premio > 0) || !premioEmVigor(p, hoje)) continue;
+    const ate = p.fim ? `até ${p.fim.slice(8, 10)}/${p.fim.slice(5, 7)}` : 'sem data de fim';
+    out['premio-venda'].push({
+      id: `premio:${p.chassis}`, regra: 'premio-venda', severidade: 'info', resp: null, chave: p.chassis,
+      titulo: p.viatura?.trim() || `Demo ${p.chassis.slice(-7)}`,
+      detalhe: [p.descricao?.trim(), ate].filter(Boolean).join(' · '),
+      nota: `+${eur(p.premio)}`,
+      dias: null,
+      ...(p.fim ? (() => { const r = diasEntreIso(isoDia(hoje), p.fim!); return { restam: r, chip: r === 0 ? 'último dia' : `${r} d` }; })() : { chip: 'em vigor' }),
+    });
   }
 
   return ORDEM_REGRAS.map(id => {
     const itens = out[id].sort(
-      id === 'reducao-preco' || id === 'premio-venda' ? (a, b) => (a.dias ?? 0) - (b.dias ?? 0)   // eventos: o mais recente primeiro
+      id === 'reducao-preco' ? (a, b) => (a.dias ?? 0) - (b.dias ?? 0)   // eventos: o mais recente primeiro
+      : id === 'premio-venda' ? (a, b) => (a.restam ?? Infinity) - (b.restam ?? Infinity) || 0                // acaba primeiro, primeiro
       : id === 'entrega-fim-mes' ? (a, b) => (a.restam ?? 0) - (b.restam ?? 0)                    // o prazo mais curto primeiro
       : id === 'seguro-pendente' ? (a, b) => RANK_SEV[a.severidade] - RANK_SEV[b.severidade] || maisAntigoPrimeiro(a, b)
       : maisAntigoPrimeiro);
@@ -398,6 +454,8 @@ export function calcAlertas(control: ControlRecord[], ctx: ContextoPainel): Aler
   });
 }
 
+const diasEntreIso = (a: string, b: string) =>
+  Math.round((Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10)) - Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10))) / DAY);
 const RANK_SEV: Record<Severidade, number> = { alta: 0, media: 1, info: 2 };
 const eur = (n: number) => `${Math.round(n).toLocaleString('pt-PT')} €`;
 
@@ -424,8 +482,8 @@ export interface ResumoDia {
 export type TileKey = 'negocios' | 'matriculas' | 'entregas' | 'parque' | 'carteira';
 
 /** As viaturas por trás de cada número do resumo do dia (a mesma regra dos totais). */
-export function calcDetalheDia(control: ControlRecord[], hoje: Date, resp: string | null): Record<TileKey, ControlRecord[]> {
-  const veic = (resp ? control.filter(r => r.resp === resp) : control).filter(r => isRetailType(r.type));
+export function calcDetalheDia(control: ControlRecord[], hoje: Date, resp: RespFiltro): Record<TileKey, ControlRecord[]> {
+  const veic = filtrarResp(control, resp).filter(r => isRetailType(r.type));
   const porData = (campo: 'neg' | 'date298' | 'dmat') => (a: ControlRecord, b: ControlRecord) =>
     (b[campo]?.getTime() ?? 0) - (a[campo]?.getTime() ?? 0);
   return {
@@ -437,7 +495,7 @@ export function calcDetalheDia(control: ControlRecord[], hoje: Date, resp: strin
   };
 }
 
-export function calcResumoDia(control: ControlRecord[], hoje: Date, resp: string | null): ResumoDia {
+export function calcResumoDia(control: ControlRecord[], hoje: Date, resp: RespFiltro): ResumoDia {
   const d = calcDetalheDia(control, hoje, resp);
   return {
     negociosHoje: d.negocios.length, entregasHoje: d.entregas.length, matriculasHoje: d.matriculas.length,
@@ -568,3 +626,23 @@ async function rpc(fn: string, args: Record<string, unknown>): Promise<void> {
 export const registarBizagi = (id: string, biz: string) => rpc('painel_registar_biz', { p_id: id, p_biz: biz });
 export const registarEntrega = (id: string, dataIso: string) => rpc('painel_registar_entrega', { p_id: id, p_data: dataIso });
 export const reagendarEntrega = (id: string, mes: string) => rpc('painel_reagendar', { p_id: id, p_mes: mes });
+
+/* ── Dados: comissões/animações das demos ──────────────────────────────────── */
+
+/** As comissões/animações adicionais das demos (demos_premios) com a viatura. Sem as colunas de datas
+ *  (migração por aplicar) valem sem limite. Vazio se a tabela não existir ou sem acesso. */
+export async function carregarPremiosDemo(): Promise<PremioDemo[]> {
+  type Linha = { chassis: string; premio: number; inicio?: string | null; fim?: string | null; descricao?: string | null };
+  let res = await supabase.from('demos_premios').select('chassis, premio, inicio, fim, descricao');
+  if (res.error) res = await supabase.from('demos_premios').select('chassis, premio') as typeof res;
+  if (res.error || !res.data?.length) return [];
+  const linhas = res.data as Linha[];
+  const { data: vs } = await supabase.from('viaturas').select('chassis, modelo, versao, matricula')
+    .in('chassis', linhas.map(l => l.chassis));
+  const desc = new Map((vs ?? []).map((v: { chassis: string; modelo: string | null; versao: string | null; matricula: string | null }) =>
+    [v.chassis, [[v.modelo, v.versao].map(x => (x ?? '').trim()).filter(Boolean).join(' '), (v.matricula ?? '').trim()].filter(Boolean).join(' · ')]));
+  return linhas.map(l => ({
+    chassis: l.chassis, premio: Number(l.premio), inicio: l.inicio ?? null, fim: l.fim ?? null,
+    descricao: l.descricao ?? null, viatura: desc.get(l.chassis) || null,
+  }));
+}

@@ -17,6 +17,7 @@ let CONTROL: ControlRecord[] = [];
 let NOTIFS: Notification[] = [];
 let ADMIN = false;
 let ROLE: string | null = null;
+let USERS: Array<Record<string, unknown>> = [];
 let SEGUROS: unknown[] = [];
 let VENDIDAS: unknown[] = [];
 let PARQUE: unknown[] = [];
@@ -30,7 +31,7 @@ vi.mock('@/App', () => ({ useAuth: () => ({ session: { user: { email: 'ana@x.pt'
 vi.mock('@/contexts/DataContext', () => ({ useData: () => ({ data: { control: CONTROL }, refresh: async () => {} }) }));
 vi.mock('@/contexts/PermissionsContext', () => ({
   usePermissions: () => ({
-    isAdmin: ADMIN, canView: () => true, canEdit: () => true, roleName: ROLE,
+    isAdmin: ADMIN, canView: () => true, canEdit: () => true, roleName: ROLE, allUsers: USERS,
     me: { nome: 'Ana Maria Costa' }, effectiveEmail: 'ana@x.pt',
   }),
 }));
@@ -80,7 +81,7 @@ const abrir = async (id: string) => {
 
 beforeEach(() => {
   openEditor.mockReset(); createNotification.mockClear(); darBaixa.mockClear(); registarBizagi.mockClear(); registarEntrega.mockClear();
-  ADMIN = false; NOTIFS = []; LEMBRETES = []; ROLE = null; SEGUROS = []; VENDIDAS = []; PARQUE = []; criarLembrete.mockClear();
+  ADMIN = false; NOTIFS = []; LEMBRETES = []; ROLE = null; USERS = []; SEGUROS = []; VENDIDAS = []; PARQUE = []; criarLembrete.mockClear();
   localStorage.clear();
   CONTROL = [
     rec({ resp: 'AC', week198: '12P', model: 'iX1', cliente: 'Maria', chas: 'PARK1' }),       // parque sem matrícula
@@ -302,13 +303,51 @@ describe('Painel', () => {
     ];
     VENDIDAS = [{ matricula: '11-AA-11', origem: 'retail', data_venda: iso(dia(3)) }];
     PARQUE = [{ origem: 'demos', ref: 'CH1', chassis: 'CH1', matricula: '33-CC-33', modelo: 'i4', versao: 'eDrive35', marca: 'BMW', area: 'bmw_vn' }];
+    CONTROL.push(rec({ resp: 'ZZ', week198: '12P', model: 'i5', cliente: 'Outro', chas: 'PARKZZ' }));
     montar();
     expect(await screen.findByLabelText('Ver')).toHaveValue('equipa');
-    expect(screen.getByTestId('alerta-sem-bizagi')).toHaveTextContent('Série 5');   // de outro comercial
+    expect(screen.getByTestId('alerta-parque-sem-matricula')).toHaveTextContent('i5');   // de outro comercial
+    // As tarefas do vendedor/financeiro (Bizagi, financiamento) não são do Genius.
+    expect(screen.queryByTestId('alerta-sem-bizagi')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('alerta-financiamento-bmw')).not.toBeInTheDocument();
     const card = await screen.findByTestId('alerta-seguro-pendente');
     expect(card).toHaveTextContent('iX1 vendida');
     expect(card).toHaveTextContent('X3 expirado');
     expect(card).toHaveTextContent('i4 eDrive35');
     expect(within(card).getByText('3')).toBeInTheDocument();
+  });
+
+  it('seletor: quem tem viaturas por entregar aparece (TS) e a vista do JD inclui quem lhe reporta', async () => {
+    CONTROL = [
+      rec({ resp: 'JD', type: 'VP', status: 'Matricula', week198: '12P', model: 'X5 usado', chas: 'VP1' }),
+      rec({ resp: 'TS', week198: '12P', model: 'iX VU', chas: 'TS1' }),
+      rec({ resp: 'AC', week198: '12P', model: 'iX1', chas: 'AC1' }),
+    ];
+    montar();
+    const ver = await screen.findByLabelText('Ver');
+    expect(within(ver).getByRole('option', { name: 'TS' })).toBeInTheDocument();
+    fireEvent.change(ver, { target: { value: 'JD' } });
+    const card = await screen.findByTestId('alerta-parque-sem-matricula');
+    expect(card).toHaveTextContent('iX VU');
+    expect(card).not.toHaveTextContent('iX1');
+  });
+
+  it('Negócios Quentes: os negócios em Quente do funil num bloco próprio', async () => {
+    CONTROL.push(rec({ resp: 'AC', status: 'Quente', cliente: 'Cliente Quente', model: 'X3' }));
+    montar();
+    const card = await screen.findByTestId('alerta-negocio-quente');
+    expect(card).toHaveTextContent('Cliente Quente');
+  });
+
+  it('administrador: escolhe um Genius no seletor e vê o Diário dele (equipa toda, sem Bizagi)', async () => {
+    ADMIN = true;
+    USERS = [{ nome: 'João Guedes Duarte', email: 'jgd@x.pt', perfil: 'Genius' }, { nome: 'Outro', email: 'o@x.pt', perfil: 'Vendedor' }];
+    montar();
+    const ver = await screen.findByLabelText('Ver');
+    const opt = within(ver).getByRole('option', { name: 'João Guedes Duarte (Genius)' });
+    fireEvent.change(ver, { target: { value: (opt as HTMLOptionElement).value } });
+    expect(await screen.findByTestId('alerta-parque-sem-matricula')).toBeInTheDocument();
+    expect(screen.queryByTestId('alerta-sem-bizagi')).not.toBeInTheDocument();
+    expect(within(ver).queryByRole('option', { name: /Outro/ })).not.toBeInTheDocument();
   });
 });

@@ -183,7 +183,7 @@ export default function DiarioWidgetPage() {
   const d = useDiario();
   const {
     email, nome, nomeSaudacao, isAdmin, canView, podeAbrirRegistos, hoje, atualizadoEm, carregar, recarregarTudo,
-    resps, eu, escopoAtual, setEscopo, respFiltro, grupos, resumo, detalheDia, mensagens, baixas,
+    resps, eu, escopoAtual, setEscopo, mostrarResp, genius, reportaA, grupos, resumo, detalheDia, mensagens, baixas,
     dispensadas, dispensar, removerNotificacao,
   } = d;
   const { urgentes, acionaveis, avisos, temPendencias } = d.contagens;
@@ -205,7 +205,6 @@ export default function DiarioWidgetPage() {
   const principais = useMemo(() => principaisTarefas(grupos), [grupos]);
   const comItens = grupos.filter(g => g.itens.length > 0);
   const emDia = grupos.filter(g => g.itens.length === 0);
-  const mostrarResp = !respFiltro;
 
   const alternarRegra = (id: RegraId) => setAbertas(prev => {
     const next = new Set(prev);
@@ -292,8 +291,9 @@ export default function DiarioWidgetPage() {
                 <select id="w-escopo" value={escopoAtual} onChange={e => setEscopo(e.target.value)} data-testid="w-escopo"
                   className="h-9 min-w-0 flex-1 rounded-xl border border-white/15 bg-white/10 px-3 text-sm font-medium text-white focus:outline-none focus:ring-2 focus:ring-white/40">
                   <option value="equipa" className="text-slate-900">Toda a equipa</option>
-                  {eu && <option value="meus" className="text-slate-900">Os meus ({eu})</option>}
+                  {eu && <option value="meus" className="text-slate-900">Os meus ({[eu, ...reportaA].join(' + ')})</option>}
                   {resps.filter(r => r !== eu).map(r => <option key={r} value={r} className="text-slate-900">{r}</option>)}
+                  {genius.map(g => <option key={g.valor} value={g.valor} className="text-slate-900">{g.nome} (Genius)</option>)}
                 </select>
                 {isAdmin && <ComporMensagem autorEmail={email} autorNome={nome} onEnviada={carregar} />}
               </div>
