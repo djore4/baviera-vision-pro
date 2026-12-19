@@ -10,8 +10,8 @@ import { carregarLeadsCme, type LeadsPorEnc } from '@/lib/leads-cme';
 import { alertasSeguros } from '@/lib/painel-seguros';
 import { listParque, listSeguros, listVendidas, type Seguro, type ViaturaParque, type ViaturaVendida } from '@/lib/seguros';
 import {
-  calcAlertas, calcDetalheDia, calcResumoDia, carregarBaixas, carregarEventosPainel, chaveBaixa, mensagensDoPainel, meuResp, nomeCurto,
-  type Baixa, type EventoPainel, type RegraId,
+  calcAlertas, calcDetalheDia, calcResumoDia, carregarBaixas, carregarEventosPainel, carregarPremiosDemo, chaveBaixa, mensagensDoPainel, meuResp, nomeCurto,
+  type Baixa, type EventoPainel, type PremioDemo, type RegraId, type RespFiltro,
 } from '@/lib/painel';
 
 /* ── Dados do Diário ─────────────────────────────────────────────────────────
@@ -35,12 +35,22 @@ function lerDispensadas(): Set<string> {
  *  o Diário abre em "Toda a equipa" mesmo quando as iniciais coincidem com um comercial. */
 export const PERFIS_EQUIPA = new Set(['Genius']);
 
+/** Regras que não são do Genius (tarefas do vendedor/financeiro): ficam de fora da vista dele. */
+export const REGRAS_FORA_GENIUS = new Set<RegraId>(['sem-bizagi', 'financiamento-bmw']);
+
+/** Quem reporta a quem (iniciais): a vista de um chefe inclui os pendentes de quem lhe reporta.
+ *  O Chefe de Vendas VU (TS) reporta ao JD. */
+export const REPORTA_A: Record<string, string[]> = { JD: ['TS'] };
+
+/** Estados com a viatura ainda por entregar: quem os tem aparece no seletor, mesmo fora da equipa VN. */
+const EM_ABERTO = new Set(['Carteira', 'Matricula']);
+
 export const saudacao = (h: number) => (h < 12 ? 'Bom dia' : h < 20 ? 'Boa tarde' : 'Boa noite');
 
 export function useDiario() {
   const { session } = useAuth();
   const { data, refresh } = useData();
-  const { isAdmin, canView, canEdit, me, effectiveEmail, roleName } = usePermissions();
+  const { isAdmin, canView, canEdit, me, effectiveEmail, roleName, allUsers = [] } = usePermissions();
   const veSeguros = canView('seguros');
   const email = effectiveEmail ?? session?.user.email ?? null;
   const nome = nomeCurto(me?.nome, email) || email;
@@ -52,6 +62,8 @@ export function useDiario() {
   const [baixas, setBaixas] = useState<Baixa[]>([]);
   const [leadsCme, setLeadsCme] = useState<LeadsPorEnc | null>(null);
   const [notificacoes, setNotificacoes] = useState<Notification[]>([]);
+  const [premios, setPremios] = useState<PremioDemo[]>([]);
+  const veDemos = canView('demos');
   const [seguros, setSeguros] = useState<{ lista: Seguro[]; vendidas: ViaturaVendida[]; parque: ViaturaParque[] } | null>(null);
   const [dispensadas, setDispensadas] = useState<Set<string>>(lerDispensadas);
   // "Hoje" refresca com os dados (a página pode ficar aberta de um dia para o outro).
@@ -63,7 +75,7 @@ export function useDiario() {
   useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
 
   const carregar = useCallback(async () => {
-    const [ent, ev, notif, bx, lc, seg] = await Promise.all([
+    const [ent, ev, notif, bx, lc, seg, pr] = await Promise.all([
       carregarEntradasParque().catch(() => null),
       carregarEventosPainel().catch(() => [] as EventoPainel[]),
       listNotifications(60).catch(() => [] as Notification[]),
@@ -74,12 +86,13 @@ export function useDiario() {
         ? Promise.all([listSeguros(), listVendidas(), listParque()])
             .then(([lista, vendidas, parque]) => ({ lista, vendidas, parque })).catch(() => null)
         : Promise.resolve(null),
+      veDemos ? carregarPremiosDemo().catch(() => [] as PremioDemo[]) : Promise.resolve([] as PremioDemo[]),
     ]);
     if (!vivo.current) return;
-    setEntradas(ent); setEventos(ev); setNotificacoes(notif); setBaixas(bx); setLeadsCme(lc); setSeguros(seg);
+    setEntradas(ent); setEventos(ev); setNotificacoes(notif); setBaixas(bx); setLeadsCme(lc); setSeguros(seg); setPremios(pr);
     const agora = new Date();
     setHoje(agora); setAtualizadoEm(agora);
-  }, [veSeguros]);
+  }, [veSeguros, veDemos]);
 
   useEffect(() => {
     carregar();
@@ -90,25 +103,39 @@ export function useDiario() {
   }, [carregar]);
 
   const control = useMemo(() => data?.control ?? [], [data]);
-  const resps = useMemo(
-    () => Array.from(new Set(control.filter(r => isRetailType(r.type) && r.resp.trim()).map(r => r.resp.trim())))
-      .filter(r => !isRetiredMember(r)).sort((a, b) => a.localeCompare(b, 'pt')),
-    [control]);
+  // Comerciais do seletor: os da equipa VN e quem ainda tem viaturas por entregar em seu nome
+  // (p. ex. o Chefe de Vendas VU, que já não está na escala VN, ou o próprio chefe).
+  const resps = useMemo(() => {
+    const comAbertos = new Set(control.filter(r => EM_ABERTO.has(r.status) && r.resp.trim()).map(r => r.resp.trim()));
+    const todos = new Set(control.filter(r => r.resp.trim() && (isRetailType(r.type) || comAbertos.has(r.resp.trim()))).map(r => r.resp.trim()));
+    return [...todos].filter(r => !isRetiredMember(r) || comAbertos.has(r)).sort((a, b) => a.localeCompare(b, 'pt'));
+  }, [control]);
   const eu = useMemo(() => meuResp(nome, resps), [nome, resps]);
 
   // Por omissão, quem é comercial vê "Os meus"; os restantes (chefia, financeiro, Genius) veem a equipa.
   const [escopo, setEscopo] = useState<Escopo | null>(null);
   const acompanhaEquipa = !!roleName && PERFIS_EQUIPA.has(roleName);
   const escopoAtual: Escopo = escopo ?? (eu && !acompanhaEquipa ? 'meus' : 'equipa');
-  const respFiltro = escopoAtual === 'equipa' ? null : escopoAtual === 'meus' ? eu : escopoAtual;
+  // Os Genius da plataforma (o administrador escolhe-os no seletor para ver o Diário deles).
+  const genius = useMemo(
+    () => (isAdmin ? allUsers.filter(u => u.perfil && PERFIS_EQUIPA.has(u.perfil) && u.email) : [])
+      .map(u => ({ valor: `genius:${(u.email ?? '').toLowerCase()}`, nome: (u.nome ?? '').trim() || u.email || '' }))
+      .sort((a, b) => a.nome.localeCompare(b.nome, 'pt')),
+    [isAdmin, allUsers]);
+  const vistaGenius = escopoAtual.startsWith('genius:') || (acompanhaEquipa && escopoAtual === 'equipa');
+  const comSubordinados = (r: string | null): RespFiltro => (r ? [r, ...(REPORTA_A[r.toUpperCase()] ?? [])] : null);
+  const respFiltro: string[] | null = escopoAtual === 'equipa' || escopoAtual.startsWith('genius:') ? null
+    : (comSubordinados(escopoAtual === 'meus' ? eu : escopoAtual) as string[] | null);
+  const mostrarResp = !respFiltro || respFiltro.length > 1;
 
   const chavesBaixa = useMemo(() => new Set(baixas.map(b => chaveBaixa(b.regra, b.chave))), [baixas]);
   const pendentesSeguros = useMemo(
     () => (veSeguros && seguros ? alertasSeguros(seguros.lista, seguros.vendidas, seguros.parque, hoje) : []),
     [veSeguros, seguros, hoje]);
   const grupos = useMemo(
-    () => calcAlertas(control, { hoje, entradas, eventos, leadsCme, baixas: chavesBaixa, resp: respFiltro, seguros: pendentesSeguros }),
-    [control, hoje, entradas, eventos, leadsCme, chavesBaixa, respFiltro, pendentesSeguros]);
+    () => calcAlertas(control, { hoje, entradas, eventos, leadsCme, baixas: chavesBaixa, resp: respFiltro, seguros: pendentesSeguros, premios })
+      .filter(g => !(vistaGenius && REGRAS_FORA_GENIUS.has(g.regra.id))),
+    [control, hoje, entradas, eventos, leadsCme, chavesBaixa, respFiltro, pendentesSeguros, premios, vistaGenius]);
   const resumo = useMemo(() => calcResumoDia(control, hoje, respFiltro), [control, hoje, respFiltro]);
   const detalheDia = useMemo(() => calcDetalheDia(control, hoje, respFiltro), [control, hoje, respFiltro]);
   const mensagens = useMemo(() => mensagensDoPainel(notificacoes, email, canView), [notificacoes, email, canView]);
@@ -134,7 +161,7 @@ export function useDiario() {
     pronto: !!data,
     email, nome, nomeSaudacao, isAdmin, canView, podeAbrirRegistos,
     hoje, atualizadoEm, carregar, recarregarTudo,
-    resps, eu, escopoAtual, setEscopo, respFiltro,
+    resps, eu, escopoAtual, setEscopo, respFiltro, mostrarResp, genius, reportaA: eu ? REPORTA_A[eu.toUpperCase()] ?? [] : [],
     grupos, resumo, detalheDia, mensagens, baixas, contagens,
     dispensadas, dispensar, removerNotificacao,
   };

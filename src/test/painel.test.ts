@@ -166,12 +166,26 @@ describe('6 e 7. eventos de preço e prémios', () => {
     expect(g.itens).toHaveLength(2);
     expect(g.itens.some(i => i.detalhe.startsWith('Stock'))).toBe(true);
   });
-  it('prémio novo fica 7 dias', () => {
-    const eventos = [
-      ev({ id: 1, tipo: 'premio', valor_antes: null, valor_depois: 300, created_at: new Date(2026, 10, 11, 9).toISOString() }), // 6 dias
-      ev({ id: 2, tipo: 'premio', valor_antes: null, valor_depois: 300, created_at: new Date(2026, 10, 10, 9).toISOString() }), // 7 dias
+  it('comissões/animações: só as em vigor hoje (pelas datas), a que acaba primeiro à frente', () => {
+    const p = (chassis: string, inicio: string | null, fim: string | null) =>
+      ({ chassis, premio: 300, inicio, fim, descricao: 'Animação', viatura: `X1 · ${chassis}` });
+    const premios = [
+      p('SEMDATAS', null, null), p('FUTURA', '2099-01-01', null), p('ACABOU', null, '2000-01-01'),
+      p('ACABA', null, '2099-12-31'), p('HOJE', null, '2026-11-17'),
     ];
-    expect(grupo(calc([], { eventos }), 'premio-venda').itens.map(i => i.id)).toEqual(['premio:1']);
+    const itens = grupo(calc([], { premios }), 'premio-venda').itens;
+    expect(itens.map(i => i.id)).toEqual(['premio:HOJE', 'premio:ACABA', 'premio:SEMDATAS']);
+    expect(itens[0].chip).toBe('último dia');
+    expect(itens[0].nota).toBe('+300 €');
+    // Os eventos de prémio já não geram linhas (o que conta são as datas).
+    const eventos = [ev({ id: 1, tipo: 'premio', valor_antes: null, valor_depois: 300, created_at: new Date(2026, 10, 16, 9).toISOString() })];
+    expect(grupo(calc([], { eventos }), 'premio-venda').itens).toHaveLength(0);
+  });
+  it('negócios quentes: os do funil em Quente, com o filtro de comercial (vários)', () => {
+    const control = [rec({ status: 'Quente', resp: 'AB', cliente: 'Q1' }), rec({ status: 'Quente', resp: 'TS', cliente: 'Q2' }),
+      rec({ status: 'Morno', resp: 'AB' }), rec({ status: 'Quente', resp: 'CD', cliente: 'Q3' })];
+    expect(grupo(calc(control, { resp: ['AB', 'TS'] }), 'negocio-quente').itens.map(i => i.titulo)).toEqual(['Q1', 'Q2']);
+    expect(grupo(calc(control), 'negocio-quente').itens).toHaveLength(3);
   });
 });
 

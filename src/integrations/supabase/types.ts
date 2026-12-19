@@ -1134,6 +1134,9 @@ export type Database = {
       demos_premios: {
         Row: {
           chassis: string
+          descricao: string | null
+          fim: string | null
+          inicio: string | null
           premio: number
           updated_at: string
           updated_by: string | null
@@ -1141,12 +1144,18 @@ export type Database = {
         ComputedFields: never
         Insert: {
           chassis: string
+          descricao?: string | null
+          fim?: string | null
+          inicio?: string | null
           premio: number
           updated_at?: string
           updated_by?: string | null
         }
         Update: {
           chassis?: string
+          descricao?: string | null
+          fim?: string | null
+          inicio?: string | null
           premio?: number
           updated_at?: string
           updated_by?: string | null

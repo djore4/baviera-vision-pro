@@ -25,7 +25,7 @@ export default function PainelPage() {
   const d = useDiario();
   const {
     email, nome, nomeSaudacao, isAdmin, canView, podeAbrirRegistos, hoje, carregar, recarregarTudo,
-    resps, eu, escopoAtual, setEscopo, respFiltro, grupos, resumo, detalheDia, mensagens, baixas,
+    resps, eu, escopoAtual, setEscopo, mostrarResp, genius, reportaA, grupos, resumo, detalheDia, mensagens, baixas,
     dispensadas, dispensar, removerNotificacao,
   } = d;
   const { urgentes, acionaveis, avisos, temPendencias } = d.contagens;
@@ -104,8 +104,9 @@ export default function PainelPage() {
             <select id="painel-escopo" value={escopoAtual} onChange={e => setEscopo(e.target.value)}
               className="h-8 rounded-md border border-white/20 bg-white/10 px-2 text-xs font-medium text-white focus:outline-none focus:ring-2 focus:ring-white/40">
               <option value="equipa" className="text-foreground">Toda a equipa</option>
-              {eu && <option value="meus" className="text-foreground">Os meus ({eu})</option>}
+              {eu && <option value="meus" className="text-foreground">Os meus ({[eu, ...reportaA].join(' + ')})</option>}
               {resps.filter(r => r !== eu).map(r => <option key={r} value={r} className="text-foreground">{r}</option>)}
+                  {genius.map(g => <option key={g.valor} value={g.valor} className="text-foreground">{g.nome} (Genius)</option>)}
             </select>
             {isAdmin && <ComporMensagem autorEmail={email} autorNome={nome} onEnviada={carregar} />}
           </div>
@@ -136,7 +137,7 @@ export default function PainelPage() {
 
       {tileAtivo && (
         <DetalheDia ref={detalheRef} titulo={tileAtivo.titulo} descricao={tileAtivo.descricao} registos={detalheDia[tileAtivo.key]}
-          mostrarResp={!respFiltro} onAbrir={podeAbrirRegistos ? openEditor : undefined} onFechar={() => setTile(null)} />
+          mostrarResp={mostrarResp} onAbrir={podeAbrirRegistos ? openEditor : undefined} onFechar={() => setTile(null)} />
       )}
 
       {filtroAtivo.size > 0 && (
@@ -163,7 +164,7 @@ export default function PainelPage() {
       {comItens.map(g => {
             const d = DESTINO[g.regra.id];
             return (
-              <AlertaCard key={g.regra.id} grupo={g} mostrarResp={!respFiltro}
+              <AlertaCard key={g.regra.id} grupo={g} mostrarResp={mostrarResp}
                 onAbrir={setAcao}
                 onLimpar={isAdmin && g.regra.id !== 'seguro-pendente' ? () => setLimpar(g.regra.id) : undefined}
                 destino={canView(d.tab) ? { path: d.path, label: d.label } : null} />

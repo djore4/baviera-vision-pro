@@ -105,13 +105,18 @@ export interface PrecosDialogProps {
   premio?: number;
   /** A tabela demos_premios existe (migração aplicada). */
   premioDisponivel?: boolean;
+  /** Período e descrição do prémio (ausente = colunas por aplicar na base de dados). */
+  premioPeriodo?: PremioPeriodo;
   /** Prémio gravado (0 = removido). */
-  onPremioSaved?: (valor: number) => void;
+  onPremioSaved?: (valor: number, periodo?: PremioPeriodo) => void;
   /** Aviso no topo da janela (ex.: preço por publicar no site). */
   aviso?: React.ReactNode;
 }
 
 const TECNOLOGIAS = ['ICE', 'BEV', 'PHEV', 'M'];
+
+/** Validade da comissão/animação adicional ('AAAA-MM-DD'; vazio = sem limite) e o nome da ação. */
+export interface PremioPeriodo { inicio: string | null; fim: string | null; descricao: string | null }
 
 interface Ident {
   encomenda: string; chassis: string; matricula: string; dataMatricula: string; kms: string;
@@ -123,21 +128,29 @@ const IDENT_VAZIA: Ident = {
   negocio: 'VD', marca: 'BMW', tipologia: [], locais: [], iva: false, linkFotos: '',
 };
 
-export default function PrecosDialog({ veiculo, nova, editarIdent, inputs, tipo: tipoProp, onClose, onSaved, onCriada, onAbrirCartao, onArquivar, comissao, premio = 0, premioDisponivel, onPremioSaved, aviso }: PrecosDialogProps) {
+export default function PrecosDialog({ veiculo, nova, editarIdent, inputs, tipo: tipoProp, onClose, onSaved, onCriada, onAbrirCartao, onArquivar, comissao, premio = 0, premioDisponivel, premioPeriodo, onPremioSaved, aviso }: PrecosDialogProps) {
+  const [pInicio, setPInicio] = useState(premioPeriodo?.inicio ?? '');
+  const [pFim, setPFim] = useState(premioPeriodo?.fim ?? '');
+  const [pDesc, setPDesc] = useState(premioPeriodo?.descricao ?? '');
+  const periodoValido = !pInicio || !pFim || pFim >= pInicio;
+  const periodoMudou = !!premioPeriodo && ((premioPeriodo.inicio ?? '') !== pInicio || (premioPeriodo.fim ?? '') !== pFim
+    || (premioPeriodo.descricao ?? '') !== pDesc);
   const [premioTxt, setPremioTxt] = useState(() => (premio > 0 ? String(premio).replace('.', ',') : ''));
   const [premioSaving, setPremioSaving] = useState(false);
   const premioNum = premioTxt.trim() === '' ? 0 : Number(premioTxt.replace(/\s/g, '').replace(',', '.'));
   const premioValido = Number.isFinite(premioNum) && premioNum >= 0 && premioNum <= 100000;
   const gravarPremio = async () => {
-    if (!veiculo || !premioValido) return;
+    if (!veiculo || !premioValido || !periodoValido) return;
     setPremioSaving(true);
     const valor = Math.round(premioNum * 100) / 100;
+    const periodo: PremioPeriodo | undefined = premioPeriodo
+      ? { inicio: pInicio || null, fim: pFim || null, descricao: pDesc.trim() || null } : undefined;
     const { error } = valor > 0
-      ? await supabase.from('demos_premios').upsert({ chassis: veiculo.chassis, premio: valor, updated_at: new Date().toISOString() })
+      ? await supabase.from('demos_premios').upsert({ chassis: veiculo.chassis, premio: valor, updated_at: new Date().toISOString(), ...(periodo ?? {}) })
       : await supabase.from('demos_premios').delete().eq('chassis', veiculo.chassis);
     setPremioSaving(false);
     if (error) { toast.error(`Não foi possível gravar o prémio: ${error.message}`); return; }
-    onPremioSaved?.(valor);
+    onPremioSaved?.(valor, periodo);
     toast.success(valor > 0 ? 'Prémio gravado: a viatura fica realçada na lista.' : 'Prémio removido.');
   };
   const [ident, setIdent] = useState<Ident>(() => editarIdent
@@ -464,13 +477,33 @@ export default function PrecosDialog({ veiculo, nova, editarIdent, inputs, tipo:
                 </div>
                 <button
                   type="button" onClick={() => void gravarPremio()}
-                  disabled={premioSaving || !premioValido || (Math.round(premioNum * 100) / 100) === premio}
+                  disabled={premioSaving || !premioValido || !periodoValido || ((Math.round(premioNum * 100) / 100) === premio && !periodoMudou)}
                   className="inline-flex items-center justify-center gap-1.5 rounded-md bg-orange-500 px-3 py-2 text-xs font-bold text-white disabled:opacity-40"
                 >
                   {premioSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Guardar prémio
                 </button>
               </div>
-              <p className="text-[10px] text-muted-foreground">O prémio acresce à comissão fixa do modelo. Com prémio, a viatura aparece realçada na lista. Deixa vazio para remover.</p>
+              {premioPeriodo && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-end" data-testid="premio-periodo">
+                  <label className="block col-span-2">
+                    <span className="block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">Comissão / animação</span>
+                    <input value={pDesc} onChange={e => setPDesc(e.target.value)} maxLength={120} placeholder="p. ex. Animação de Natal"
+                      aria-label="Descrição da comissão ou animação"
+                      className="mt-0.5 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm" />
+                  </label>
+                  <label className="block">
+                    <span className="block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">Desde</span>
+                    <input type="date" value={pInicio} onChange={e => setPInicio(e.target.value)} aria-label="Início da comissão"
+                      className="mt-0.5 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm" />
+                  </label>
+                  <label className="block">
+                    <span className="block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">Até</span>
+                    <input type="date" value={pFim} min={pInicio || undefined} onChange={e => setPFim(e.target.value)} aria-label="Fim da comissão"
+                      className={`mt-0.5 w-full rounded-md border bg-background px-2 py-1.5 text-sm ${periodoValido ? 'border-border' : 'border-destructive'}`} />
+                  </label>
+                </div>
+              )}
+              <p className="text-[10px] text-muted-foreground">O prémio acresce à comissão fixa do modelo. Com prémio, a viatura aparece realçada na lista. Deixa vazio para remover.{premioPeriodo ? ' As datas dizem quando vale: o Diário mostra-a enquanto estiver em vigor (sem datas, vale sempre).' : ''}</p>
             </section>
           )}
 
