@@ -10,7 +10,7 @@ import { formatDate, isRetailType } from '@/lib/viaturas';
 import { ArrowUpDown, ArrowUp, ArrowDown, Search, Download, Plus } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell, Legend, LabelList,
+  PieChart, Pie, Cell, Legend, LabelList, LineChart, Line,
 } from 'recharts';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import ImportarButton from '@/components/ImportarButton';
 import { FiltrosToggle } from '@/components/FiltrosToggle';
 import { encKey, estadoLead, type EstadoLead, type LeadsPorEnc } from '@/lib/leads-cme';
+import { carteiraDia1, type PontoCarteira } from '@/lib/negocio-vn';
 
 const COR_GKL = '#1C69D4';
 const COR_M = '#DC2626';
@@ -110,6 +111,20 @@ export default function CarteiraPage({ emNegocio = false }: { emNegocio?: boolea
   }, [filtered]);
 
   const totalCarteira = filtered.length;
+
+  // Carteira no dia 1 de cada mês (últimos 12 meses), reconstruída a partir dos registos atuais com os
+  // mesmos filtros dos gráficos (menos o pagamento, que não muda a evolução). Só no Negócio VN.
+  const evolucao = useMemo(() => {
+    if (!emNegocio || !data) return [];
+    const univ = data.control.filter(r => (isRetailType(r.type) || r.type === 'VP')
+      && (selectedResps.size === 0 || selectedResps.has(r.resp))
+      && (!selectedModel || r.model === selectedModel)
+      && (selectedQor === null || (r.qor === 1) === selectedQor)
+      && (selectedBev === null || (r.bev === 1) === selectedBev)
+      && (selectedGkl === null || (r.gkl === 1) === selectedGkl)
+      && (selectedM === null || (r.mPerf === 1) === selectedM));
+    return carteiraDia1(univ, new Date(), 12);
+  }, [emNegocio, data, selectedResps, selectedModel, selectedQor, selectedBev, selectedGkl, selectedM]);
   const qorCount = useMemo(() => filtered.filter(r => r.qor === 1).length, [filtered]);
   const bevCount = useMemo(() => filtered.filter(r => r.bev === 1).length, [filtered]);
   const gklCount = useMemo(() => filtered.filter(r => r.gkl === 1).length, [filtered]);
@@ -273,10 +288,11 @@ export default function CarteiraPage({ emNegocio = false }: { emNegocio?: boolea
   return (
     <div className="space-y-3 animate-fade-in">
 
-      <FiltrosToggle open={filtrosAbertos} onToggle={() => setFiltrosAbertos(o => !o)} count={nFiltros} />
+      {/* No Negócio VN não há botão "Filtros": os filtros escolhem-se nos gráficos e aparecem logo aqui. */}
+      {!emNegocio && <FiltrosToggle open={filtrosAbertos} onToggle={() => setFiltrosAbertos(o => !o)} count={nFiltros} />}
 
       {/* Filtros ativos (escolhidos nos gráficos); escondidos por omissão */}
-      {filtrosAbertos && hasFilters && (
+      {(filtrosAbertos || emNegocio) && hasFilters && (
         <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
           <div className="flex items-center gap-2 flex-wrap pb-1">
             <span className="text-[10px] text-muted-foreground font-medium">Filtros ativos:</span>
@@ -291,6 +307,8 @@ export default function CarteiraPage({ emNegocio = false }: { emNegocio?: boolea
           </div>
         </div>
       )}
+
+      {emNegocio && <EvolucaoCarteira pontos={evolucao} />}
 
       {/* Row 1 — Carteira/Tipologia | Método/Distribuição */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-2">
@@ -581,6 +599,44 @@ function LeadCmeCard({ estados, leads, selected, onClick }: {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+const MESES_CURTOS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+const rotuloDia1 = (k: string) => { const [y, m] = k.split('/'); return `1 ${MESES_CURTOS[Number(m) - 1]} ${y.slice(2)}`; };
+
+/** Carteira no dia 1 de cada mês: uma só linha, para ver se a carteira cresce ou encolhe. */
+function EvolucaoCarteira({ pontos }: { pontos: PontoCarteira[] }) {
+  if (pontos.length === 0) return null;
+  const ultimo = pontos[pontos.length - 1];
+  const anterior = pontos.length > 1 ? pontos[pontos.length - 2] : null;
+  const delta = anterior ? ultimo.valor - anterior.valor : 0;
+  const primeiro = pontos[0];
+  const deltaAno = ultimo.valor - primeiro.valor;
+  const sinal = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+  const cor = (n: number) => (n > 0 ? '#16A34A' : n < 0 ? '#DC2626' : undefined);
+  return (
+    <div className="bg-card border border-border rounded-lg p-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 mb-1">
+        <h3 className="text-[11px] font-semibold text-muted-foreground uppercase">Carteira no dia 1 de cada mês</h3>
+        <div className="flex gap-3 text-[10px]">
+          <span><b className="tabular-nums">{ultimo.valor}</b> a {rotuloDia1(ultimo.mes)}</span>
+          {anterior && <span className="font-semibold tabular-nums" style={{ color: cor(delta) }}>{sinal(delta)} vs mês anterior</span>}
+          <span className="font-semibold tabular-nums" style={{ color: cor(deltaAno) }}>{sinal(deltaAno)} desde {rotuloDia1(primeiro.mes)}</span>
+        </div>
+      </div>
+      <ResponsiveContainer width="100%" height={170}>
+        <LineChart data={pontos.map(p => ({ ...p, rotulo: rotuloDia1(p.mes) }))} margin={{ top: 16, right: 16, bottom: 0, left: -16 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+          <XAxis dataKey="rotulo" tick={{ fontSize: 9 }} interval={0} />
+          <YAxis tick={{ fontSize: 10 }} allowDecimals={false} domain={['auto', 'auto']} />
+          <Tooltip formatter={(v: number) => [v, 'Em carteira']} />
+          <Line type="monotone" dataKey="valor" name="Em carteira" stroke="#1C69D4" strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} isAnimationActive={false}>
+            <LabelList dataKey="valor" position="top" fontSize={9} fontWeight="bold" fill="hsl(var(--foreground))" />
+          </Line>
+        </LineChart>
+      </ResponsiveContainer>
     </div>
   );
 }

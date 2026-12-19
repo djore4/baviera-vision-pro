@@ -105,3 +105,20 @@ export function carteiraPorMes(records: ControlRecord[]): { mes: string; carteir
   });
   return Object.keys(map).sort().map(mes => ({ mes, ...map[mes] }));
 }
+
+export interface PontoCarteira { mes: string; valor: number }
+
+/** Carteira no dia 1 de cada um dos últimos `n` meses (incluindo o atual), reconstruída a partir dos
+ *  registos de hoje com a regra de `carteiraNoInicio`. Não começa antes do 1.º mês com data de negócio. */
+export function carteiraDia1(records: ControlRecord[], hoje: Date, n: number): PontoCarteira[] {
+  const fim = mesKey(hoje);
+  const primeiro = primeiroMesNegocio(records);
+  if (!primeiro) return [];
+  let inicio = fim;
+  for (let i = 1; i < n; i++) {
+    const [y, m] = inicio.split('/').map(Number);
+    inicio = m === 1 ? `${y - 1}/12` : `${y}/${String(m - 1).padStart(2, '0')}`;
+  }
+  // Antes do 1.º mês com data de negócio a carteira só teria os negócios herdados: não se mostra.
+  return monthRange(inicio > primeiro ? inicio : primeiro, fim).map(mes => ({ mes, valor: carteiraNoInicio(records, mes) }));
+}

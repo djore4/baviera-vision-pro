@@ -35,7 +35,7 @@ vi.mock('recharts', async () => {
   const Stub = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
   return {
     ResponsiveContainer: Stub, BarChart: Stub, Bar: Stub, XAxis: Stub, YAxis: Stub, CartesianGrid: Stub,
-    Tooltip: Stub, Legend: Stub, LabelList: Stub, PieChart: Stub, Pie: Stub, Cell: Stub,
+    Tooltip: Stub, Legend: Stub, LabelList: Stub, PieChart: Stub, Pie: Stub, Cell: Stub, LineChart: Stub, Line: Stub,
   };
 });
 
@@ -88,6 +88,20 @@ describe('Negócio VN · Carteira', () => {
     expect(screen.getByText('Carteira (3)')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Aberta/ }));
     expect(screen.getByText('Carteira (1)')).toBeTruthy();
+  });
+
+  it('sem botão "Filtros"; gráfico da carteira no dia 1 de cada mês', () => {
+    render(<MemoryRouter><CarteiraPage emNegocio /></MemoryRouter>);
+    expect(screen.queryByRole('button', { name: /^Filtros/ })).toBeNull();
+    expect(screen.getByText('Carteira no dia 1 de cada mês')).toBeTruthy();
+    // 1 dez: p2 (neg 3 dez) e p3 (10 dez) ainda não entraram; p4 (jun 2025) está → 1.
+    expect(screen.getByText('a 1 Dez 26')).toBeTruthy();
+  });
+
+  it('o tab Carteira antigo continua com o botão "Filtros" e sem a evolução', () => {
+    render(<MemoryRouter><CarteiraPage /></MemoryRouter>);
+    expect(screen.getByRole('button', { name: /Filtros/ })).toBeTruthy();
+    expect(screen.queryByText('Carteira no dia 1 de cada mês')).toBeNull();
   });
 
   it('Tipologia conta QoR, BEV, GKL e M', () => {
