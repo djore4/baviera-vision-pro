@@ -19,6 +19,7 @@ import ImportarButton from '@/components/ImportarButton';
 import { FiltrosToggle } from '@/components/FiltrosToggle';
 import { encKey, estadoLead, type EstadoLead, type LeadsPorEnc } from '@/lib/leads-cme';
 import { carteiraDia1, type PontoCarteira } from '@/lib/negocio-vn';
+import { TooltipPizza } from '@/components/charts/TooltipPizza';
 
 const COR_GKL = '#1C69D4';
 const COR_M = '#DC2626';
@@ -138,7 +139,7 @@ export default function CarteiraPage({ emNegocio = false }: { emNegocio?: boolea
     const diff = filtered.length - totalWithFin;
     const entries = Object.entries(map).map(([name, value]) => ({ name, value, pct: Math.round((value / (filtered.length || 1)) * 100) })).sort((a, b) => b.value - a.value);
     if (diff > 0) entries.push({ name: 'N/A', value: diff, pct: Math.round((diff / (filtered.length || 1)) * 100) });
-    return entries;
+    return entries.map((e, i) => ({ ...e, fill: e.name === 'N/A' ? '#94A3B8' : (FIN_COLORS[e.name] || COLORS[i % COLORS.length]) }));
   }, [filtered]);
 
   const modelData = useMemo(() => {
@@ -311,9 +312,9 @@ export default function CarteiraPage({ emNegocio = false }: { emNegocio?: boolea
       {emNegocio && <EvolucaoCarteira pontos={evolucao} />}
 
       {/* Row 1 — Carteira/Tipologia | Método/Distribuição */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-2">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
 
-        {/* Coluna esquerda */}
+        {/* Coluna esquerda: dita a altura da linha */}
         <div className="space-y-2">
           <div className="bg-card border border-border rounded-lg p-2">
             <div className="flex items-center justify-between mb-1">
@@ -396,7 +397,10 @@ export default function CarteiraPage({ emNegocio = false }: { emNegocio?: boolea
         </div>
 
         {/* Coluna direita — flex-col para preencher a altura e alinhar com a esquerda (sem espaços vazios) */}
-        <div className="flex flex-col gap-2">
+        {/* No desktop a coluna direita fica com a altura exata da esquerda: os cartões encaixam ao lado,
+         *  sem sobrar nem faltar espaço (a Distribuição ocupa o que resta). */}
+        <div className="lg:relative">
+        <div className="flex flex-col gap-2 lg:absolute lg:inset-0">
           {/* Mix Modelos + Método de Pagamento lado a lado */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div className="bg-card border border-border rounded-lg p-2">
@@ -414,7 +418,7 @@ export default function CarteiraPage({ emNegocio = false }: { emNegocio?: boolea
             <div className="flex items-center gap-2">
               <ResponsiveContainer width="50%" height={Math.max(120, finData.length * 28 + 20)}>
                 <PieChart>
-                  <Tooltip formatter={(value: number, name) => [`${value} (${Math.round((Number(value) / (filtered.length || 1)) * 100)}%)`, name]} />
+                  <Tooltip content={<TooltipPizza total={filtered.length || 1} />} />
                   <Pie data={finData} dataKey="value" nameKey="name" outerRadius={50} stroke="hsl(var(--background))" strokeWidth={1.5}
                     onClick={(entry: any) => entry?.name && handleFinClick(entry.name)} cursor="pointer">
                     {finData.map((entry, i) => {
@@ -448,11 +452,10 @@ export default function CarteiraPage({ emNegocio = false }: { emNegocio?: boolea
 
           <div className="bg-card border border-border rounded-lg p-2 flex-1 flex flex-col min-h-0">
             <h3 className="text-[11px] font-semibold text-muted-foreground uppercase mb-1">Distribuição Carteira</h3>
-            <div className="flex-1 min-h-0" style={{ minHeight: CHART_HEIGHT }}>
+            <div className="flex-1 min-h-[240px] lg:min-h-0">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
-                <Tooltip formatter={(value: number, name: string) => [`${value} (${Math.round((value / (totalCarteira || 1)) * 100)}%)`, name]}
-                  contentStyle={{ fontSize: 11, background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))' }} />
+                <Tooltip content={<TooltipPizza total={totalCarteira || 1} />} />
                 <Pie data={distData} dataKey="value" nameKey="name" outerRadius="65%" innerRadius="35%"
                   cursor="pointer" onClick={(entry: any) => entry?.name && handleRespClick(entry.name)}
                   label={({ name, percent }) => `${name} ${Math.round(percent * 100)}%`} labelLine>
@@ -470,6 +473,7 @@ export default function CarteiraPage({ emNegocio = false }: { emNegocio?: boolea
             </ResponsiveContainer>
             </div>
           </div>
+        </div>
         </div>
       </div>
 
@@ -556,7 +560,7 @@ function LeadCmeCard({ estados, leads, selected, onClick }: {
   const dim = (e: EstadoLead) => !!selected && selected !== e;
   return (
     <div className="bg-card border border-border rounded-lg p-2">
-      <h3 className="text-[11px] font-semibold text-muted-foreground uppercase mb-1">BEV com lead CME aberta</h3>
+      <h3 className="text-[11px] font-semibold text-muted-foreground uppercase mb-1">Resumo Leads CME</h3>
       {leads === null ? (
         <p className="py-6 text-center text-[11px] text-muted-foreground">A carregar as leads CME…</p>
       ) : total === 0 ? (
@@ -566,9 +570,8 @@ function LeadCmeCard({ estados, leads, selected, onClick }: {
           <div className="relative w-1/2" style={{ height: 120 }}>
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
-                <Tooltip formatter={(value: number, name) => [`${value} (${Math.round((Number(value) / total) * 100)}%)`, name]}
-                  contentStyle={{ fontSize: 11, background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))' }} />
-                <Pie data={dados} dataKey="value" nameKey="label" innerRadius={36} outerRadius={52} stroke="hsl(var(--background))" strokeWidth={1.5}
+                <Tooltip content={<TooltipPizza total={total} />} />
+                <Pie data={dados} dataKey="value" nameKey="label" innerRadius="60%" outerRadius="88%" stroke="hsl(var(--background))" strokeWidth={1.5}
                   cursor="pointer" onClick={(d: { e?: EstadoLead }) => d?.e && onClick(d.e)}>
                   {dados.map(d => <Cell key={d.e} fill={d.cor} opacity={dim(d.e) ? 0.3 : 1} />)}
                 </Pie>
@@ -619,7 +622,7 @@ function EvolucaoCarteira({ pontos }: { pontos: PontoCarteira[] }) {
   return (
     <div className="bg-card border border-border rounded-lg p-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 mb-1">
-        <h3 className="text-[11px] font-semibold text-muted-foreground uppercase">Carteira no dia 1 de cada mês</h3>
+        <h3 className="text-[11px] font-semibold text-muted-foreground uppercase">Evolução da Carteira (últimos 12 meses)</h3>
         <div className="flex gap-3 text-[10px]">
           <span><b className="tabular-nums">{ultimo.valor}</b> a {rotuloDia1(ultimo.mes)}</span>
           {anterior && <span className="font-semibold tabular-nums" style={{ color: cor(delta) }}>{sinal(delta)} vs mês anterior</span>}
@@ -632,7 +635,7 @@ function EvolucaoCarteira({ pontos }: { pontos: PontoCarteira[] }) {
           <XAxis dataKey="rotulo" tick={{ fontSize: 9 }} interval={0} />
           <YAxis tick={{ fontSize: 10 }} allowDecimals={false} domain={['auto', 'auto']} />
           <Tooltip formatter={(v: number) => [v, 'Em carteira']} />
-          <Line type="monotone" dataKey="valor" name="Em carteira" stroke="#1C69D4" strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} isAnimationActive={false}>
+          <Line type="monotone" dataKey="valor" name="Em carteira" stroke="#1C69D4" strokeWidth={3.5} dot={{ r: 4 }} activeDot={{ r: 6 }} isAnimationActive={false}>
             <LabelList dataKey="valor" position="top" fontSize={9} fontWeight="bold" fill="hsl(var(--foreground))" />
           </Line>
         </LineChart>
