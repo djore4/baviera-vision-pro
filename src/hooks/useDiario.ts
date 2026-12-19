@@ -34,9 +34,12 @@ function lerDispensadas(): Set<string> {
 /** Perfis que acompanham a equipa toda (p. ex. o Genius, responsável pelas Leads CME de todos):
  *  o Diário abre em "Toda a equipa" mesmo quando as iniciais coincidem com um comercial. */
 export const PERFIS_EQUIPA = new Set(['Genius']);
+/** Os seguros pendentes são geridos pelos chefes de vendas e pelos Genius (e pela administração), não pelos vendedores. */
+export const PERFIS_SEGUROS = new Set(['Chefe de Vendas', 'Genius']);
 
-/** Regras que não são do Genius (tarefas do vendedor/financeiro): ficam de fora da vista dele. */
-export const REGRAS_FORA_GENIUS = new Set<RegraId>(['sem-bizagi', 'financiamento-bmw']);
+/** Regras que não são do Genius (tarefas do vendedor/financeiro, negócios quentes e comissões/animações):
+ *  um Genius nunca as vê, qualquer que seja a vista; o admin também não, quando escolhe um Genius. */
+export const REGRAS_FORA_GENIUS = new Set<RegraId>(['sem-bizagi', 'financiamento-bmw', 'negocio-quente', 'premio-venda']);
 
 /** Quem reporta a quem (iniciais): a vista de um chefe inclui os pendentes de quem lhe reporta.
  *  O Chefe de Vendas VU (TS) reporta ao JD. */
@@ -51,7 +54,7 @@ export function useDiario() {
   const { session } = useAuth();
   const { data, refresh } = useData();
   const { isAdmin, canView, canEdit, me, effectiveEmail, roleName, allUsers = [] } = usePermissions();
-  const veSeguros = canView('seguros');
+  const veSeguros = canView('seguros') && (isAdmin || (!!roleName && PERFIS_SEGUROS.has(roleName)));
   const email = effectiveEmail ?? session?.user.email ?? null;
   const nome = nomeCurto(me?.nome, email) || email;
   const nomeSaudacao = nomeCurto(me?.nome, email);
@@ -122,7 +125,7 @@ export function useDiario() {
       .map(u => ({ valor: `genius:${(u.email ?? '').toLowerCase()}`, nome: (u.nome ?? '').trim() || u.email || '' }))
       .sort((a, b) => a.nome.localeCompare(b.nome, 'pt')),
     [isAdmin, allUsers]);
-  const vistaGenius = escopoAtual.startsWith('genius:') || (acompanhaEquipa && escopoAtual === 'equipa');
+  const vistaGenius = escopoAtual.startsWith('genius:') || acompanhaEquipa;
   const comSubordinados = (r: string | null): RespFiltro => (r ? [r, ...(REPORTA_A[r.toUpperCase()] ?? [])] : null);
   const respFiltro: string[] | null = escopoAtual === 'equipa' || escopoAtual.startsWith('genius:') ? null
     : (comSubordinados(escopoAtual === 'meus' ? eu : escopoAtual) as string[] | null);
