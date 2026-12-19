@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { ChevronDown, X } from 'lucide-react';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import { useData } from '@/contexts/DataContext';
@@ -8,31 +9,32 @@ import { RealizacaoCard } from '@/components/wip/RealizacaoObjetivo';
 import { ClickableDonutCard } from '@/components/wip/ClickableDonutCard';
 import { calcRealizacao, quadroMensal } from '@/lib/realizacao';
 import { QuadroObjetivos } from '@/components/negocio/QuadroObjetivos';
+import { BarraMeses } from '@/components/negocio/BarraMeses';
+import { mesesDaFaixa, usePeriodoNegocio } from '@/lib/periodo-meses';
 import { ajusteRetails } from '@/lib/viaturas';
 import { STATUS_COLORS, finCor } from '@/lib/estados-vn';
 import {
-  contaParaObjetivo, isEmCarteira, isEntregue, isHerdado, mesEntrega, mesKey, mesNegocio,
-  monthRange, nextMonth, noUniverso, ponte, primeiroMesNegocio,
+  contaParaObjetivo, isEmCarteira, isEntregue, mesEntrega, mesKey, noUniverso, ponte, primeiroMesNegocio,
 } from '@/lib/negocio-vn';
 import type { ControlRecord, ObjetivoTotal } from '@/types/data';
 
-/* ── Negócio VN (protótipo, só administradores) ────────────────────────────────
- * Junta WIP, Produção e Carteira num só tab: a ponte da carteira no topo e três
- * modos, cada um com o seu eixo temporal explícito. Não substitui os tabs atuais:
- * serve para validar a ideia antes da fusão. Regras em lib/negocio-vn.
+/* ── Negócio VN · Entregas (só administradores) ───────────────────────────────
+ * Primeiro sub-tab do Negócio VN (os outros são Produção e Carteira). A ponte da
+ * carteira no topo e o eixo do mês de entrega: retails do período e o que ainda
+ * está previsto entregar nesse mês. O período escolhe-se na barra de meses
+ * (partilhada com a Produção). Regras em lib/negocio-vn.
  *
  * Filtro cruzado: clicar num gráfico (vendedor, estado na legenda, modelo,
- * pagamento, mês de entrega) filtra a página toda — ponte, KPIs, os outros
- * gráficos e a tabela. Cada gráfico ignora o seu próprio filtro para manter as
- * barras todas visíveis, esbatendo as não selecionadas. Os gauges de realização
- * são os da WIP VN mais QoR e BEV: total do período, não respondem aos filtros.
+ * pagamento) filtra a página toda — ponte, KPIs, os outros gráficos e a tabela.
+ * Cada gráfico ignora o seu próprio filtro para manter as barras todas visíveis,
+ * esbatendo as não selecionadas. Os gauges de realização são os da WIP VN mais
+ * QoR e BEV: total do período, não respondem aos filtros.
  *
  * Cada negócio é Retail, Matrícula ou Carteira (as cores da WIP VN). Os negócios
  * sem data de negócio não têm categoria própria: contam como Carteira ou
  * Matrícula e só entram na ponte como saldo inicial, nunca como entrada.
  * ──────────────────────────────────────────────────────────────────────────── */
 
-type Modo = 'entregas' | 'entradas' | 'carteira';
 /** Categoria única de cada negócio, usada nas séries de todos os gráficos. */
 type Cat = 'retail' | 'matricula' | 'carteira';
 
@@ -40,22 +42,13 @@ const COR = { retail: STATUS_COLORS.Retail, matricula: STATUS_COLORS.Matricula, 
 const CAT_LABEL: Record<Cat, string> = { retail: 'Retail', matricula: 'Matrícula', carteira: 'Carteira' };
 const categoria = (r: ControlRecord): Cat =>
   isEntregue(r) ? 'retail' : r.status === 'Matricula' ? 'matricula' : 'carteira';
-const CATS_MODO: Record<Modo, Cat[]> = {
-  entregas: ['retail', 'matricula', 'carteira'],
-  entradas: ['retail', 'matricula', 'carteira'],
-  carteira: ['carteira', 'matricula'],
-};
+const CATS: Cat[] = ['retail', 'matricula', 'carteira'];
 
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 const nomeMes = (k: string, comAno = false) => {
   const [y, m] = k.split('/');
   if (!m) return k;
   return `${MESES[Number(m) - 1]}${comAno ? ` ${y.slice(2)}` : ''}`;
-};
-const EIXO: Record<Modo, string> = {
-  entregas: 'Eixo: mês de entrega. Retails do período e o que ainda está previsto entregar nesse mês.',
-  entradas: 'Eixo: data de negócio. O que entrou em carteira no período (negócios sem data de negócio excluídos).',
-  carteira: 'Eixo: hoje. Fotografia da carteira atual, distribuída pelo mês de entrega; o período não se aplica.',
 };
 
 /* ── Filtros cruzados ─────────────────────────────────────────────────────── */
@@ -102,7 +95,7 @@ interface Ctx {
   /** Registos com todos os filtros menos `excl`. */
   por: (excl?: Dim) => ControlRecord[];
   onOpen: (id: string) => void;
-  /** Secção "Indicadores" aberta (partilhada pelos três modos). */
+  /** Secção "Indicadores" aberta. */
   indicadores: boolean;
   setIndicadores: (fn: (a: boolean) => boolean) => void;
 }
@@ -136,8 +129,7 @@ function Kpi({ label, value, color, active, onClick }: { label: string; value: R
     : <div className={cls}>{body}</div>;
 }
 
-/** Secção "Indicadores" com os gráficos do modo, colapsada por defeito. O estado
- * vive na página, por isso mantém-se aberta (ou fechada) ao mudar de modo. */
+/** Secção "Indicadores" com os gráficos, colapsada por defeito. */
 function Colapsavel({ titulo, ctx, children }: { titulo: string; ctx: Ctx; children: ReactNode }) {
   const { indicadores: aberto, setIndicadores: setAberto } = ctx;
   return (
@@ -295,12 +287,12 @@ export default function NegocioPage() {
   const { data } = useData();
   const { openEditor } = useRecordEditor();
   const records = useMemo(() => (data?.control ?? []).filter(noUniverso), [data]);
-  const hoje = mesKey(new Date());
+  const agora = new Date();
+  const hoje = mesKey(agora);
   const inicio = useMemo(() => primeiroMesNegocio(records) ?? hoje, [records, hoje]);
-  const meses = useMemo(() => monthRange(inicio, hoje), [inicio, hoje]);
+  const [faixa, setFaixa] = usePeriodoNegocio(agora);
+  const periodo = useMemo(() => mesesDaFaixa(faixa), [faixa]);
 
-  const [periodo, setPeriodo] = useState<string[]>([hoje]);
-  const [modo, setModo] = useState<Modo>('entregas');
   const [f, setF] = useState<Filtros>(VAZIO);
   const [indicadores, setIndicadores] = useState(false);
   const set = useMemo(() => new Set(periodo), [periodo]);
@@ -324,41 +316,20 @@ export default function NegocioPage() {
     return <div className="flex h-96 items-center justify-center text-muted-foreground">Sem dados carregados</div>;
   }
 
-  const labelPeriodo = periodo.length > 1 ? `${nomeMes(periodo[0])}–${nomeMes(periodo[periodo.length - 1])}` : nomeMes(periodo[0], true);
   const fmtValor = (d: Dim, v: string) => (d === 'cat' ? CAT_LABEL[v as Cat] : d === 'mes' ? nomeMes(v, true) : v);
 
-  const caixas: { k: string; v: number; sinal?: string; h: string; modo?: Modo }[] = [
+  // A ponte liga os três sub-tabs: Entradas abre a Produção e a carteira no fim abre a Carteira.
+  const caixas: { k: string; v: number; sinal?: string; h: string; para?: string; atual?: boolean }[] = [
     { k: 'Carteira no início', v: p.inicio, h: `1.º dia de ${nomeMes(periodo[0])}` },
-    { k: 'Entradas', v: p.entradas, sinal: '+', h: 'negócios fechados', modo: 'entradas' },
-    { k: 'Entregas', v: p.entregas, sinal: '−', h: 'retails do período', modo: 'entregas' },
+    { k: 'Entradas', v: p.entradas, sinal: '+', h: 'negócios fechados · ver Produção', para: '/negocio/producao' },
+    { k: 'Entregas', v: p.entregas, sinal: '−', h: 'retails do período', atual: true },
     { k: 'Anulados', v: 0, sinal: '−', h: 'ainda não registados' },
-    { k: 'Carteira no fim', v: p.fim, sinal: '=', h: periodo.includes(hoje) ? 'hoje' : `fim de ${nomeMes(periodo[periodo.length - 1])}`, modo: 'carteira' },
+    { k: 'Carteira no fim', v: p.fim, sinal: '=', h: `${periodo.includes(hoje) ? 'hoje' : `fim de ${nomeMes(periodo[periodo.length - 1])}`} · ver Carteira`, para: '/negocio/carteira' },
   ];
 
   return (
     <div className="space-y-4 animate-fade-in">
-      <div className="rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-        Protótipo visível só a administradores: junta WIP, Produção e Carteira. Os negócios sem data de negócio entram na ponte como carteira inicial.
-      </div>
-
-      {/* Período */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-xs text-muted-foreground mr-1">Período</span>
-        {meses.map(m => (
-          <button key={m} type="button" disabled={modo === 'carteira'} aria-pressed={modo !== 'carteira' && periodo.length === 1 && periodo[0] === m}
-            onClick={() => setPeriodo([m])}
-            className="h-8 rounded-full border border-border bg-card px-3 text-xs font-medium disabled:opacity-40 aria-pressed:bg-primary aria-pressed:border-primary aria-pressed:text-primary-foreground">
-            {nomeMes(m, m.slice(0, 4) !== hoje.slice(0, 4))}
-          </button>
-        ))}
-        {meses.length > 1 && (
-          <button type="button" disabled={modo === 'carteira'} aria-pressed={modo !== 'carteira' && periodo.length > 1}
-            onClick={() => setPeriodo(meses)}
-            className="h-8 rounded-full border border-border bg-card px-3 text-xs font-medium disabled:opacity-40 aria-pressed:bg-primary aria-pressed:border-primary aria-pressed:text-primary-foreground">
-            Acumulado
-          </button>
-        )}
-      </div>
+      <BarraMeses valor={faixa} onChange={setFaixa} hoje={agora} anoMin={Number(inicio.slice(0, 4))} />
 
       {/* Filtros ativos (vindos dos cliques nos gráficos) */}
       {ativos.length > 0 && (
@@ -377,7 +348,6 @@ export default function NegocioPage() {
       {/* Ponte */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-px overflow-hidden rounded-xl border border-border bg-border shadow-sm">
         {caixas.map((c, i) => {
-          const ativo = c.modo === modo;
           const conteudo = (
             <>
               <div className="text-xs font-medium text-muted-foreground">{c.k}</div>
@@ -387,37 +357,23 @@ export default function NegocioPage() {
               <div className="text-[11px] text-muted-foreground">{c.h}</div>
             </>
           );
-          const cls = `p-4 text-left ${i === caixas.length - 1 ? 'col-span-2 md:col-span-1' : ''} ${ativo ? 'bg-muted shadow-[inset_0_-3px_0_0_hsl(var(--primary))]' : 'bg-card'}`;
-          return c.modo
-            ? <button key={c.k} type="button" onClick={() => setModo(c.modo!)} className={`${cls} hover:bg-muted`}>{conteudo}</button>
+          const cls = `p-4 text-left ${i === caixas.length - 1 ? 'col-span-2 md:col-span-1' : ''} ${c.atual ? 'bg-muted shadow-[inset_0_-3px_0_0_hsl(var(--primary))]' : 'bg-card'}`;
+          return c.para
+            ? <Link key={c.k} to={c.para} className={`${cls} hover:bg-muted`}>{conteudo}</Link>
             : <div key={c.k} className={cls}>{conteudo}</div>;
         })}
       </div>
 
-      {/* Modos */}
-      <div>
-        <div role="tablist" className="flex border-b border-border overflow-x-auto">
-          {(['entregas', 'entradas', 'carteira'] as Modo[]).map(m => (
-            <button key={m} role="tab" type="button" aria-selected={modo === m} onClick={() => setModo(m)}
-              className={`px-4 py-2.5 text-sm font-semibold capitalize border-b-[3px] -mb-px whitespace-nowrap ${modo === m ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
-              {m}
-            </button>
-          ))}
-        </div>
-        <p className="py-2.5 text-xs text-muted-foreground">
-          <span className="mr-2 rounded-full bg-muted px-2 py-0.5 font-semibold text-foreground">{modo === 'carteira' ? 'Hoje' : labelPeriodo}</span>
-          {EIXO[modo]} Clicar num gráfico filtra a página toda (Ctrl/Cmd para juntar vários).
-        </p>
-      </div>
+      <p className="text-xs text-muted-foreground">
+        Eixo: mês de entrega. Retails do período e o que ainda está previsto entregar nesse mês. Clicar num gráfico filtra a página toda (Ctrl/Cmd para juntar vários).
+      </p>
 
-      {modo === 'entregas' && <Entregas ctx={ctx} set={set} hoje={hoje} control={data.control} objetivos={data.objetivosTotal} />}
-      {modo === 'entradas' && <Entradas ctx={ctx} set={set} />}
-      {modo === 'carteira' && <Carteira ctx={ctx} hoje={hoje} />}
+      <Entregas ctx={ctx} set={set} hoje={hoje} control={data.control} objetivos={data.objetivosTotal} />
     </div>
   );
 }
 
-/** Por vendedor (com a legenda de estados) e por modelo: os dois gráficos de barras de cada modo. */
+/** Por vendedor (com a legenda de estados) e por modelo. */
 function VendedorCard({ ctx, cats }: { ctx: Ctx; cats: Cat[] }) {
   return (
     <Card title="Por vendedor" action={dica}>
@@ -435,7 +391,7 @@ function ModeloCard({ ctx, cats }: { ctx: Ctx; cats: Cat[] }) {
   );
 }
 
-/** Restringe o contexto ao universo de um modo (ex.: só o período), mantendo os filtros. */
+/** Restringe o contexto a um universo (ex.: só o período), mantendo os filtros. */
 const restringir = (ctx: Ctx, filtro: (r: ControlRecord) => boolean): Ctx => ({ ...ctx, por: excl => ctx.por(excl).filter(filtro) });
 
 function Entregas({ ctx, set, hoje, control, objetivos }: {
@@ -453,7 +409,7 @@ function Entregas({ ctx, set, hoje, control, objetivos }: {
   const realizacao = useMemo(() => calcRealizacao(control, objetivos, set), [control, objetivos, set]);
   const quadro = useMemo(() => quadroMensal(control, objetivos, [...set]), [control, objetivos, set]);
   const temFiltros = (Object.keys(ctx.f) as Dim[]).some(d => ctx.f[d].size > 0);
-  const cats = CATS_MODO.entregas;
+  const cats = CATS;
   const cat = ctx.f.cat;
   const so = (...c: Cat[]) => cat.size === c.length && c.every(x => cat.has(x));
 
@@ -491,109 +447,3 @@ function Entregas({ ctx, set, hoje, control, objetivos }: {
 
 /** Pendentes que, quando entregues, contarão para o objetivo (VP não conta, como no WIP). */
 const contaParaObjetivoPendente = (r: ControlRecord) => contaParaObjetivo({ ...r, status: 'Retail' });
-
-function Entradas({ ctx, set }: { ctx: Ctx; set: Set<string> }) {
-  const sub = restringir(ctx, r => set.has(mesNegocio(r) ?? ''));
-  const ent = sub.por();
-  const semData = ctx.por().filter(isHerdado).length;
-  const emCarteira = ent.filter(isEmCarteira);
-  const bev = ent.filter(r => r.bev === 1).length;
-  const cats = CATS_MODO.entradas;
-  return (
-    <div className="space-y-4">
-      {semData > 0 && (
-        <div className="rounded-lg bg-muted px-3 py-2 text-xs">
-          Os <b>{semData} negócios sem data de negócio</b> não contam aqui: entram na ponte como carteira inicial.
-        </div>
-      )}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Kpi label="Entradas" value={ent.length} color={COR.entrada} />
-        <Kpi label="Ainda em carteira" value={emCarteira.length} />
-        <Kpi label="Já entregues" value={ent.length - emCarteira.length} />
-        <Kpi label="BEV" value={`${ent.length ? Math.round((bev / ent.length) * 100) : 0}%`} />
-      </div>
-      <Colapsavel titulo="Indicadores" ctx={ctx}>
-        <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3 items-start">
-          <VendedorCard ctx={sub} cats={cats} />
-          <ModeloCard ctx={sub} cats={cats} />
-          <Indicadores ctx={sub} />
-        </div>
-      </Colapsavel>
-      <DetalheNegocios titulo="Negócios fechados no período" rows={ent} openEditor={ctx.onOpen} defaultSort="neg" csvNome="negocio_vn_entradas" />
-    </div>
-  );
-}
-
-function Carteira({ ctx, hoje }: { ctx: Ctx; hoje: string }) {
-  const sub = restringir(ctx, isEmCarteira);
-  const cart = sub.por();
-  const atrasados = cart.filter(r => { const m = mesEntrega(r); return /^\d{4}\/\d{2}$/.test(m) && m < hoje; });
-  const proximos = cart.filter(r => [hoje, nextMonth(hoje)].includes(mesEntrega(r))).length;
-  const emMat = cart.filter(r => r.status === 'Matricula').length;
-  const porMes = (() => {
-    const map: Record<string, { carteira: number; matricula: number }> = {};
-    sub.por('mes').forEach(r => {
-      const k = mesEntrega(r) || '—';
-      map[k] ??= { carteira: 0, matricula: 0 };
-      map[k][r.status === 'Matricula' ? 'matricula' : 'carteira']++;
-    });
-    return Object.keys(map).sort().map(mes => ({ mes, ...map[mes] }));
-  })();
-  const maxMes = Math.max(1, ...porMes.map(m => m.carteira + m.matricula));
-  const cats = CATS_MODO.carteira;
-  const selMes = ctx.f.mes;
-  const selCat = ctx.f.cat;
-  const op = (c: Cat) => (selCat.size > 0 && !selCat.has(c) ? 0.25 : 1);
-  const soMat = selCat.size === 1 && selCat.has('matricula');
-
-  return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Kpi label="Em carteira hoje" value={cart.length} color={COR.carteira} />
-        <Kpi label={`Entrega em ${nomeMes(hoje)} e ${nomeMes(nextMonth(hoje))}`} value={proximos} />
-        <Kpi label="Atrasados (mês de entrega já passou)" value={atrasados.length} color={atrasados.length ? '#DC2626' : undefined} />
-        <Kpi label="Em matrícula" value={emMat} color={COR.matricula} active={soMat} onClick={() => ctx.definir('cat', soMat ? [] : ['matricula'])} />
-      </div>
-      <Colapsavel titulo="Indicadores" ctx={ctx}>
-        <div className="space-y-4">
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Card title="Carteira por mês de entrega" action={dica}>
-              <div className="overflow-x-auto">
-                <div className="flex h-44 items-end gap-1.5 pt-4" style={{ minWidth: porMes.length * 44 }}>
-                  {porMes.map(m => {
-                    const t = m.carteira + m.matricula;
-                    const ativo = selMes.has(m.mes);
-                    return (
-                      <button key={m.mes} type="button" onClick={e => ctx.toggle('mes', m.mes, e.ctrlKey || e.metaKey)} aria-pressed={ativo}
-                        title={`Filtrar entregas de ${nomeMes(m.mes, true)}`}
-                        className="flex flex-1 flex-col items-center justify-end gap-1 h-full text-[11px] rounded hover:bg-muted/60"
-                        style={{ opacity: selMes.size > 0 && !ativo ? 0.35 : 1 }}>
-                        <span className="font-bold tabular-nums">{t}</span>
-                        <span className="flex w-full max-w-[40px] flex-col-reverse overflow-hidden rounded-t-sm" style={{ height: `${(t / maxMes) * 120}px` }}>
-                          {m.carteira > 0 && <span style={{ flex: m.carteira, background: COR.carteira, opacity: op('carteira') }} />}
-                          {m.matricula > 0 && <span style={{ flex: m.matricula, background: COR.matricula, opacity: op('matricula') }} />}
-                        </span>
-                        <span className={m.mes === hoje || ativo ? 'font-bold' : 'text-muted-foreground'}>{nomeMes(m.mes, m.mes.slice(0, 4) !== hoje.slice(0, 4))}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              <LegendaCat cats={cats} ctx={ctx} />
-            </Card>
-            <Indicadores ctx={sub} />
-          </div>
-          <div className="grid gap-4 lg:grid-cols-2 items-start">
-            <VendedorCard ctx={sub} cats={cats} />
-            <ModeloCard ctx={sub} cats={cats} />
-          </div>
-        </div>
-      </Colapsavel>
-      {atrasados.length > 0 && (
-        <DetalheNegocios titulo="Atrasados" rows={atrasados} openEditor={ctx.onOpen}
-          defaultSort="neg" csvNome="negocio_vn_atrasados" maxH="max-h-[40vh]" />
-      )}
-      <DetalheNegocios titulo="Toda a carteira" rows={cart} openEditor={ctx.onOpen} defaultSort="neg" csvNome="negocio_vn_carteira" />
-    </div>
-  );
-}

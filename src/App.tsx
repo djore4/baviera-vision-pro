@@ -16,6 +16,7 @@ import RetailsPage from "./pages/RetailsPage";
 import ProducaoPage from "./pages/ProducaoPage";
 import CarteiraPage from "./pages/CarteiraPage";
 import NegocioPage from "./pages/NegocioPage";
+import { NegocioLayout } from "./components/negocio/NegocioLayout";
 import PendentesPage from "./pages/PendentesPage";
 import MultasPage from "./pages/MultasPage";
 import DadosPage from "./pages/DadosPage";
@@ -126,7 +127,11 @@ const App = () => (
               <Route path="/retails" element={tab('retails', <RetailsPage />)} />
               <Route path="/producao" element={tab('producao', <ProducaoPage />)} />
               <Route path="/carteira" element={tab('carteira', <CarteiraPage />)} />
-              <Route path="/negocio" element={tab('negocio', <NegocioPage />)} />
+              {/* Negócio VN: Entregas, Produção e Carteira como sub-tabs (permissão do tab Negócio VN). */}
+              <Route path="/negocio" element={<Navigate to="/negocio/entregas" replace />} />
+              <Route path="/negocio/entregas" element={tab('negocio', <NegocioLayout atual="entregas"><NegocioPage /></NegocioLayout>)} />
+              <Route path="/negocio/producao" element={tab('negocio', <NegocioLayout atual="producao"><ProducaoPage emNegocio /></NegocioLayout>)} />
+              <Route path="/negocio/carteira" element={tab('negocio', <NegocioLayout atual="carteira"><CarteiraPage emNegocio /></NegocioLayout>)} />
               <Route path="/end-of-term" element={tab('end-of-term', <EndOfTermPage />)} />
               <Route path="/pendentes" element={tab('pendentes', <PendentesPage />)} />
               {/* Kaizen: Bizagi, Leads CME, Multas, Escala e Performance como sub-tabs (cada um com a sua permissão). */}

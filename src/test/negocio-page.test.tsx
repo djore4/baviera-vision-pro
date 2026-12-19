@@ -30,13 +30,17 @@ vi.mock('recharts', async () => {
 });
 vi.mock('@/hooks/useLeadsCme', () => ({ useLeadsCme: () => null }));
 
-import NegocioPage from '@/pages/NegocioPage';
+import { MemoryRouter } from 'react-router-dom';
+import NegocioPageBase from '@/pages/NegocioPage';
+import { reporPeriodoNegocio } from '@/lib/periodo-meses';
+
+const NegocioPage = () => <MemoryRouter><NegocioPageBase /></MemoryRouter>;
 
 /** Os gráficos do modo Entregas estão colapsados em "Indicadores". */
 const abrirIndicadores = () => fireEvent.click(screen.getByRole('button', { name: 'Indicadores' }));
 const caixa = (k: string) => screen.getByText(k).parentElement as HTMLElement;
 
-beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(d('2026-12-15')); });
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(d('2026-12-15')); reporPeriodoNegocio(); });
 afterEach(() => vi.useRealTimers());
 
 describe('Negócio VN', () => {
@@ -75,22 +79,33 @@ describe('Negócio VN', () => {
     ['Por vendedor', 'Por modelo', 'Método de pagamento'].forEach(t => expect(screen.getByText(t)).toBeTruthy());
   });
 
-  it('Entradas e Carteira também colapsam os gráficos; o estado mantém-se ao mudar de modo', () => {
+  it('a ponte leva aos sub-tabs Produção (entradas) e Carteira (carteira no fim)', () => {
     render(<NegocioPage />);
-    fireEvent.click(screen.getByRole('tab', { name: /entradas/i }));
-    expect(screen.getByRole('button', { name: 'Indicadores' }).getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByText('Por vendedor')).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: /carteira/i }));
-    expect(screen.queryByText('Carteira por mês de entrega')).toBeNull();
-    // KPIs e tabela continuam visíveis.
-    expect(screen.getByText('Em carteira hoje')).toBeTruthy();
-    expect(screen.getByText(/Toda a carteira/)).toBeTruthy();
-    abrirIndicadores();
-    expect(screen.getByText('Carteira por mês de entrega')).toBeTruthy();
-    // Aberto num modo, fica aberto nos outros.
-    fireEvent.click(screen.getByRole('tab', { name: /entregas/i }));
-    expect(screen.getByRole('button', { name: 'Indicadores' }).getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByText('Por vendedor')).toBeTruthy();
+    expect(screen.getByText('Entradas').closest('a')?.getAttribute('href')).toBe('/negocio/producao');
+    expect(screen.getByText('Carteira no fim').closest('a')?.getAttribute('href')).toBe('/negocio/carteira');
+    // Já não há modos dentro das Entregas.
+    expect(screen.queryByRole('tab')).toBeNull();
+  });
+
+  it('barra de meses: mês atual por omissão, sem meses futuros; Shift+seta estica o período', () => {
+    render(<NegocioPage />);
+    expect(screen.getByRole('button', { name: 'Dez' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Mês atual' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Ano seguinte' })).toHaveProperty('disabled', true);
+    // Nov–Dez: entra também n1 e n2 em novembro → 3 entradas, início = h1 + h2 = 2.
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Dez' }), { key: 'ArrowLeft', shiftKey: true });
+    expect(screen.getByText('Nov – Dez 2026')).toBeTruthy();
+    expect(within(caixa('Entradas')).getByText('3')).toBeTruthy();
+    expect(within(caixa('Carteira no início')).getByText('2')).toBeTruthy();
+  });
+
+  it('o ano anterior não tem meses futuros e o trimestre escolhe-se por baixo', () => {
+    render(<NegocioPage />);
+    fireEvent.click(screen.getByRole('button', { name: '4.º trimestre' }));
+    expect(screen.getByText('Out – Dez 2026')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Trimestre atual' }).getAttribute('aria-pressed')).toBe('true');
+    // Sem dados antes de 2026: não se recua o ano.
+    expect(screen.getByRole('button', { name: 'Ano anterior' })).toHaveProperty('disabled', true);
   });
 
   it('a tabela tem as colunas da WIP VN', () => {
@@ -111,16 +126,6 @@ describe('Negócio VN', () => {
     expect(within(caixa('Entregas')).getByText('0')).toBeTruthy();
     fireEvent.click(screen.getByText('Limpar tudo'));
     expect(screen.getByText(/Negócios do período \(2\)/)).toBeTruthy();
-  });
-
-  it('o modo Carteira desliga o período; sem classificação "herdado" (só Carteira e Matrícula)', () => {
-    render(<NegocioPage />);
-    fireEvent.click(screen.getByRole('tab', { name: /carteira/i }));
-    expect(screen.getByRole('button', { name: 'Dez' })).toHaveProperty('disabled', true);
-    // Em carteira: h2 (sem data de negócio), n2 (matrícula), n3.
-    expect(screen.getByText('Em carteira hoje').previousElementSibling?.textContent).toBe('3');
-    expect(screen.getByText('Em matrícula').previousElementSibling?.textContent).toBe('1');
-    expect(screen.queryByText(/herdad/i)).toBeNull();
   });
 
   it('o gráfico por vendedor usa "Retail" (e não "Entregue")', () => {
@@ -182,10 +187,10 @@ describe('Negócio VN · quadro de objetivos', () => {
     expect(screen.queryByRole('rowheader', { name: 'NF / 298' })).toBeNull();
   });
 
-  it('no Acumulado tem uma coluna por mês e o total', () => {
+  it('com vários meses tem uma coluna por mês e o total', () => {
     render(<NegocioPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Acumulado' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Trimestre atual' }));
     abrir();
-    ['Nov 26', 'Dez 26*', 'Total'].forEach(h => expect(screen.getByRole('columnheader', { name: h })).toBeTruthy());
+    ['Out 26', 'Nov 26', 'Dez 26*', 'Total'].forEach(h => expect(screen.getByRole('columnheader', { name: h })).toBeTruthy());
   });
 });

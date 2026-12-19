@@ -104,8 +104,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       return next;
     });
   };
-  // Uma vista (ex.: /agenda) acende o item do tab pai (Demos).
-  const rotaTab = TABS.find(t => t.path === location.pathname);
+  // Uma vista (ex.: /agenda) acende o item do tab pai (Demos); um sub-tab (ex.: /negocio/carteira), o do tab.
+  const rotaTab = TABS.find(t => t.path === location.pathname)
+    ?? TABS.find(t => location.pathname.startsWith(`${t.path}/`));
   const activeTab = rotaTab ? navTabOf(rotaTab) : undefined;
   const activeArea = activeTab ? navAreaFor(activeTab, canView) : null;
 
