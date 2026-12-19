@@ -10,7 +10,7 @@
 
 create table if not exists public.lembretes (
   id uuid primary key default gen_random_uuid(),
-  user_email text not null default lower((select auth.jwt() ->> 'email')),
+  user_email text not null default lower(auth.jwt() ->> 'email'),
   texto text not null check (char_length(btrim(texto)) between 1 and 300),
   quando timestamptz not null,
   disparado_em timestamptz,

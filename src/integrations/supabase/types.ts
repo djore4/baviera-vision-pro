@@ -1642,6 +1642,48 @@ export type Database = {
         }
         Relationships: []
       }
+      lembretes: {
+        Row: {
+          created_at: string
+          disparado_em: string | null
+          id: string
+          notification_id: string | null
+          push_em: string | null
+          quando: string
+          texto: string
+          user_email: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          disparado_em?: string | null
+          id?: string
+          notification_id?: string | null
+          push_em?: string | null
+          quando: string
+          texto: string
+          user_email?: string
+        }
+        Update: {
+          created_at?: string
+          disparado_em?: string | null
+          id?: string
+          notification_id?: string | null
+          push_em?: string | null
+          quando?: string
+          texto?: string
+          user_email?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lembretes_notification_id_fkey"
+            columns: ["notification_id"]
+            isOneToOne: false
+            referencedRelation: "notifications"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       marketing_anexos: {
         Row: {
           categoria: string
@@ -2021,40 +2063,6 @@ export type Database = {
           objetivo?: number
           responsavel?: string
           updated_at?: string | null
-        }
-        Relationships: []
-      }
-      lembretes: {
-        Row: {
-          created_at: string
-          disparado_em: string | null
-          id: string
-          notification_id: string | null
-          push_em: string | null
-          quando: string
-          texto: string
-          user_email: string
-        }
-        ComputedFields: never
-        Insert: {
-          created_at?: string
-          disparado_em?: string | null
-          id?: string
-          notification_id?: string | null
-          push_em?: string | null
-          quando: string
-          texto: string
-          user_email?: string
-        }
-        Update: {
-          created_at?: string
-          disparado_em?: string | null
-          id?: string
-          notification_id?: string | null
-          push_em?: string | null
-          quando?: string
-          texto?: string
-          user_email?: string
         }
         Relationships: []
       }
@@ -3136,6 +3144,7 @@ export type Database = {
       is_platform_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_platform_user: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_salesforce_user: { Args: Record<PropertyKey, never>; Returns: boolean }
+      lembretes_disparar: { Args: Record<PropertyKey, never>; Returns: number }
       local_restrito: { Args: Record<PropertyKey, never>; Returns: boolean }
       marketing_acesso: { Args: { p_level?: string }; Returns: boolean }
       marketing_local_ok: { Args: Record<PropertyKey, never>; Returns: boolean }
