@@ -36,8 +36,13 @@ export function SubTabsNav({ label, itens, atual, className, onSelect }: {
   useEffect(() => {
     const nav = ref.current;
     const el = nav?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!nav || !el || nav.scrollWidth <= nav.clientWidth) return;
-    nav.scrollLeft = el.offsetLeft - (nav.clientWidth - el.offsetWidth) / 2;
+    if (!nav || !el) return;
+    if (nav.scrollWidth <= nav.clientWidth) { nav.scrollLeft = 0; return; }
+    // Posição do sub-tab dentro da barra (e não da página: offsetLeft conta a partir do antepassado
+    // posicionado, o que deslizava a barra e cortava o primeiro sub-tab, p. ex. o Bizagi no Kaizen).
+    const r = el.getBoundingClientRect(), n = nav.getBoundingClientRect();
+    const alvo = nav.scrollLeft + (r.left - n.left) - (n.width - r.width) / 2;
+    nav.scrollLeft = Math.max(0, Math.min(alvo, nav.scrollWidth - nav.clientWidth));
   }, [atual]);
   return (
     <nav ref={ref} aria-label={label}
