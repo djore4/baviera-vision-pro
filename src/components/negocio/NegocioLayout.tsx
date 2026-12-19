@@ -10,8 +10,8 @@ import { SubTabsHeader, SubTabsNav } from '@/components/SubTabs';
 
 export type SubTabNegocio = 'entregas' | 'producao' | 'carteira';
 
-const ITENS: { key: SubTabNegocio; label: string; Icone: LucideIcon; descricao: string }[] = [
-  { key: 'entregas', label: 'Entregas', Icone: Truck, descricao: 'Retails do período e o que ainda está previsto entregar, contra os objetivos.' },
+const ITENS: { key: SubTabNegocio; label: string; Icone: LucideIcon; descricao?: string }[] = [
+  { key: 'entregas', label: 'Entregas', Icone: Truck },
   { key: 'producao', label: 'Produção', Icone: Factory, descricao: 'Negócios fechados no período (data de negócio), por responsável e contra o objetivo.' },
   { key: 'carteira', label: 'Carteira', Icone: Briefcase, descricao: 'Negócios fechados e ainda por entregar, hoje, pelo mês de entrega.' },
 ];

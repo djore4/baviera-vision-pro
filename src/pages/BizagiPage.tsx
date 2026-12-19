@@ -78,7 +78,7 @@ export default function BizagiPage() {
   );
 
   return (
-    <div className="space-y-4 p-4 lg:p-6">
+    <div className="space-y-4">
       <div className="grid grid-cols-3 gap-2">
         {tile('Sem Bizagi', doEscopo.length)}
         {tile(`Há ${PRAZOS.bizagiDias}+ dias`, doEscopo.filter(l => l.urgencia !== 'recente').length, 'text-amber-600')}

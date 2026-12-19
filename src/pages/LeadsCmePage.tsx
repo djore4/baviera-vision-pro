@@ -108,7 +108,7 @@ export default function LeadsCmePage() {
   );
 
   return (
-    <div className="space-y-4 p-4 lg:p-6">
+    <div className="space-y-4">
       {semTabela && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
           A tabela das leads ainda não existe na base de dados (migração por aplicar): as datas não podem ser lidas nem gravadas.

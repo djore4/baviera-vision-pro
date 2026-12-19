@@ -1,5 +1,4 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
 import { ChevronDown, X } from 'lucide-react';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import { useData } from '@/contexts/DataContext';
@@ -14,18 +13,17 @@ import { mesesDaFaixa, usePeriodoNegocio } from '@/lib/periodo-meses';
 import { ajusteRetails } from '@/lib/viaturas';
 import { STATUS_COLORS, finCor } from '@/lib/estados-vn';
 import {
-  contaParaObjetivo, isEmCarteira, isEntregue, mesEntrega, mesKey, noUniverso, ponte, primeiroMesNegocio,
+  contaParaObjetivo, isEmCarteira, isEntregue, mesEntrega, mesKey, noUniverso, primeiroMesNegocio,
 } from '@/lib/negocio-vn';
 import type { ControlRecord, ObjetivoTotal } from '@/types/data';
 
 /* ── Negócio VN · Entregas (só administradores) ───────────────────────────────
- * Primeiro sub-tab do Negócio VN (os outros são Produção e Carteira). A ponte da
- * carteira no topo e o eixo do mês de entrega: retails do período e o que ainda
- * está previsto entregar nesse mês. O período escolhe-se na barra de meses
+ * Primeiro sub-tab do Negócio VN (os outros são Produção e Carteira). Eixo do mês
+ * de entrega: retails do período e o que ainda está previsto entregar nesse mês. O período escolhe-se na barra de meses
  * (partilhada com a Produção). Regras em lib/negocio-vn.
  *
  * Filtro cruzado: clicar num gráfico (vendedor, estado na legenda, modelo,
- * pagamento) filtra a página toda — ponte, KPIs, os outros gráficos e a tabela.
+ * pagamento) filtra a página toda — KPIs, os outros gráficos e a tabela.
  * Cada gráfico ignora o seu próprio filtro para manter as barras todas visíveis,
  * esbatendo as não selecionadas. Os gauges de realização são os da WIP VN mais
  * QoR e BEV: total do período, não respondem aos filtros.
@@ -104,7 +102,7 @@ interface Ctx {
 
 function Card({ title, children, className = '', action }: { title?: ReactNode; children: ReactNode; className?: string; action?: ReactNode }) {
   return (
-    <section className={`rounded-xl border border-border bg-card p-4 shadow-sm ${className}`}>
+    <section className={`flex flex-col rounded-xl border border-border bg-card p-4 shadow-sm ${className}`}>
       {title && (
         <div className="mb-3 flex items-baseline justify-between gap-2">
           <h2 className="text-sm font-semibold">{title}</h2>
@@ -150,7 +148,7 @@ const dica = <span className="text-[10px] font-normal text-muted-foreground">cli
 function LegendaCat({ cats, ctx }: { cats: Cat[]; ctx: Ctx }) {
   const sel = ctx.f.cat;
   return (
-    <div className="flex flex-wrap gap-x-1 gap-y-1 mt-3 text-[11px]">
+    <div className="flex flex-wrap gap-x-1 gap-y-1 mt-auto pt-3 text-[11px]">
       {cats.map(c => (
         <button key={c} type="button" onClick={e => ctx.toggle('cat', c, e.ctrlKey || e.metaKey)} aria-pressed={sel.has(c)}
           className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-muted ${sel.has(c) ? 'font-semibold text-foreground' : 'text-muted-foreground'}`}
@@ -207,7 +205,7 @@ function Barras({ dim, ctx, cats, limite, cor }: { dim: Dim; ctx: Ctx; cats: Cat
 }
 
 /** Método de pagamento: gráfico circular como na WIP VN; fatia ou linha filtra a página. */
-function Pagamento({ ctx }: { ctx: Ctx }) {
+function Pagamento({ ctx, className }: { ctx: Ctx; className?: string }) {
   const list = ctx.por('fin');
   const total = list.length;
   const map: Record<string, number> = {};
@@ -218,7 +216,7 @@ function Pagamento({ ctx }: { ctx: Ctx }) {
   const sel = ctx.f.fin;
   const dim = (n: string) => sel.size > 0 && !sel.has(n);
   return (
-    <Card title="Método de pagamento" action={dica}>
+    <Card title="Método de pagamento" action={dica} className={className}>
       {dados.length === 0 ? (
         <p className="py-6 text-center text-xs text-muted-foreground">Sem negócios para os filtros escolhidos.</p>
       ) : (
@@ -273,9 +271,10 @@ function Marcas({ ctx }: { ctx: Ctx }) {
 
 /** Método de pagamento com os cartões QoR / BEV / M por baixo. */
 function Indicadores({ ctx }: { ctx: Ctx }) {
+  // lg: lado a lado por baixo dos dois gráficos de barras; xl: terceira coluna, a esticar até à altura da linha.
   return (
-    <div className="space-y-2">
-      <Pagamento ctx={ctx} />
+    <div className="grid gap-2 lg:col-span-2 lg:grid-cols-2 xl:col-span-1 xl:flex xl:flex-col">
+      <Pagamento ctx={ctx} className="xl:flex-1" />
       <Marcas ctx={ctx} />
     </div>
   );
@@ -308,8 +307,6 @@ export default function NegocioPage() {
   const definir = (d: Dim, v: string[]) => setF(prev => ({ ...prev, [d]: new Set(v) }));
   const ctx: Ctx = { f, toggle, definir, por: excl => aplicar(records, f, excl), onOpen: id => openEditor(id), indicadores, setIndicadores };
 
-  const filtrados = useMemo(() => aplicar(records, f), [records, f]);
-  const p = useMemo(() => ponte(filtrados, periodo), [filtrados, periodo]);
   const ativos = (Object.keys(f) as Dim[]).filter(d => f[d].size > 0);
 
   if (!data) {
@@ -317,15 +314,6 @@ export default function NegocioPage() {
   }
 
   const fmtValor = (d: Dim, v: string) => (d === 'cat' ? CAT_LABEL[v as Cat] : d === 'mes' ? nomeMes(v, true) : v);
-
-  // A ponte liga os três sub-tabs: Entradas abre a Produção e a carteira no fim abre a Carteira.
-  const caixas: { k: string; v: number; sinal?: string; h: string; para?: string; atual?: boolean }[] = [
-    { k: 'Carteira no início', v: p.inicio, h: `1.º dia de ${nomeMes(periodo[0])}` },
-    { k: 'Entradas', v: p.entradas, sinal: '+', h: 'negócios fechados · ver Produção', para: '/negocio/producao' },
-    { k: 'Entregas', v: p.entregas, sinal: '−', h: 'retails do período', atual: true },
-    { k: 'Anulados', v: 0, sinal: '−', h: 'ainda não registados' },
-    { k: 'Carteira no fim', v: p.fim, sinal: '=', h: `${periodo.includes(hoje) ? 'hoje' : `fim de ${nomeMes(periodo[periodo.length - 1])}`} · ver Carteira`, para: '/negocio/carteira' },
-  ];
 
   return (
     <div className="space-y-4 animate-fade-in">
@@ -345,29 +333,6 @@ export default function NegocioPage() {
         </div>
       )}
 
-      {/* Ponte */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-px overflow-hidden rounded-xl border border-border bg-border shadow-sm">
-        {caixas.map((c, i) => {
-          const conteudo = (
-            <>
-              <div className="text-xs font-medium text-muted-foreground">{c.k}</div>
-              <div className="text-3xl font-bold tabular-nums leading-tight">
-                {c.sinal && <span className="mr-0.5 font-medium text-muted-foreground">{c.sinal}</span>}{c.v}
-              </div>
-              <div className="text-[11px] text-muted-foreground">{c.h}</div>
-            </>
-          );
-          const cls = `p-4 text-left ${i === caixas.length - 1 ? 'col-span-2 md:col-span-1' : ''} ${c.atual ? 'bg-muted shadow-[inset_0_-3px_0_0_hsl(var(--primary))]' : 'bg-card'}`;
-          return c.para
-            ? <Link key={c.k} to={c.para} className={`${cls} hover:bg-muted`}>{conteudo}</Link>
-            : <div key={c.k} className={cls}>{conteudo}</div>;
-        })}
-      </div>
-
-      <p className="text-xs text-muted-foreground">
-        Eixo: mês de entrega. Retails do período e o que ainda está previsto entregar nesse mês. Clicar num gráfico filtra a página toda (Ctrl/Cmd para juntar vários).
-      </p>
-
       <Entregas ctx={ctx} set={set} hoje={hoje} control={data.control} objetivos={data.objetivosTotal} />
     </div>
   );
@@ -386,7 +351,7 @@ function VendedorCard({ ctx, cats }: { ctx: Ctx; cats: Cat[] }) {
 function ModeloCard({ ctx, cats }: { ctx: Ctx; cats: Cat[] }) {
   return (
     <Card title="Por modelo" action={dica}>
-      <div className="max-h-72 overflow-y-auto pr-1"><Barras dim="model" ctx={ctx} cats={cats} /></div>
+      <div className="max-h-72 overflow-y-auto pr-1 lg:h-0 lg:max-h-none lg:min-h-40 lg:flex-1"><Barras dim="model" ctx={ctx} cats={cats} /></div>
     </Card>
   );
 }
@@ -434,7 +399,8 @@ function Entregas({ ctx, set, hoje, control, objetivos }: {
         anexo={<QuadroObjetivos meses={quadro.meses} total={quadro.total} hoje={hoje} embutido />}
         nota={temFiltros ? 'Total VN do período, como na WIP: os objetivos não são por vendedor nem modelo, por isso os gauges não respondem aos filtros.' : undefined} />
       <Colapsavel titulo="Indicadores" ctx={ctx}>
-        <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3 items-start">
+        {/* Sem buracos no desktop: os cartões da mesma linha têm a mesma altura e o modelo faz scroll dentro dela. */}
+        <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
           <VendedorCard ctx={sub} cats={cats} />
           <ModeloCard ctx={sub} cats={cats} />
           <Indicadores ctx={sub} />

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { BatteryCharging, Gauge, GitCompareArrows, ListChecks, type LucideIcon } from 'lucide-react';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
+import { SubTabsHeader, SubTabsNav } from '@/components/SubTabs';
 import { DadosTecnicos } from '@/components/produto/DadosTecnicos';
 import { Opcionais } from '@/components/produto/Opcionais';
 import { Comparador } from '@/components/produto/Comparador';
@@ -10,8 +11,8 @@ import { Calculadora } from '@/components/produto/Calculadora';
  * Catálogo BMW de consulta (vindo da plataforma Caetano): Dados Técnicos
  * (comparação de motorizações), Opcionais (por motorização), Comparador (entre
  * modelos) e Calculadora de carregamento. Só leitura: 'view' chega.
- * As vistas escolhem-se no controlo segmentado do topo (mesmo padrão do
- * End-of-Term); cada uma monta na primeira visita e mantém o estado ao alternar.
+ * As vistas escolhem-se no seletor de sub-tabs do topo (SubTabs, o mesmo do Kaizen e
+ * das Demos); cada uma monta na primeira visita e mantém o estado ao alternar.
  * ──────────────────────────────────────────────────────────────────────────── */
 
 type Vista = 'dados' | 'opcionais' | 'comparador' | 'calculadora';
@@ -39,24 +40,11 @@ export default function ProdutoPage() {
   };
 
   return (
-    <Tabs value={vista} onValueChange={escolher} className="mx-auto max-w-6xl animate-fade-in">
-      {/* Telemóvel: 4 colunas iguais, ícone por cima do nome (cabem todas, sem scroll).
-          Ecrã largo: pílula compacta com ícone ao lado do nome. */}
-      <TabsList className="grid h-auto w-full grid-cols-4 gap-1 bg-muted/60 p-1 sm:inline-flex sm:w-auto">
-        {VISTAS.map(({ key, label, curto, icon: Icon }) => (
-          <TabsTrigger
-            key={key}
-            value={key}
-            aria-label={label}
-            className="flex-col gap-0.5 px-1 py-2 text-[11px] leading-tight data-[state=active]:shadow-sm sm:flex-row sm:gap-1.5 sm:px-4 sm:py-1.5 sm:text-sm"
-          >
-            <Icon className="h-5 w-5 sm:h-4 sm:w-4" />
-            <span className="sm:hidden">{curto}</span>
-            <span className="hidden sm:inline">{label}</span>
-          </TabsTrigger>
-        ))}
-      </TabsList>
-
+    <Tabs value={vista} onValueChange={escolher} className="animate-fade-in">
+      <SubTabsHeader titulo="Produto" descricao="Catálogo BMW de consulta: dados técnicos, opcionais, comparador e calculadora de carregamento."
+        nav={<SubTabsNav label="Vistas do produto" atual={vista} onSelect={escolher}
+          itens={VISTAS.map(({ key, label, icon }) => ({ key, label, Icone: icon }))} />} />
+      <div className="mx-auto max-w-6xl">
       {VISTAS.map(({ key }) => {
         const Painel = PAINEL[key];
         return (
@@ -65,6 +53,7 @@ export default function ProdutoPage() {
           </TabsContent>
         );
       })}
+      </div>
     </Tabs>
   );
 }

@@ -41,7 +41,7 @@ export function KaizenNav({ atual, className }: { atual: string; className?: str
 export function KaizenLayout({ atual, children }: { atual: string; children: React.ReactNode }) {
   return (
     <div className="space-y-3">
-      <SubTabsHeader className="px-4 lg:px-6" titulo="Kaizen" nav={<KaizenNav atual={atual} />} descricao={DESCRICAO[atual]} />
+      <SubTabsHeader titulo="Kaizen" nav={<KaizenNav atual={atual} />} descricao={DESCRICAO[atual]} />
       <div>{children}</div>
     </div>
   );

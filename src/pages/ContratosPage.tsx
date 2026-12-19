@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Search, ShieldPlus, Wrench, Zap, type LucideIcon } from 'lucide-react';
 import { Input } from '@/components/ui/input';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
+import { SubTabsHeader, SubTabsNav } from '@/components/SubTabs';
 import { chip } from '@/lib/chip';
 import { cn } from '@/lib/utils';
 import {
@@ -225,25 +226,11 @@ export default function ContratosPage() {
   };
 
   return (
-    <Tabs value={vista} onValueChange={escolher} className="mx-auto max-w-6xl animate-fade-in">
-      <div className="mb-4">
-        <h2 className="text-lg font-black">Contratos de manutenção e extensão de garantia</h2>
-        <p className="text-xs text-muted-foreground">Tabelas de preços PVP · {VIGENCIA}</p>
-      </div>
-
-      <TabsList className="grid h-auto w-full grid-cols-3 gap-1 bg-muted/60 p-1 sm:inline-flex sm:w-auto">
-        {VISTAS.map(({ key, label, curto, icon: Icon }) => (
-          <TabsTrigger
-            key={key} value={key} aria-label={label}
-            className="flex-col gap-0.5 px-1 py-2 text-[11px] leading-tight data-[state=active]:shadow-sm sm:flex-row sm:gap-1.5 sm:px-4 sm:py-1.5 sm:text-sm"
-          >
-            <Icon className="h-5 w-5 sm:h-4 sm:w-4" />
-            <span className="sm:hidden">{curto}</span>
-            <span className="hidden sm:inline">{label}</span>
-          </TabsTrigger>
-        ))}
-      </TabsList>
-
+    <Tabs value={vista} onValueChange={escolher} className="animate-fade-in">
+      <SubTabsHeader titulo="Contratos de manutenção e extensão de garantia" descricao={`Contratos de manutenção e extensão de garantia · tabelas PVP · ${VIGENCIA}`}
+        nav={<SubTabsNav label="Tabelas de contratos" atual={vista} onSelect={escolher}
+          itens={VISTAS.map(({ key, label, icon }) => ({ key, label, Icone: icon }))} />} />
+      <div className="mx-auto max-w-6xl">
       <TabsContent value="ice" forceMount className="mt-4 data-[state=inactive]:hidden">
         {visitadas.has('ice') && <Manutencao tabela={MANUTENCAO_ICE} rotuloCat="BSI/MSI — modelos a combustão (ICE)." />}
       </TabsContent>
@@ -253,6 +240,7 @@ export default function ContratosPage() {
       <TabsContent value="ri" forceMount className="mt-4 data-[state=inactive]:hidden">
         {visitadas.has('ri') && <Garantia />}
       </TabsContent>
+      </div>
     </Tabs>
   );
 }
