@@ -2024,6 +2024,40 @@ export type Database = {
         }
         Relationships: []
       }
+      lembretes: {
+        Row: {
+          created_at: string
+          disparado_em: string | null
+          id: string
+          notification_id: string | null
+          push_em: string | null
+          quando: string
+          texto: string
+          user_email: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          disparado_em?: string | null
+          id?: string
+          notification_id?: string | null
+          push_em?: string | null
+          quando: string
+          texto: string
+          user_email?: string
+        }
+        Update: {
+          created_at?: string
+          disparado_em?: string | null
+          id?: string
+          notification_id?: string | null
+          push_em?: string | null
+          quando?: string
+          texto?: string
+          user_email?: string
+        }
+        Relationships: []
+      }
       painel_baixas: {
         Row: {
           chave: string

@@ -84,6 +84,22 @@ Deno.serve(async (req) => {
     const now = new Date();
     const { dayKey, endOfDayUTC } = lisbonDay(now);
 
+    // ── Lembretes do Diário já disparados (pg_cron) e ainda sem push ──
+    // Só os da última hora: um dispositivo subscrito mais tarde não recebe lembretes velhos.
+    const { data: lemData } = await supa.from('lembretes')
+      .select('id, user_email, texto, quando')
+      .not('disparado_em', 'is', null).is('push_em', null)
+      .gte('disparado_em', new Date(now.getTime() - 3600e3).toISOString());
+    let lembretesSent = 0;
+    for (const l of (lemData || []) as Array<{ id: string; user_email: string; texto: string; quando: string }>) {
+      const alvo = subs.filter((s) => (s.user_email || '').toLowerCase() === l.user_email.toLowerCase());
+      if (alvo.length) {
+        const res = await sendTo(alvo, { title: '⏰ Lembrete', body: l.texto, tag: `lembrete-${l.id}`, data: { url: '/painel' } });
+        lembretesSent += res.sent;
+      }
+      await supa.from('lembretes').update({ push_em: now.toISOString() }).eq('id', l.id);
+    }
+
     // Limpeza do registo de dedup (mantém hoje e o sentinela de contas 'acct').
     await supa.from('prospec_push_sent').delete().neq('day_key', 'acct').lt('day_key', dayKey);
 
@@ -175,7 +191,7 @@ Deno.serve(async (req) => {
 
     if (sentInserts.length) await supa.from('prospec_push_sent').upsert(sentInserts, { onConflict: 'day_key,ref,user_email', ignoreDuplicates: true });
 
-    return json({ subs: subs.length, recipients, sent: totalSent, pruned: totalPruned, tasks: tasks.length });
+    return json({ subs: subs.length, recipients, sent: totalSent, pruned: totalPruned, tasks: tasks.length, lembretes: lembretesSent });
   } catch (e) {
     return json({ error: String((e as Error)?.message || e) }, 400);
   }
