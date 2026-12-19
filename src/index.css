@@ -143,6 +143,12 @@ html, body {
   background: currentColor;
   vertical-align: middle;
 }
+/* Pizzas: o Recharts não dá a cor da fatia ao tooltip e pinta-a de preto (#000). Sem cor real, sem
+ * quadrado (as pizzas que precisam dela usam o TooltipPizza). */
+.recharts-default-tooltip .recharts-tooltip-item[style*="color: rgb(0, 0, 0)"]::before,
+.recharts-default-tooltip .recharts-tooltip-item[style*="color: #000"]::before {
+  display: none;
+}
 
 
 /* Scrollbar styling */

@@ -78,10 +78,10 @@ describe('Negócio VN · Produção', () => {
 });
 
 describe('Negócio VN · Carteira', () => {
-  it('troca o método de pagamento pela % de BEV com lead CME aberta, que filtra a tabela', () => {
+  it('troca o método de pagamento pelo Resumo Leads CME, que filtra a tabela', () => {
     render(<MemoryRouter><CarteiraPage emNegocio /></MemoryRouter>);
     expect(screen.queryByText('Método de Pagamento')).toBeNull();
-    expect(screen.getByText('BEV com lead CME aberta')).toBeTruthy();
+    expect(screen.getByText('Resumo Leads CME')).toBeTruthy();
     // 3 BEV em carteira, 1 com lead (E1).
     expect(screen.getByText('33%')).toBeTruthy();
     expect(screen.getByText('1/3')).toBeTruthy();
@@ -93,7 +93,7 @@ describe('Negócio VN · Carteira', () => {
   it('sem botão "Filtros"; gráfico da carteira no dia 1 de cada mês', () => {
     render(<MemoryRouter><CarteiraPage emNegocio /></MemoryRouter>);
     expect(screen.queryByRole('button', { name: /^Filtros/ })).toBeNull();
-    expect(screen.getByText('Carteira no dia 1 de cada mês')).toBeTruthy();
+    expect(screen.getByText('Evolução da Carteira (últimos 12 meses)')).toBeTruthy();
     // 1 dez: p2 (neg 3 dez) e p3 (10 dez) ainda não entraram; p4 (jun 2025) está → 1.
     expect(screen.getByText('a 1 Dez 26')).toBeTruthy();
   });
@@ -101,7 +101,7 @@ describe('Negócio VN · Carteira', () => {
   it('o tab Carteira antigo continua com o botão "Filtros" e sem a evolução', () => {
     render(<MemoryRouter><CarteiraPage /></MemoryRouter>);
     expect(screen.getByRole('button', { name: /Filtros/ })).toBeTruthy();
-    expect(screen.queryByText('Carteira no dia 1 de cada mês')).toBeNull();
+    expect(screen.queryByText('Evolução da Carteira (últimos 12 meses)')).toBeNull();
   });
 
   it('Tipologia conta QoR, BEV, GKL e M', () => {
