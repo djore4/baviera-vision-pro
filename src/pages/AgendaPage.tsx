@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRightLeft, Car, Check, Plus, UserCog, CalendarPlus, ChevronLeft, ChevronRight, CornerDownLeft, Loader2, Pencil, Search, Trash2, User, UserX, Users } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, Car, Check, Plus, UserCog, CalendarPlus, ChevronLeft, ChevronRight, CornerDownLeft, Loader2, MoveHorizontal, Pencil, Search, Trash2, User, UserX, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/App';
 import { usePermissions } from '@/contexts/PermissionsContext';
@@ -14,11 +14,11 @@ import { cn } from '@/lib/utils';
 import { formatMatricula } from '@/lib/viaturaFormat';
 import { nomeCurto } from '@/lib/nome';
 import {
-  AGENDA_LOCAL, HORA_INI, SLOTS_DIA, TIPO_RESERVA, apagarReserva, ativaEm, carregarReservas, carregarResponsaveis,
+  AGENDA_LOCAL, HORA_INI, SLOTS_DIA, TIPO_RESERVA, analisarConflitos, apagarReserva, ativaEm, carregarReservas, carregarReservasViatura, carregarResponsaveis, fimMs,
   adicionarPessoaAgenda, carregarPessoasAgenda, carregarUtilizadores, carregarViaturasAgenda, removerPessoaAgenda, chavePessoa, chaveResponsavel, devolverViatura, duracao, estadoParque, fmtDiaHora, fmtHora,
   gravarReserva, horaNoDia, isFimDeSemana, paraInputLocal, passarViatura, pessoasDaAgenda, quartoDeHora, segmentos,
   segundaDaSemana, slotParaData, somaDias, inicioDoDia,
-  type Reserva, type Responsavel, type TipoReserva, type ViaturaAgenda,
+  type Analise, type Reserva, type ReservaInput, type Responsavel, type TipoReserva, type ViaturaAgenda,
 } from '@/lib/agenda';
 
 /* ── Tab Agenda (Vendas VN) ───────────────────────────────────────────────────
@@ -28,7 +28,11 @@ import {
  * A grelha mostra uma linha por viatura ou uma linha por pessoa e, no topo, os dias
  * (fins de semana realçados) com slots de 1 hora das 9h às 19h. Clicar (ou arrastar)
  * em slots livres cria uma reserva; clicar numa reserva mostra os detalhes e deixa
- * passar a viatura a um colega ou devolvê-la. Ver src/lib/agenda.ts.
+ * passar a viatura a um colega ou devolvê-la. As setas nas pontas de cada bloco
+ * arrastam o início e o fim (ao quarto de hora). O fim é opcional: sem ele, o bloco
+ * vai até à marcação seguinte da viatura. Antes de gravar, a app procura marcações
+ * no mesmo período e pede para corrigir ou aceitar o período livre que sobra.
+ * Ver src/lib/agenda.ts.
  * ──────────────────────────────────────────────────────────────────────────── */
 
 const DIAS_SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -46,6 +50,7 @@ interface Form {
   chassis: string;
   inicio: string; // datetime-local
   fim: string;
+  semFim: boolean; // empréstimo/utilização sem data de fim
   tipo: TipoReserva;
   responsavel: string; // email ou "nome:<nome>" quando não há email
   cliente_nome: string;
@@ -54,6 +59,10 @@ interface Form {
 
 interface Selecao { linha: string; dia: number; a: number; b: number }
 interface Troca { reserva: Reserva; para: string; momento: string }
+/* Marcações encontradas no período a gravar: corrigir ou aceitar. */
+interface Conflito { id: string | null; input: ReservaInput; analise: Analise }
+/* Arrasto de uma ponta de um bloco (início ou fim). */
+interface Ajuste { id: string; lado: 'ini' | 'fim'; t: Date }
 type Modo = 'viaturas' | 'pessoas';
 
 /* Uma linha da grelha: uma viatura ou uma pessoa. */
@@ -74,6 +83,25 @@ const JANELA_ESTADO_DIAS = 14; // o painel de agora olha 14 dias para trás (des
 const tituloViatura = (v: ViaturaAgenda | undefined) => (v ? [v.modelo, v.versao].filter(Boolean).join(' ') || 'Sem modelo' : 'Viatura');
 /* Nome da linha: só a versão (a matrícula, por cima, já identifica a viatura). */
 const versaoViatura = (v: ViaturaAgenda) => v.versao?.trim() || v.modelo?.trim() || '—';
+const QUARTO_MS = 15 * 60_000;
+const fmtFim = (r: Reserva) => {
+  if (r.fim) return fmtDiaHora(new Date(r.fim));
+  const f = fimMs(r);
+  return Number.isFinite(f) ? `sem fim (até ${fmtDiaHora(new Date(f))})` : 'sem fim';
+};
+/* Formulário a partir dos dados de uma reserva (para editar ou corrigir). */
+function formDe(id: string | null, r: ReservaInput): Form {
+  return {
+    id, chassis: r.chassis, inicio: paraInputLocal(new Date(r.inicio)),
+    fim: r.fim ? paraInputLocal(new Date(r.fim)) : paraInputLocal(new Date(Date.parse(r.inicio) + 3_600_000)), semFim: !r.fim,
+    tipo: r.tipo, responsavel: r.responsavel_email ?? `nome:${r.responsavel_nome}`,
+    cliente_nome: r.cliente_nome ?? '', notas: r.notas ?? '',
+  };
+}
+const inputDe = (r: Reserva): ReservaInput => ({
+  chassis: r.chassis, inicio: r.inicio, fim: r.fim, tipo: r.tipo, responsavel_nome: r.responsavel_nome,
+  responsavel_email: r.responsavel_email, cliente_nome: r.cliente_nome, notas: r.notas,
+});
 
 export default function AgendaPage() {
   const { session } = useAuth();
@@ -105,6 +133,10 @@ export default function AgendaPage() {
   const [gerirPessoas, setGerirPessoas] = useState(false);
   const [proximas, setProximas] = useState<Reserva[]>([]); // à volta de agora, para o painel de estado
   const [troca, setTroca] = useState<Troca | null>(null);
+  const [conflito, setConflito] = useState<Conflito | null>(null);
+  const [ajuste, setAjuste] = useState<Ajuste | null>(null);
+  const ajusteRef = useRef<(Ajuste & { reserva: Reserva; linha: HTMLElement; mexeu: boolean }) | null>(null);
+  const semCliqueRef = useRef(false); // o clique que vem no fim de um arrasto não abre os detalhes
   const selRef = useRef<Selecao | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -200,7 +232,7 @@ export default function AgendaPage() {
     // Por omissão eu, se estiver entre os responsáveis possíveis; senão o primeiro.
     const resp = escolhido ?? (opcoesResp.find(r => respKey(r) === respKey(eu)) ?? opcoesResp[0] ?? eu);
     setForm({
-      id: null, chassis, inicio: paraInputLocal(de), fim: paraInputLocal(ate), tipo: 'interno',
+      id: null, chassis, inicio: paraInputLocal(de), fim: paraInputLocal(ate), semFim: false, tipo: 'interno',
       responsavel: respKey(resp), cliente_nome: '', notas: '',
     });
   }
@@ -208,7 +240,7 @@ export default function AgendaPage() {
   /* Primeira viatura sem reservas em [de, ate) (pelas reservas carregadas), senão a primeira. */
   function viaturaLivre(de: Date, ate: Date): string | null {
     const todas = [...reservas, ...proximas];
-    const livre = (viaturas ?? []).find(v => !todas.some(r => r.chassis === v.chassis && Date.parse(r.inicio) < ate.getTime() && Date.parse(r.fim) > de.getTime()));
+    const livre = (viaturas ?? []).find(v => !todas.some(r => r.chassis === v.chassis && Date.parse(r.inicio) < ate.getTime() && fimMs(r) > de.getTime()));
     return (livre ?? viaturas?.[0])?.chassis ?? null;
   }
 
@@ -252,38 +284,126 @@ export default function AgendaPage() {
 
   function editar(r: Reserva) {
     setDetalhe(null);
-    setForm({
-      id: r.id, chassis: r.chassis, inicio: paraInputLocal(new Date(r.inicio)), fim: paraInputLocal(new Date(r.fim)),
-      tipo: r.tipo, responsavel: r.responsavel_email ?? `nome:${r.responsavel_nome}`,
-      cliente_nome: r.cliente_nome ?? '', notas: r.notas ?? '',
-    });
+    setForm(formDe(r.id, inputDe(r)));
   }
 
   async function gravar() {
     if (!form) return;
     const de = new Date(form.inicio);
-    const ate = new Date(form.fim);
-    if (Number.isNaN(de.getTime()) || Number.isNaN(ate.getTime())) { toast.error('Indica o início e o fim.'); return; }
-    if (ate <= de) { toast.error('O fim tem de ser depois do início.'); return; }
+    const ate = form.semFim ? null : new Date(form.fim);
+    if (Number.isNaN(de.getTime()) || (ate && Number.isNaN(ate.getTime()))) { toast.error(form.semFim ? 'Indica o início.' : 'Indica o início e o fim.'); return; }
+    if (ate && ate <= de) { toast.error('O fim tem de ser depois do início.'); return; }
     if (form.tipo === 'cliente' && !form.cliente_nome.trim()) { toast.error('Indica o nome do cliente.'); return; }
     const resp = opcoesResp.find(r => respKey(r) === form.responsavel);
     if (!resp) { toast.error('Escolhe o responsável.'); return; }
+    await verificarEGravar(form.id, {
+      chassis: form.chassis, inicio: de.toISOString(), fim: ate ? ate.toISOString() : null, tipo: form.tipo,
+      responsavel_nome: resp.nome, responsavel_email: resp.email,
+      cliente_nome: form.tipo === 'cliente' ? form.cliente_nome.trim() : null, notas: form.notas.trim() || null,
+    });
+  }
+
+  /* Procura marcações no mesmo período antes de gravar; havendo, mostra-as e pede para corrigir ou aceitar. */
+  async function verificarEGravar(id: string | null, input: ReservaInput) {
     setAGravar(true);
     try {
-      await gravarReserva(form.id, {
-        chassis: form.chassis, inicio: de.toISOString(), fim: ate.toISOString(), tipo: form.tipo,
-        responsavel_nome: resp.nome, responsavel_email: resp.email,
-        cliente_nome: form.tipo === 'cliente' ? form.cliente_nome.trim() : null, notas: form.notas.trim() || null,
-      });
-      toast.success(form.id ? 'Reserva atualizada.' : 'Reserva criada.');
-      setForm(null);
-      await recarregar();
+      const de = new Date(input.inicio);
+      const ate = input.fim ? new Date(input.fim) : null;
+      // Numa alteração, desde o início antigo: uma reserva sem fim cortada pela antiga pode passar a ir mais longe.
+      const orig = id ? [...reservas, ...proximas].find(r => r.id === id) : undefined;
+      const desde = orig && Date.parse(orig.inicio) < de.getTime() ? new Date(orig.inicio) : de;
+      const rs = await carregarReservasViatura(input.chassis, desde, ate);
+      const analise = analisarConflitos({ chassis: input.chassis, inicio: de, fim: ate }, rs, id);
+      if (analise.bloqueios.length || analise.cortadas.length || analise.limite) {
+        setForm(null);
+        setConflito({ id, input, analise });
+        return;
+      }
+      await gravarFinal(id, input);
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
       setAGravar(false);
     }
   }
+
+  async function gravarFinal(id: string | null, input: ReservaInput) {
+    await gravarReserva(id, input);
+    toast.success(id ? 'Reserva atualizada.' : 'Reserva criada.');
+    setForm(null);
+    setConflito(null);
+    await recarregar();
+  }
+
+  async function aceitarConflito() {
+    if (!conflito) return;
+    const { id, input, analise } = conflito;
+    const final = analise.bloqueios.length
+      ? (analise.sugestao ? { ...input, inicio: analise.sugestao.inicio.toISOString(), fim: analise.sugestao.fim?.toISOString() ?? null } : null)
+      : input;
+    if (!final) return;
+    setAGravar(true);
+    try { await gravarFinal(id, final); }
+    catch (e) { toast.error((e as Error).message); }
+    finally { setAGravar(false); }
+  }
+
+  function corrigirConflito() {
+    if (!conflito) return;
+    setForm(formDe(conflito.id, conflito.input));
+    setConflito(null);
+  }
+
+  /* ── Setas nas pontas dos blocos: arrastar o início ou o fim ── */
+  function tempoNoX(linha: HTMLElement, clientX: number): Date {
+    const x = Math.max(0, Math.min(larguraTotal, clientX - linha.getBoundingClientRect().left));
+    const dia = Math.min(dias.length - 1, Math.floor(x / diaW));
+    const horas = Math.round(Math.max(0, Math.min(SLOTS_DIA, (x - dia * diaW) / vista.slotW)) * 4) / 4;
+    return new Date(slotParaData(dias[dia], 0).getTime() + horas * 3_600_000);
+  }
+  function onAjusteDown(r: Reserva, lado: Ajuste['lado'], e: React.PointerEvent<HTMLElement>) {
+    if (!pode || e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const linha = e.currentTarget.closest<HTMLElement>('[data-linha]');
+    if (!linha) return;
+    const f = fimMs(r);
+    const t = lado === 'ini' ? new Date(r.inicio) : new Date(Number.isFinite(f) ? f : Date.parse(r.inicio) + 3_600_000);
+    ajusteRef.current = { id: r.id, lado, t, reserva: r, linha, mexeu: false };
+    setAjuste({ id: r.id, lado, t });
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+  function onAjusteMove(e: React.PointerEvent<HTMLElement>) {
+    const a = ajusteRef.current;
+    if (!a) return;
+    let t = tempoNoX(a.linha, e.clientX).getTime();
+    const ini = Date.parse(a.reserva.inicio);
+    const f = fimMs(a.reserva);
+    if (a.lado === 'ini' && Number.isFinite(f)) t = Math.min(t, f - QUARTO_MS);
+    if (a.lado === 'fim') t = Math.max(t, ini + QUARTO_MS);
+    if (t === a.t.getTime()) return;
+    ajusteRef.current = { ...a, t: new Date(t), mexeu: true };
+    setAjuste({ id: a.id, lado: a.lado, t: new Date(t) });
+  }
+  function onAjusteUp() {
+    const a = ajusteRef.current;
+    ajusteRef.current = null;
+    setAjuste(null);
+    if (!a || !a.mexeu) return;
+    semCliqueRef.current = true;
+    setTimeout(() => { semCliqueRef.current = false; }, 0);
+    const r = a.reserva;
+    const antes = a.lado === 'ini' ? Date.parse(r.inicio) : r.fim ? Date.parse(r.fim) : null;
+    if (antes === a.t.getTime()) return;
+    void verificarEGravar(r.id, { ...inputDe(r), ...(a.lado === 'ini' ? { inicio: a.t.toISOString() } : { fim: a.t.toISOString() }) });
+  }
+  function onAjusteCancel() { ajusteRef.current = null; setAjuste(null); }
+  /* A reserva como está a ser arrastada (pré-visualização). */
+  const comAjuste = (r: Reserva): Reserva => {
+    if (ajuste?.id !== r.id) return r;
+    const t = ajuste.t.toISOString();
+    return ajuste.lado === 'ini' ? { ...r, inicio: t } : { ...r, fim: t, fim_efetivo: t };
+  };
 
   async function apagar(r: Reserva) {
     if (!window.confirm('Apagar esta reserva?')) return;
@@ -310,7 +430,7 @@ export default function AgendaPage() {
 
   function abrirTroca(r: Reserva) {
     const ini = Date.parse(r.inicio);
-    const fim = Date.parse(r.fim);
+    const fim = fimMs(r);
     let m = quartoDeHora(now).getTime();
     if (m <= ini) m = Math.min(ini + 15 * 60_000, fim - 60_000);
     setDetalhe(null);
@@ -508,6 +628,7 @@ export default function AgendaPage() {
                     <div className={cn('truncate text-[10px] leading-tight', modo === 'pessoas' && vermelho ? 'font-semibold text-amber-700 dark:text-amber-300' : 'text-muted-foreground', modo === 'pessoas' && !vermelho && 'font-mono')}>{l.sub}</div>
                   </div>
                   <div
+                    data-linha={l.key}
                     className={cn('relative shrink-0 touch-pan-x touch-pan-y select-none', pode && 'cursor-cell')}
                     style={{ width: larguraTotal, backgroundImage: `repeating-linear-gradient(to right, hsl(var(--border) / 0.6) 0 1px, transparent 1px ${vista.slotW}px)` }}
                     onPointerDown={e => onDown(l.key, e)}
@@ -523,27 +644,57 @@ export default function AgendaPage() {
                       <div className="pointer-events-none absolute inset-y-1 rounded bg-primary/25 ring-1 ring-primary"
                         style={{ left: xHora(selecao.dia, Math.min(selecao.a, selecao.b)), width: (Math.abs(selecao.b - selecao.a) + 1) * vista.slotW }} />
                     )}
-                    {rs.flatMap(r => segmentos(new Date(r.inicio), new Date(r.fim), dias).map(s => {
-                      const left = xHora(s.dia, s.de);
-                      const width = Math.max(4, (s.ate - s.de) * vista.slotW);
-                      const quem = modo === 'pessoas'
-                        ? `${matriculaDe(viaturaDe.get(r.chassis), r.chassis)}${r.tipo === 'cliente' && r.cliente_nome ? ` · ${r.cliente_nome}` : ''}`
-                        : r.tipo === 'cliente' ? r.cliente_nome ?? '' : r.responsavel_nome;
-                      return (
-                        <button
-                          key={`${r.id}-${s.dia}`}
-                          type="button"
-                          className={cn('absolute inset-y-1 z-[1] overflow-hidden truncate px-1 text-left text-[10px] font-semibold shadow-sm', TIPO_RESERVA[r.tipo].bar,
-                            s.primeiro ? 'rounded-l' : 'border-l-2 border-dashed border-white/70', s.ultimo ? 'rounded-r' : 'border-r-2 border-dashed border-white/70')}
-                          style={{ left, width, lineHeight: `${ROW_H - 10}px` }}
-                          title={`${fmtDiaHora(new Date(r.inicio))} → ${fmtDiaHora(new Date(r.fim))} · ${matriculaDe(viaturaDe.get(r.chassis), r.chassis)} · ${r.responsavel_nome}${r.cliente_nome ? ` · ${r.cliente_nome}` : ''}`}
-                          onPointerDown={e => e.stopPropagation()}
-                          onClick={() => setDetalhe(r)}
-                        >
-                          {width >= 28 ? quem : ''}
-                        </button>
-                      );
-                    }))}
+                    {rs.flatMap(r0 => {
+                      const r = comAjuste(r0);
+                      const aArrastar = ajuste?.id === r.id;
+                      const semFim = !r.fim;
+                      // Sem fim: até à marcação seguinte ou, sem ela, até ao fim da janela.
+                      const segs = segmentos(new Date(r.inicio), new Date(Math.min(fimMs(r), fimJanela.getTime())), dias);
+                      return segs.map((s, idx) => {
+                        const left = xHora(s.dia, s.de);
+                        const width = Math.max(4, (s.ate - s.de) * vista.slotW);
+                        const quem = modo === 'pessoas'
+                          ? `${matriculaDe(viaturaDe.get(r.chassis), r.chassis)}${r.tipo === 'cliente' && r.cliente_nome ? ` · ${r.cliente_nome}` : ''}`
+                          : r.tipo === 'cliente' ? r.cliente_nome ?? '' : r.responsavel_nome;
+                        const setaIni = pode && s.primeiro && width >= 24;
+                        const setaFim = pode && (s.ultimo || (semFim && idx === segs.length - 1));
+                        const texto = aArrastar ? fmtDiaHora(ajuste.t) : `${quem}${semFim && idx === segs.length - 1 ? ' · sem fim' : ''}`;
+                        const seta = (lado: Ajuste['lado']) => (
+                          <span
+                            role="presentation"
+                            title={lado === 'ini' ? 'Arrasta para mudar o início' : semFim ? 'Arrasta para marcar o fim' : 'Arrasta para mudar o fim'}
+                            className={cn('absolute inset-y-0 z-[2] flex w-3 cursor-ew-resize items-center justify-center bg-black/15 opacity-70 hover:bg-black/30 hover:opacity-100',
+                              lado === 'ini' ? 'left-0' : 'right-0')}
+                            style={{ touchAction: 'none' }}
+                            onPointerDown={e => onAjusteDown(r0, lado, e)}
+                            onPointerMove={onAjusteMove}
+                            onPointerUp={onAjusteUp}
+                            onPointerCancel={onAjusteCancel}
+                          >
+                            <MoveHorizontal className="h-2.5 w-2.5" />
+                          </span>
+                        );
+                        return (
+                          <button
+                            key={`${r.id}-${s.dia}`}
+                            type="button"
+                            className={cn('absolute inset-y-1 z-[1] overflow-hidden truncate text-left text-[10px] font-semibold shadow-sm', TIPO_RESERVA[r.tipo].bar,
+                              setaIni ? 'pl-3.5' : 'pl-1', setaFim ? 'pr-3.5' : 'pr-1',
+                              s.primeiro ? 'rounded-l' : 'border-l-2 border-dashed border-white/70', s.ultimo ? 'rounded-r' : 'border-r-2 border-dashed border-white/70',
+                              aArrastar && 'ring-2 ring-primary ring-offset-1')}
+                            style={{ left, width, lineHeight: `${ROW_H - 10}px`,
+                              ...(semFim && idx === segs.length - 1 && !s.ultimo ? { maskImage: 'linear-gradient(to right, black calc(100% - 24px), rgba(0,0,0,0.35))' } : {}) }}
+                            title={`${fmtDiaHora(new Date(r.inicio))} → ${fmtFim(r)} · ${matriculaDe(viaturaDe.get(r.chassis), r.chassis)} · ${r.responsavel_nome}${r.cliente_nome ? ` · ${r.cliente_nome}` : ''}`}
+                            onPointerDown={e => e.stopPropagation()}
+                            onClick={() => { if (!semCliqueRef.current) setDetalhe(r0); }}
+                          >
+                            {setaIni && seta('ini')}
+                            {width >= 28 || aArrastar ? texto : ''}
+                            {setaFim && seta('fim')}
+                          </button>
+                        );
+                      });
+                    })}
                     {xAgora !== null && <div className="pointer-events-none absolute inset-y-0 z-[2] w-0.5 bg-red-500" style={{ left: xAgora }} />}
                   </div>
                 </div>
@@ -559,7 +710,7 @@ export default function AgendaPage() {
           {detalhe && (() => {
             const v = viaturaDe.get(detalhe.chassis);
             const de = new Date(detalhe.inicio);
-            const ate = new Date(detalhe.fim);
+            const fimEf = fimMs(detalhe);
             const Icone = detalhe.tipo === 'cliente' ? User : Users;
             return (
               <>
@@ -576,9 +727,13 @@ export default function AgendaPage() {
                   <dt className="text-muted-foreground">Início</dt>
                   <dd className="font-semibold">{de.toLocaleString('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</dd>
                   <dt className="text-muted-foreground">Fim</dt>
-                  <dd className="font-semibold">{ate.toLocaleString('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</dd>
+                  <dd className="font-semibold">
+                    {detalhe.fim
+                      ? new Date(detalhe.fim).toLocaleString('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+                      : <>Sem data de fim{Number.isFinite(fimEf) && <span className="block text-xs font-normal text-muted-foreground">Até à marcação seguinte: {fmtDiaHora(new Date(fimEf))}</span>}</>}
+                  </dd>
                   <dt className="text-muted-foreground">Duração</dt>
-                  <dd>{duracao(de, ate)}</dd>
+                  <dd>{Number.isFinite(fimEf) ? duracao(de, new Date(fimEf)) : `em aberto (${duracao(de, new Date(Math.max(now.getTime(), de.getTime())))} até agora)`}</dd>
                   <dt className="text-muted-foreground">Responsável</dt>
                   <dd className="font-semibold">{detalhe.responsavel_nome}</dd>
                   {detalhe.tipo === 'cliente' && (<>
@@ -594,7 +749,7 @@ export default function AgendaPage() {
                   Criada por {detalhe.created_by || '—'} em {new Date(detalhe.created_at).toLocaleString('pt-PT')}
                   {detalhe.updated_at !== detalhe.created_at && ` · alterada por ${detalhe.updated_by || '—'} em ${new Date(detalhe.updated_at).toLocaleString('pt-PT')}`}
                 </p>
-                {pode && Date.parse(detalhe.fim) > now.getTime() && (
+                {pode && fimMs(detalhe) > now.getTime() && (
                   <div className="flex flex-wrap gap-2 rounded-lg border bg-muted/40 p-2">
                     <button type="button" className={btnPrimary} onClick={() => abrirTroca(detalhe)}>
                       <ArrowRightLeft className="h-3.5 w-3.5" /> Passar a colega
@@ -625,7 +780,7 @@ export default function AgendaPage() {
             <>
               <DialogHeader>
                 <DialogTitle>{form.id ? 'Editar reserva' : 'Nova reserva'}</DialogTitle>
-                <DialogDescription>A viatura fica ocupada entre o início e o fim; não pode haver reservas sobrepostas.</DialogDescription>
+                <DialogDescription>A viatura fica ocupada entre o início e o fim. Sem data de fim, fica ocupada até à marcação seguinte.</DialogDescription>
               </DialogHeader>
               <div className="space-y-3">
                 <div className="space-y-1">
@@ -645,8 +800,16 @@ export default function AgendaPage() {
                       onChange={e => setForm({ ...form, inicio: e.target.value })} />
                   </div>
                   <div className="space-y-1">
-                    <Label htmlFor="ag-fim" className="text-xs">Fim</Label>
-                    <Input id="ag-fim" type="datetime-local" step={900} value={form.fim} className="text-base sm:text-sm"
+                    <div className="flex items-center justify-between gap-2">
+                      <Label htmlFor="ag-fim" className="text-xs">Fim</Label>
+                      <label className="inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground">
+                        <input type="checkbox" className="rounded border-border" checked={form.semFim}
+                          onChange={e => setForm({ ...form, semFim: e.target.checked })} />
+                        Sem data de fim
+                      </label>
+                    </div>
+                    <Input id="ag-fim" type="datetime-local" step={900} value={form.semFim ? '' : form.fim} disabled={form.semFim} className="text-base sm:text-sm"
+                      placeholder="Sem data de fim"
                       onChange={e => setForm({ ...form, fim: e.target.value })} />
                   </div>
                 </div>
@@ -694,6 +857,67 @@ export default function AgendaPage() {
           )}
         </DialogContent>
       </Dialog>
+      {/* Marcações no mesmo período: corrigir ou aceitar o período que sobra */}
+      <Dialog open={!!conflito} onOpenChange={o => { if (!o && !aGravar) setConflito(null); }}>
+        <DialogContent className="max-h-[90dvh] max-w-md overflow-y-auto">
+          {conflito && (() => {
+            const { input, analise } = conflito;
+            const v = viaturaDe.get(input.chassis);
+            const pedido = `${fmtDiaHora(new Date(input.inicio))} → ${input.fim ? fmtDiaHora(new Date(input.fim)) : 'sem data de fim'}`;
+            const quem = (r: Reserva) => `${r.responsavel_nome}${r.tipo === 'cliente' && r.cliente_nome ? ` (cliente ${r.cliente_nome})` : ''}`;
+            const sug = analise.sugestao;
+            const bloqueado = analise.bloqueios.length > 0;
+            return (
+              <>
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 text-amber-600" />
+                    {bloqueado ? 'Já existe uma marcação neste período' : 'Atenção a outra marcação'}
+                  </DialogTitle>
+                  <DialogDescription>
+                    {matriculaDe(v, input.chassis)} · pedido: <b>{pedido}</b>
+                  </DialogDescription>
+                </DialogHeader>
+                <ul className="space-y-1.5 text-sm">
+                  {analise.bloqueios.map(r => (
+                    <li key={r.id} className="rounded-md border border-red-200 bg-red-50 px-2 py-1.5 dark:border-red-500/40 dark:bg-red-500/10">
+                      <b>{quem(r)}</b> tem a viatura de {fmtDiaHora(new Date(r.inicio))} a {fmtFim(r)}.
+                    </li>
+                  ))}
+                  {analise.cortadas.map(r => (
+                    <li key={r.id} className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 dark:border-amber-500/40 dark:bg-amber-500/10">
+                      <b>{quem(r)}</b> tem a viatura desde {fmtDiaHora(new Date(r.inicio))} sem data de fim. Com esta marcação, tem de a devolver até <b>{fmtDiaHora(new Date(input.inicio))}</b>.
+                    </li>
+                  ))}
+                  {analise.limite && (
+                    <li className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 dark:border-amber-500/40 dark:bg-amber-500/10">
+                      Sem data de fim, a viatura fica disponível só até <b>{fmtDiaHora(new Date(analise.limite.inicio))}</b>, quando começa a marcação de <b>{quem(analise.limite)}</b>.
+                    </li>
+                  )}
+                </ul>
+                {bloqueado && (
+                  <p className="text-sm">
+                    {sug
+                      ? <>Período livre: <b>{fmtDiaHora(sug.inicio)} → {sug.fim ? fmtDiaHora(sug.fim) : sug.limite ? `sem fim (até ${fmtDiaHora(new Date(sug.limite.inicio))})` : 'sem data de fim'}</b>. Corrige a marcação ou aceita este período.</>
+                      : 'Não há período livre a partir do início pedido. Corrige a marcação.'}
+                  </p>
+                )}
+                <DialogFooter className="gap-2 sm:gap-2">
+                  <button type="button" className={btnSecondary} disabled={aGravar} onClick={corrigirConflito}>
+                    <Pencil className="h-3.5 w-3.5" /> Corrigir
+                  </button>
+                  {(!bloqueado || sug) && (
+                    <button type="button" className={btnPrimary} disabled={aGravar} onClick={() => void aceitarConflito()}>
+                      {aGravar ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />} {bloqueado ? 'Aceitar período livre' : 'Aceitar e gravar'}
+                    </button>
+                  )}
+                </DialogFooter>
+              </>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
+
       {isAdmin && (
         <GestaoPessoas aberto={gerirPessoas} lista={lista}
           onFechar={() => setGerirPessoas(false)}
@@ -711,7 +935,7 @@ export default function AgendaPage() {
                 <DialogHeader>
                   <DialogTitle>Passar {matriculaDe(v, r.chassis)}</DialogTitle>
                   <DialogDescription>
-                    A reserva de <b>{r.responsavel_nome}</b> termina no momento da troca e a viatura fica com o colega até {fmtDiaHora(new Date(r.fim))}.
+                    A reserva de <b>{r.responsavel_nome}</b> termina no momento da troca e a viatura fica com o colega {r.fim ? `até ${fmtDiaHora(new Date(r.fim))}` : 'sem data de fim'}.
                   </DialogDescription>
                 </DialogHeader>
                 <div className="space-y-3">
@@ -881,7 +1105,7 @@ function PainelAgora({ recolhido, estado, pode, viaturaDe, now, semLista, isAdmi
                             )}
                           </td>
                           <td className="whitespace-nowrap px-2 py-1.5 tabular-nums text-muted-foreground">
-                            {atual ? fmtQuando(new Date(atual.fim), now) : '—'}
+                            {atual ? (Number.isFinite(fimMs(atual)) ? fmtQuando(new Date(fimMs(atual)), now) : 'sem fim') : '—'}
                           </td>
                           <td className="px-2 py-1.5 text-muted-foreground">
                             {proxima ? `${proxima.responsavel_nome}${proxima.tipo === 'cliente' ? ' (cliente)' : ''} · ${fmtQuando(new Date(proxima.inicio), now)}` : '—'}

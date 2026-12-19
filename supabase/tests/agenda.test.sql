@@ -95,6 +95,42 @@ select t.check('troca: só com edit',
 select t.back(); commit;
 
 
+-- Sem data de fim (migração 20261222100000_agenda_sem_fim)
+begin; select t.as_user('ag_edit@x.pt');
+select t.check('sem fim: cria empréstimo sem data de fim',
+  t.sqlstate_of($q$ insert into public.agenda_demos (chassis, inicio, responsavel_nome)
+     values ('AG-AV2', '2027-05-03 09:00+00', 'Ag Edit') $q$) = 'ok');
+select t.check('sem fim: marcação posterior corta a sem fim (aceite)',
+  t.sqlstate_of($q$ insert into public.agenda_demos (chassis, inicio, fim, responsavel_nome)
+     values ('AG-AV2', '2027-05-10 09:00+00', '2027-05-10 12:00+00', 'Ag View') $q$) = 'ok');
+select t.check('sem fim: marcação que começa antes e entra na sem fim é recusada',
+  t.sqlstate_of($q$ insert into public.agenda_demos (chassis, inicio, fim, responsavel_nome)
+     values ('AG-AV2', '2027-05-02 09:00+00', '2027-05-03 10:00+00', 'X') $q$) = '23P01');
+select t.check('sem fim: outra sem fim no mesmo instante é recusada; dentro de uma com fim também',
+  t.sqlstate_of($q$ insert into public.agenda_demos (chassis, inicio, responsavel_nome)
+     values ('AG-AV2', '2027-05-03 09:00+00', 'X') $q$) = '23P01'
+  and t.sqlstate_of($q$ insert into public.agenda_demos (chassis, inicio, responsavel_nome)
+     values ('AG-AV2', '2027-05-10 10:00+00', 'X') $q$) = '23P01');
+select t.check('sem fim: sem fim que acaba cortada pela seguinte é aceite',
+  t.sqlstate_of($q$ insert into public.agenda_demos (chassis, inicio, responsavel_nome)
+     values ('AG-AV2', '2027-05-10 12:00+00', 'Ag Edit') $q$) = 'ok');
+select t.check('sem fim: a vista dá o fim efetivo (seguinte ou sem limite)',
+  (select array_agg(to_char(inicio at time zone 'UTC', 'DD HH24') || '-' || coalesce(to_char(fim_efetivo at time zone 'UTC', 'DD HH24'), '∞') order by inicio)
+     from public.agenda_demos_v where chassis = 'AG-AV2' and inicio >= '2027-05-01')
+  = array['03 09-10 09', '10 09-10 12', '10 12-∞']);
+select t.check('sem fim: troca de uma reserva sem fim',
+  t.sqlstate_of($q$ select public.agenda_passar((select id from public.agenda_demos where chassis = 'AG-AV2' and inicio = '2027-05-10 12:00+00'),
+     '2027-05-12 10:00+00', 'Ag View', 'ag_view@x.pt') $q$) = 'ok');
+select t.check('sem fim: a atual termina na troca e a do colega fica sem fim',
+  (select fim is null from public.agenda_demos where chassis = 'AG-AV2' and inicio = '2027-05-12 10:00+00')
+  and (select fim = '2027-05-12 10:00+00' from public.agenda_demos where chassis = 'AG-AV2' and inicio = '2027-05-10 12:00+00'));
+delete from public.agenda_demos where chassis = 'AG-AV2';
+select t.back(); commit;
+begin; select t.as_user('ag_nada@x.pt');
+select t.check('sem fim: a vista respeita o acesso', (select count(*) from public.agenda_demos_v) = 0);
+select t.back(); commit;
+
+
 -- Pessoas da agenda: só o administrador gere a lista
 insert into public.app_roles (name, is_admin, permissions_matriz) values ('Agenda Admin', true, '{}')
   on conflict (name) do update set is_admin = true;
@@ -137,6 +173,7 @@ select t.back(); commit;
 begin; select t.as_anon();
 select t.check('anon: sem acesso à tabela nem à função',
   not has_table_privilege('anon', 'public.agenda_demos', 'select')
+  and not has_table_privilege('anon', 'public.agenda_demos_v', 'select')
   and not has_function_privilege('anon', 'public.agenda_viaturas(text)', 'execute')
   and not has_function_privilege('anon', 'public.agenda_passar(uuid, timestamptz, text, text)', 'execute'));
 select t.back(); commit;

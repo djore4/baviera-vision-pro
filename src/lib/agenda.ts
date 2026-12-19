@@ -8,6 +8,8 @@ import { nomeCurto } from '@/lib/nome';
  * e é desenhada como uma barra em cada dia que toca, cortada ao horário visível.
  * Acesso pela matriz (tab 'agenda'): 'view' consulta, 'edit' cria/altera/apaga.
  * A base de dados recusa reservas sobrepostas na mesma viatura.
+ * O fim é opcional: uma reserva sem fim ocupa a viatura até à reserva seguinte da mesma
+ * viatura (ou sem limite). A vista agenda_demos_v dá esse fim efetivo (`fim_efetivo`).
  * ──────────────────────────────────────────────────────────────────────────── */
 
 export const AGENDA_LOCAL = 'Aveiro';
@@ -33,7 +35,9 @@ export interface Reserva {
   id: string;
   chassis: string;
   inicio: string; // ISO
-  fim: string; // ISO
+  fim: string | null; // ISO; null = sem data de fim
+  /** Fim marcado ou, sem ele, o início da reserva seguinte da viatura (null = sem limite). Da vista. */
+  fim_efetivo?: string | null;
   tipo: TipoReserva;
   responsavel_nome: string;
   responsavel_email: string | null;
@@ -116,9 +120,17 @@ export function horaNoDia(t: Date): number | null {
   return h >= HORA_INI && h < HORA_FIM ? h - HORA_INI : null;
 }
 
+type ComFim = Pick<Reserva, 'inicio' | 'fim'> & { fim_efetivo?: string | null };
+
+/** Fim efetivo em ms: o marcado, senão o da vista (reserva seguinte), senão infinito. */
+export function fimMs(r: ComFim): number {
+  const f = r.fim ?? r.fim_efetivo;
+  return f ? Date.parse(f) : Infinity;
+}
+
 /** A reserva cobre o instante `t`? */
-export const ativaEm = (r: Pick<Reserva, 'inicio' | 'fim'>, t: Date) =>
-  Date.parse(r.inicio) <= t.getTime() && t.getTime() < Date.parse(r.fim);
+export const ativaEm = (r: ComFim, t: Date) =>
+  Date.parse(r.inicio) <= t.getTime() && t.getTime() < fimMs(r);
 
 /* ── Formatação ────────────────────────────────────────────────────────────── */
 
@@ -153,11 +165,100 @@ export async function carregarViaturasAgenda(local = AGENDA_LOCAL): Promise<Viat
 }
 
 export async function carregarReservas(de: Date, ate: Date): Promise<Reserva[]> {
-  const { data, error } = await supabase.from('agenda_demos').select('*')
-    .lt('inicio', ate.toISOString()).gt('fim', de.toISOString())
+  const { data, error } = await supabase.from('agenda_demos_v').select('*')
+    .lt('inicio', ate.toISOString()).or(`fim_efetivo.is.null,fim_efetivo.gt."${de.toISOString()}"`)
     .order('inicio', { ascending: true });
   if (error) throw error;
   return (data ?? []) as Reserva[];
+}
+
+/** Reservas de uma viatura que podem tocar no período [de, ate) (ate null = sem fim), para
+ *  verificar conflitos antes de gravar: inclui as sem fim a decorrer em `de`. */
+export async function carregarReservasViatura(chassis: string, de: Date, ate: Date | null): Promise<Reserva[]> {
+  let q = supabase.from('agenda_demos_v').select('*').eq('chassis', chassis)
+    .or(`fim_efetivo.is.null,fim_efetivo.gte."${de.toISOString()}"`);
+  if (ate) q = q.lt('inicio', ate.toISOString());
+  const { data, error } = await q.order('inicio', { ascending: true }).limit(200);
+  if (error) throw error;
+  return (data ?? []) as Reserva[];
+}
+
+/* ── Conflitos ─────────────────────────────────────────────────────────────────
+ * Mesma regra do trigger agenda_demos_before: fim null = sem limite; dois períodos que
+ * se cruzam conflituam, exceto quando um não tem fim e o outro começa depois dele (o
+ * sem fim é cortado pelo seguinte). Antes de gravar, a app mostra o que encontrou:
+ *   - bloqueios: marcações sobrepostas; corrige-se ou aceita-se a sugestão (o período
+ *     livre a partir do início pedido);
+ *   - cortadas: reservas sem fim a decorrer no início desta, que passam a acabar aí;
+ *   - limite: sem fim, a marcação seguinte que a limita.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+export interface Periodo { chassis: string; inicio: Date; fim: Date | null }
+export interface Analise {
+  bloqueios: Reserva[];
+  cortadas: Reserva[];
+  limite: Reserva | null;
+  sugestao: { inicio: Date; fim: Date | null; limite: Reserva | null } | null;
+}
+
+const MIN_RESERVA_MS = 15 * 60_000;
+
+/** A reserva `e` impede o período `p` (regra do trigger)? */
+export function bloqueia(e: Pick<Reserva, 'chassis' | 'inicio' | 'fim'>, p: Periodo): boolean {
+  if (e.chassis !== p.chassis) return false;
+  const ei = Date.parse(e.inicio);
+  const ef = e.fim ? Date.parse(e.fim) : Infinity;
+  const pi = p.inicio.getTime();
+  const pf = p.fim ? p.fim.getTime() : Infinity;
+  if (!(ei < pf && pi < ef)) return false;
+  if (!e.fim && pi > ei) return false;
+  if (!p.fim && ei > pi) return false;
+  return true;
+}
+
+/** Fim efetivo de `r` entre as reservas `rs` (as da mesma viatura). */
+function fimEntre(r: Reserva, rs: Reserva[]): number {
+  if (r.fim) return Date.parse(r.fim);
+  const i = Date.parse(r.inicio);
+  const seguintes = rs.filter(x => x.id !== r.id && Date.parse(x.inicio) > i).map(x => Date.parse(x.inicio));
+  return seguintes.length ? Math.min(...seguintes) : Infinity;
+}
+
+/** O que acontece se o período `p` for gravado (a reserva `id`, se for uma alteração). Puro. */
+export function analisarConflitos(p: Periodo, todas: Reserva[], id: string | null = null): Analise {
+  const rs = todas.filter(r => r.chassis === p.chassis && r.id !== id)
+    .sort((a, b) => Date.parse(a.inicio) - Date.parse(b.inicio));
+  const consequencias = (q: Periodo) => {
+    const qi = q.inicio.getTime();
+    return {
+      cortadas: rs.filter(r => !r.fim && Date.parse(r.inicio) < qi && fimEntre(r, rs) > qi),
+      limite: q.fim ? null : rs.find(r => Date.parse(r.inicio) > qi) ?? null,
+    };
+  };
+  const bloqueios = rs.filter(r => bloqueia(r, p));
+  if (!bloqueios.length) return { bloqueios, ...consequencias(p), sugestao: null };
+
+  // Sugestão: a partir do início pedido, salta as marcações que o ocupam e corta o fim na seguinte.
+  let cand: Periodo = { ...p };
+  let sugestao: Analise['sugestao'] = null;
+  for (let k = 0; k < 50; k++) {
+    const b = rs.find(r => bloqueia(r, cand));
+    if (!b) {
+      const curto = cand.fim && cand.fim.getTime() - cand.inicio.getTime() < MIN_RESERVA_MS;
+      if (!curto) sugestao = { inicio: cand.inicio, fim: cand.fim, limite: consequencias(cand).limite };
+      break;
+    }
+    const bi = Date.parse(b.inicio);
+    if (bi <= cand.inicio.getTime()) {
+      const bf = fimEntre(b, rs);
+      if (!Number.isFinite(bf)) break;
+      cand = { ...cand, inicio: new Date(bf) };
+      if (cand.fim && cand.fim.getTime() - bf < MIN_RESERVA_MS) break;
+    } else {
+      cand = { ...cand, fim: new Date(bi) };
+    }
+  }
+  return { bloqueios, cortadas: [], limite: null, sugestao };
 }
 
 export async function gravarReserva(id: string | null, r: ReservaInput): Promise<void> {
@@ -242,8 +343,8 @@ export function estadoParque(viaturas: ViaturaAgenda[], reservas: Reserva[], pes
     const r = internaDe.get(k);
     if (r) { comCarro.push({ pessoa: p, reserva: r }); continue; }
     const minhas = reservas.filter(x => x.tipo === 'interno' && chaveResponsavel(x) === k);
-    const anteriores = minhas.filter(x => Date.parse(x.fim) <= t.getTime());
-    const desde = anteriores.length ? new Date(Math.max(...anteriores.map(x => Date.parse(x.fim)))) : null;
+    const anteriores = minhas.filter(x => fimMs(x) <= t.getTime());
+    const desde = anteriores.length ? new Date(Math.max(...anteriores.map(fimMs))) : null;
     const proxima = minhas.filter(x => Date.parse(x.inicio) > t.getTime()).sort((a, b) => Date.parse(a.inicio) - Date.parse(b.inicio))[0] ?? null;
     semCarro.push({ pessoa: p, desde, proxima });
   }
