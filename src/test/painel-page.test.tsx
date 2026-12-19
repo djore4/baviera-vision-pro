@@ -299,12 +299,19 @@ describe('Painel', () => {
     VENDIDAS = [{ matricula: '11-AA-11', origem: 'retail', data_venda: iso(dia(3)) }];
     PARQUE = [{ origem: 'demos', ref: 'CH1', chassis: 'CH1', matricula: '33-CC-33', modelo: 'i4', versao: 'eDrive35', marca: 'BMW', area: 'bmw_vn' }];
     CONTROL.push(rec({ resp: 'ZZ', week198: '12P', model: 'i5', cliente: 'Outro', chas: 'PARKZZ' }));
+    CONTROL.push(rec({ resp: 'AC', status: 'Quente', cliente: 'Cliente Quente', model: 'X3' }));
     montar();
     expect(await screen.findByLabelText('Ver')).toHaveValue('equipa');
     expect(screen.getByTestId('alerta-parque-sem-matricula')).toHaveTextContent('i5');   // de outro comercial
     // As tarefas do vendedor/financeiro (Bizagi, financiamento) não são do Genius.
     expect(screen.queryByTestId('alerta-sem-bizagi')).not.toBeInTheDocument();
     expect(screen.queryByTestId('alerta-financiamento-bmw')).not.toBeInTheDocument();
+    // Negócios quentes e comissões/animações também não, nem noutra vista.
+    expect(screen.queryByTestId('alerta-negocio-quente')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('alerta-premio-venda')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Ver'), { target: { value: 'AC' } });
+    expect(screen.queryByTestId('alerta-negocio-quente')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Ver'), { target: { value: 'equipa' } });
     const card = await screen.findByTestId('alerta-seguro-pendente');
     expect(card).toHaveTextContent('iX1 vendida');
     expect(card).toHaveTextContent('X3 expirado');
