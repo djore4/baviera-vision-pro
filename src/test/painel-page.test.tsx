@@ -16,6 +16,10 @@ const rec = (over: Partial<ControlRecord>): ControlRecord => ({
 let CONTROL: ControlRecord[] = [];
 let NOTIFS: Notification[] = [];
 let ADMIN = false;
+let ROLE: string | null = null;
+let SEGUROS: unknown[] = [];
+let VENDIDAS: unknown[] = [];
+let PARQUE: unknown[] = [];
 const openEditor = vi.fn();
 const createNotification = vi.fn(async () => ({}));
 const darBaixa = vi.fn(async () => {});
@@ -26,7 +30,7 @@ vi.mock('@/App', () => ({ useAuth: () => ({ session: { user: { email: 'ana@x.pt'
 vi.mock('@/contexts/DataContext', () => ({ useData: () => ({ data: { control: CONTROL }, refresh: async () => {} }) }));
 vi.mock('@/contexts/PermissionsContext', () => ({
   usePermissions: () => ({
-    isAdmin: ADMIN, canView: () => true, canEdit: () => true,
+    isAdmin: ADMIN, canView: () => true, canEdit: () => true, roleName: ROLE,
     me: { nome: 'Ana Maria Costa' }, effectiveEmail: 'ana@x.pt',
   }),
 }));
@@ -57,6 +61,12 @@ vi.mock('@/lib/lembretes', async (orig) => ({
   criarLembrete: (...a: unknown[]) => criarLembrete(...(a as [])),
   apagarLembrete: vi.fn(async () => {}),
 }));
+vi.mock('@/lib/seguros', async (orig) => ({
+  ...(await orig<typeof import('@/lib/seguros')>()),
+  listSeguros: vi.fn(async () => SEGUROS),
+  listVendidas: vi.fn(async () => VENDIDAS),
+  listParque: vi.fn(async () => PARQUE),
+}));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import PainelPage from '@/pages/PainelPage';
@@ -70,7 +80,7 @@ const abrir = async (id: string) => {
 
 beforeEach(() => {
   openEditor.mockReset(); createNotification.mockClear(); darBaixa.mockClear(); registarBizagi.mockClear(); registarEntrega.mockClear();
-  ADMIN = false; NOTIFS = []; LEMBRETES = []; criarLembrete.mockClear();
+  ADMIN = false; NOTIFS = []; LEMBRETES = []; ROLE = null; SEGUROS = []; VENDIDAS = []; PARQUE = []; criarLembrete.mockClear();
   localStorage.clear();
   CONTROL = [
     rec({ resp: 'AC', week198: '12P', model: 'iX1', cliente: 'Maria', chas: 'PARK1' }),       // parque sem matrícula
@@ -274,5 +284,31 @@ describe('Painel', () => {
     expect(texto).toBe('Confirmar entrega X5');
     expect(quando.getHours()).toBe(9);
     expect(email).toBe('ana@x.pt');
+  });
+
+  it('perfil Genius: abre em "Toda a equipa" (entregas e Leads CME de todos) e vê os seguros pendentes', async () => {
+    ROLE = 'Genius';
+    // As iniciais da Ana (AC) coincidem com um comercial, mas o Genius acompanha a equipa toda.
+    const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const seg = (over: Record<string, unknown>) => ({
+      id: 's', matricula: 'AA-00-00', matricula_norm: 'AA0000', chassis: null, viatura: 'X1', area: 'bmw_vn', solicitante: 'x',
+      responsavel_info: null, cancelamento_pedido_em: null, dp_desde: null, cliente: null, data_pedido: iso(dia(90)),
+      inicio: iso(dia(90)), fim: null, cobertura: 'terceiros', capital_seguro: null, premio: null, seguradora: null, apolice: null,
+      obs: null, arquivado: false, arquivado_em: null, motivo_arquivo: null, criado_por: null, created_at: '', updated_at: '', ...over,
+    });
+    SEGUROS = [
+      seg({ id: 's1', matricula: '11-AA-11', matricula_norm: '11AA11', viatura: 'iX1 vendida' }),
+      seg({ id: 's2', matricula: '22-BB-22', matricula_norm: '22BB22', viatura: 'X3 expirado', fim: iso(dia(5)) }),
+    ];
+    VENDIDAS = [{ matricula: '11-AA-11', origem: 'retail', data_venda: iso(dia(3)) }];
+    PARQUE = [{ origem: 'demos', ref: 'CH1', chassis: 'CH1', matricula: '33-CC-33', modelo: 'i4', versao: 'eDrive35', marca: 'BMW', area: 'bmw_vn' }];
+    montar();
+    expect(await screen.findByLabelText('Ver')).toHaveValue('equipa');
+    expect(screen.getByTestId('alerta-sem-bizagi')).toHaveTextContent('Série 5');   // de outro comercial
+    const card = await screen.findByTestId('alerta-seguro-pendente');
+    expect(card).toHaveTextContent('iX1 vendida');
+    expect(card).toHaveTextContent('X3 expirado');
+    expect(card).toHaveTextContent('i4 eDrive35');
+    expect(within(card).getByText('3')).toBeInTheDocument();
   });
 });

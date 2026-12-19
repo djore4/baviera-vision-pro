@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Award, BatteryCharging, CalendarClock, CalendarX2, ChevronRight, Eraser, FileCheck2, FileWarning, Landmark, ParkingSquare, TrendingDown,
+  Award, BatteryCharging, CalendarClock, CalendarX2, ChevronRight, Eraser, FileCheck2, FileWarning, Landmark, ParkingSquare, ShieldAlert, TrendingDown,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -17,6 +17,7 @@ export const REGRA_ICONS: Record<RegraId, LucideIcon> = {
   'entrega-fim-mes': CalendarClock,
   'reducao-preco': TrendingDown,
   'premio-venda': Award,
+  'seguro-pendente': ShieldAlert,
 };
 
 /* Cor por severidade: alta = vermelho, média = âmbar, informativa = azul da marca. */

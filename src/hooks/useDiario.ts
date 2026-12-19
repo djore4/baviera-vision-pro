@@ -7,6 +7,8 @@ import { listNotifications, type Notification } from '@/lib/notifications';
 import { isRetailType } from '@/lib/viaturas';
 import { isRetiredMember } from '@/lib/team';
 import { carregarLeadsCme, type LeadsPorEnc } from '@/lib/leads-cme';
+import { alertasSeguros } from '@/lib/painel-seguros';
+import { listParque, listSeguros, listVendidas, type Seguro, type ViaturaParque, type ViaturaVendida } from '@/lib/seguros';
 import {
   calcAlertas, calcDetalheDia, calcResumoDia, carregarBaixas, carregarEventosPainel, chaveBaixa, mensagensDoPainel, meuResp, nomeCurto,
   type Baixa, type EventoPainel, type RegraId,
@@ -29,12 +31,17 @@ function lerDispensadas(): Set<string> {
   catch { return new Set(); }
 }
 
+/** Perfis que acompanham a equipa toda (p. ex. o Genius, responsável pelas Leads CME de todos):
+ *  o Diário abre em "Toda a equipa" mesmo quando as iniciais coincidem com um comercial. */
+export const PERFIS_EQUIPA = new Set(['Genius']);
+
 export const saudacao = (h: number) => (h < 12 ? 'Bom dia' : h < 20 ? 'Boa tarde' : 'Boa noite');
 
 export function useDiario() {
   const { session } = useAuth();
   const { data, refresh } = useData();
-  const { isAdmin, canView, canEdit, me, effectiveEmail } = usePermissions();
+  const { isAdmin, canView, canEdit, me, effectiveEmail, roleName } = usePermissions();
+  const veSeguros = canView('seguros');
   const email = effectiveEmail ?? session?.user.email ?? null;
   const nome = nomeCurto(me?.nome, email) || email;
   const nomeSaudacao = nomeCurto(me?.nome, email);
@@ -45,6 +52,7 @@ export function useDiario() {
   const [baixas, setBaixas] = useState<Baixa[]>([]);
   const [leadsCme, setLeadsCme] = useState<LeadsPorEnc | null>(null);
   const [notificacoes, setNotificacoes] = useState<Notification[]>([]);
+  const [seguros, setSeguros] = useState<{ lista: Seguro[]; vendidas: ViaturaVendida[]; parque: ViaturaParque[] } | null>(null);
   const [dispensadas, setDispensadas] = useState<Set<string>>(lerDispensadas);
   // "Hoje" refresca com os dados (a página pode ficar aberta de um dia para o outro).
   const [hoje, setHoje] = useState(() => new Date());
@@ -55,18 +63,23 @@ export function useDiario() {
   useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
 
   const carregar = useCallback(async () => {
-    const [ent, ev, notif, bx, lc] = await Promise.all([
+    const [ent, ev, notif, bx, lc, seg] = await Promise.all([
       carregarEntradasParque().catch(() => null),
       carregarEventosPainel().catch(() => [] as EventoPainel[]),
       listNotifications(60).catch(() => [] as Notification[]),
       carregarBaixas().catch(() => [] as Baixa[]),
       carregarLeadsCme().catch(() => null),
+      // Seguros: só para quem tem acesso ao tab (os pendentes aparecem no Diário).
+      veSeguros
+        ? Promise.all([listSeguros(), listVendidas(), listParque()])
+            .then(([lista, vendidas, parque]) => ({ lista, vendidas, parque })).catch(() => null)
+        : Promise.resolve(null),
     ]);
     if (!vivo.current) return;
-    setEntradas(ent); setEventos(ev); setNotificacoes(notif); setBaixas(bx); setLeadsCme(lc);
+    setEntradas(ent); setEventos(ev); setNotificacoes(notif); setBaixas(bx); setLeadsCme(lc); setSeguros(seg);
     const agora = new Date();
     setHoje(agora); setAtualizadoEm(agora);
-  }, []);
+  }, [veSeguros]);
 
   useEffect(() => {
     carregar();
@@ -83,15 +96,19 @@ export function useDiario() {
     [control]);
   const eu = useMemo(() => meuResp(nome, resps), [nome, resps]);
 
-  // Por omissão, quem é comercial vê "Os meus"; os restantes (chefia, financeiro) veem a equipa.
+  // Por omissão, quem é comercial vê "Os meus"; os restantes (chefia, financeiro, Genius) veem a equipa.
   const [escopo, setEscopo] = useState<Escopo | null>(null);
-  const escopoAtual: Escopo = escopo ?? (eu ? 'meus' : 'equipa');
+  const acompanhaEquipa = !!roleName && PERFIS_EQUIPA.has(roleName);
+  const escopoAtual: Escopo = escopo ?? (eu && !acompanhaEquipa ? 'meus' : 'equipa');
   const respFiltro = escopoAtual === 'equipa' ? null : escopoAtual === 'meus' ? eu : escopoAtual;
 
   const chavesBaixa = useMemo(() => new Set(baixas.map(b => chaveBaixa(b.regra, b.chave))), [baixas]);
+  const pendentesSeguros = useMemo(
+    () => (veSeguros && seguros ? alertasSeguros(seguros.lista, seguros.vendidas, seguros.parque, hoje) : []),
+    [veSeguros, seguros, hoje]);
   const grupos = useMemo(
-    () => calcAlertas(control, { hoje, entradas, eventos, leadsCme, baixas: chavesBaixa, resp: respFiltro }),
-    [control, hoje, entradas, eventos, leadsCme, chavesBaixa, respFiltro]);
+    () => calcAlertas(control, { hoje, entradas, eventos, leadsCme, baixas: chavesBaixa, resp: respFiltro, seguros: pendentesSeguros }),
+    [control, hoje, entradas, eventos, leadsCme, chavesBaixa, respFiltro, pendentesSeguros]);
   const resumo = useMemo(() => calcResumoDia(control, hoje, respFiltro), [control, hoje, respFiltro]);
   const detalheDia = useMemo(() => calcDetalheDia(control, hoje, respFiltro), [control, hoje, respFiltro]);
   const mensagens = useMemo(() => mensagensDoPainel(notificacoes, email, canView), [notificacoes, email, canView]);
