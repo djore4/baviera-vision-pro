@@ -70,6 +70,22 @@ describe('Negócio VN · Produção', () => {
     expect(openNew).toHaveBeenCalled();
   });
 
+  it('sem botão "Filtros"; rankings do trimestre e do ano até hoje, independentes da barra', () => {
+    abrir();
+    expect(screen.queryByRole('button', { name: /^Filtros/ })).toBeNull();
+    const tri = screen.getByText('Acumulado do trimestre (T4 2026)').closest('div')!.parentElement!;
+    const ano = screen.getByText('Acumulado do ano (2026)').closest('div')!.parentElement!;
+    // T4 2026: p1 (nov) e p3 para AB, p2 para CD; p4 é de 2025. A barra (só dezembro) não conta.
+    expect(within(tri).getByText('3 negócios')).toBeTruthy();
+    const linhas = within(tri).getAllByRole('button');
+    expect(linhas[0].textContent).toBe('1AB2');
+    expect(linhas[1].textContent).toBe('2CD1');
+    expect(within(ano).getByText('3 negócios')).toBeTruthy();
+    // Clicar num vendedor filtra a página.
+    fireEvent.click(linhas[1]);
+    expect(screen.getByText('Detalhe (1)')).toBeTruthy();
+  });
+
   it('o tab Produção antigo fica como estava', () => {
     render(<MemoryRouter><ProducaoPage /></MemoryRouter>);
     expect(screen.getByText('Método de Pagamento')).toBeTruthy();

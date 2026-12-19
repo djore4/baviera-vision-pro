@@ -11,8 +11,7 @@ import { ExtraFilters, ExtraFilterChips, isParked, type ExtraFiltersState, type 
 import { formatDate } from '@/lib/viaturas';
 import { toLocalIsoDay } from '@/lib/utils';
 import { RowDeleteButton } from '@/components/RowDeleteButton';
-import { ArrowUpDown, ArrowUp, ArrowDown, Search, Download, Plus, SlidersHorizontal } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { ArrowUpDown, ArrowUp, ArrowDown, Search, Download, Plus, Trophy } from 'lucide-react';
 import { BarraMeses } from '@/components/negocio/BarraMeses';
 import { usePeriodoNegocio } from '@/lib/periodo-meses';
 import { Badge } from '@/components/ui/badge';
@@ -84,8 +83,9 @@ export default function ProducaoPage({ emNegocio = false }: { emNegocio?: boolea
 
   // Tudo menos o filtro de responsável: o gráfico por responsável mantém todas as
   // barras e esbate as não selecionadas.
-  const filteredSemResp = useMemo(() => {
-    let result = baseRecords;
+  // Os filtros dos gráficos (menos o período e o responsável), para reaplicar a outros universos.
+  const aplicarFiltros = useCallback((lista: typeof baseRecords) => {
+    let result = lista;
     if (selectedFin) result = result.filter(r => selectedFin === 'N/A' ? !r.fin : r.fin === selectedFin);
     if (selectedModel) result = result.filter(r => r.model === selectedModel);
     if (selectedQor !== null) result = result.filter(r => (r.qor === 1) === selectedQor);
@@ -96,7 +96,27 @@ export default function ProducaoPage({ emNegocio = false }: { emNegocio?: boolea
     if (selectedTypes.size > 0) result = result.filter(r => selectedTypes.has(r.type));
     if (selectedPark) result = result.filter(isParked);
     return result;
-  }, [baseRecords, selectedFin, selectedModel, selectedQor, selectedBev, selectedM, selectedRet, selectedGar, selectedTypes, selectedPark]);
+  }, [selectedFin, selectedModel, selectedQor, selectedBev, selectedM, selectedRet, selectedGar, selectedTypes, selectedPark]);
+  const filteredSemResp = useMemo(() => aplicarFiltros(baseRecords), [aplicarFiltros, baseRecords]);
+
+  // Rankings (Negócio VN): negócios fechados por vendedor no trimestre e no ano em curso, até hoje,
+  // independentes da barra de meses mas com os outros filtros da página.
+  const rankings = useMemo(() => {
+    if (!emNegocio || !data) return null;
+    const hoje = new Date();
+    const ano = hoje.getFullYear();
+    const tri = Math.floor(hoje.getMonth() / 3);
+    const doAno = aplicarFiltros(data.control.filter(r => r.neg && r.neg.getFullYear() === ano && r.neg <= hoje));
+    const contar = (lista: typeof doAno) => {
+      const m: Record<string, number> = {};
+      lista.forEach(r => { const k = r.resp || '—'; m[k] = (m[k] || 0) + 1; });
+      return Object.entries(m).map(([resp, n]) => ({ resp, n })).sort((a, b) => b.n - a.n || a.resp.localeCompare(b.resp));
+    };
+    return {
+      trimestre: { titulo: `Acumulado do trimestre (T${tri + 1} ${ano})`, linhas: contar(doAno.filter(r => Math.floor(r.neg!.getMonth() / 3) === tri)) },
+      ano: { titulo: `Acumulado do ano (${ano})`, linhas: contar(doAno) },
+    };
+  }, [emNegocio, data, aplicarFiltros]);
 
   const filtered = useMemo(
     () => selectedResp ? filteredSemResp.filter(r => r.resp === selectedResp) : filteredSemResp,
@@ -337,17 +357,6 @@ export default function ProducaoPage({ emNegocio = false }: { emNegocio?: boolea
         <>
           <BarraMeses valor={faixa} onChange={setFaixa} hoje={agora} anoMin={anoMin} acoes={
             <>
-              <Popover>
-                <PopoverTrigger asChild>
-                  <Button variant="outline" size="sm" className="h-9 gap-1.5">
-                    <SlidersHorizontal className="h-4 w-4" />Filtros
-                    {activeFilters.length > 0 && <span className="rounded-full bg-primary px-1.5 text-[10px] font-semibold leading-4 text-primary-foreground">{activeFilters.length}</span>}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent align="end" className="w-72">
-                  <ExtraFilters s={extra} parkCount={parkCount} />
-                </PopoverContent>
-              </Popover>
               {canEditRecords && (
                 <Button size="sm" className="h-9 gap-1.5 px-4 font-semibold shadow-sm" onClick={novoNegocio}>
                   <Plus className="h-4 w-4" />Novo negócio
@@ -481,6 +490,8 @@ export default function ProducaoPage({ emNegocio = false }: { emNegocio?: boolea
             </div>
           </div>
 
+          {rankings && <RankingVendedores rankings={rankings} selected={selectedResp} onClick={handleRespClick} />}
+
           {isMobile && (
             <div className="order-4 xl:order-none">
               <DetailTableBlock tableData={tableData} tableColumns={tableColumns} searchTerm={searchTerm} setSearchTerm={setSearchTerm} toggleSort={toggleSort} SortIcon={SortIcon} exportCSV={exportCSV} openEditor={canEditRecords ? openEditor : undefined} onNew={canEditRecords && !emNegocio ? novoNegocio : undefined} onDelete={canEditRecords ? deleteRecord : undefined} />
@@ -548,6 +559,62 @@ export default function ProducaoPage({ emNegocio = false }: { emNegocio?: boolea
             <DetailTableBlock tableData={tableData} tableColumns={tableColumns} searchTerm={searchTerm} setSearchTerm={setSearchTerm} toggleSort={toggleSort} SortIcon={SortIcon} exportCSV={exportCSV} openEditor={canEditRecords ? openEditor : undefined} onNew={canEditRecords && !emNegocio ? novoNegocio : undefined} onDelete={canEditRecords ? deleteRecord : undefined} />
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+type Ranking = { titulo: string; linhas: { resp: string; n: number }[] };
+
+/** Dois rankings de vendedores (negócios fechados): trimestre e ano em curso, até hoje. Clicar filtra. */
+function RankingVendedores({ rankings, selected, onClick }: {
+  rankings: { trimestre: Ranking; ano: Ranking }; selected: string | null; onClick: (resp: string) => void;
+}) {
+  const MEDALHA = ['#D4A017', '#9CA3AF', '#B87333'];
+  const lista = (r: Ranking) => {
+    const max = r.linhas[0]?.n || 1;
+    const total = r.linhas.reduce((s, l) => s + l.n, 0);
+    return (
+      <div className="min-w-0">
+        <div className="mb-1.5 flex items-baseline justify-between gap-2">
+          <h4 className="text-[11px] font-semibold text-foreground">{r.titulo}</h4>
+          <span className="text-[10px] text-muted-foreground tabular-nums">{total} negócios</span>
+        </div>
+        {r.linhas.length === 0 ? (
+          <p className="py-4 text-center text-[11px] text-muted-foreground">Sem negócios.</p>
+        ) : (
+          <ol className="space-y-1">
+            {r.linhas.map((l, i) => {
+              const dim = !!selected && selected !== l.resp;
+              return (
+                <li key={l.resp}>
+                  <button type="button" onClick={() => onClick(l.resp)} aria-pressed={selected === l.resp}
+                    className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-muted/60" style={{ opacity: dim ? 0.35 : 1 }}>
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold tabular-nums"
+                      style={i < 3 ? { background: MEDALHA[i], color: 'white' } : undefined}>{i + 1}</span>
+                    <span className={`w-12 shrink-0 truncate text-[11px] ${selected === l.resp ? 'font-bold' : 'font-medium'}`}>{l.resp}</span>
+                    <span className="h-3 flex-1 overflow-hidden rounded-sm bg-muted">
+                      <span className="block h-full rounded-sm bg-[#1C69D4]" style={{ width: `${(l.n / max) * 100}%` }} />
+                    </span>
+                    <span className="w-7 text-right text-[11px] font-bold tabular-nums">{l.n}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </div>
+    );
+  };
+  return (
+    <div className="bg-card border border-border rounded-lg p-2">
+      <div className="mb-2 flex items-center gap-1.5">
+        <Trophy className="h-3.5 w-3.5 text-primary" />
+        <h3 className="text-[11px] font-semibold text-muted-foreground uppercase">Ranking de vendedores · negócios fechados</h3>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        {lista(rankings.trimestre)}
+        {lista(rankings.ano)}
       </div>
     </div>
   );
