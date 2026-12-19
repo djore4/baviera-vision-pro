@@ -66,16 +66,16 @@ export function RealizacaoCard({ realization, nota, qorBev = false, largo = fals
       <div className={`grid grid-cols-2 flex-1 ${qorBev ? 'gap-y-3' : ''} ${xl ? 'xl:grid-cols-4 xl:gap-y-0' : ''}`}>
         {/* Faturas vs objetivo Caetano */}
         <GaugeBloco titulo="Faturas" cor="#16A34A" pct={r.faturasPct} prevPct={r.faturasPrevPct} lado="esq"
-          stats={[['Orçamento', r.targetCaetano], ['Atual', r.faturas], ['Previsão', r.faturasPrevisao]]} />
+          stats={[['Orçamento', r.targetCaetano], ['Atual', r.faturas], ['Previsão', r.faturasPrevisao, r.faturasPrevPct]]} />
         {/* Retails vs objetivo BMW */}
         <GaugeBloco titulo="Retails" cor="#1C69D4" pct={r.retailsPct} prevPct={r.retailsPrevPct} lado="dir" extra={xl ? SEP : ''}
-          stats={[['BMW', r.targetBMW], ['Atual', r.retails], ['Previsão', r.retailsPrevisao], ['110%', Math.ceil(r.targetBMW * 1.1)]]} />
+          stats={[['BMW', r.targetBMW], ['Atual', r.retails], ['Previsão', r.retailsPrevisao, r.retailsPrevPct], ['110%', Math.ceil(r.targetBMW * 1.1)]]} />
         {qorBev && (
           <>
             <GaugeBloco titulo="QoR" cor="#F59E0B" pct={r.qor.pct} prevPct={r.qor.prevPct} lado="esq" topo extra={xl ? 'xl:pt-0 xl:border-t-0 xl:pl-3' : ''}
-              stats={[['Objetivo', r.qor.target], ['Atual', r.qor.atual], ['Previsão', r.qor.previsao]]} />
+              stats={[['Objetivo', r.qor.target], ['Atual', r.qor.atual], ['Previsão', r.qor.previsao, r.qor.prevPct]]} />
             <GaugeBloco titulo="BEV" cor="#16A34A" pct={r.bev.pct} prevPct={r.bev.prevPct} lado="dir" topo extra={xl ? 'xl:pt-0 xl:border-t-0' : ''}
-              stats={[['Objetivo', r.bev.target], ['Atual', r.bev.atual], ['Previsão', r.bev.previsao]]} />
+              stats={[['Objetivo', r.bev.target], ['Atual', r.bev.atual], ['Previsão', r.bev.previsao, r.bev.prevPct]]} />
           </>
         )}
       </div>
@@ -94,9 +94,10 @@ export function RealizacaoCard({ realization, nota, qorBev = false, largo = fals
   );
 }
 
-/** Um gauge com título e a linha de números por baixo (o 1.º é o objetivo, o 2.º o atual, a cor do título). */
+/** Um gauge com título e a linha de números por baixo (o 1.º é o objetivo, o 2.º o atual, a cor do título).
+ *  Um 3.º elemento num número (a previsão) é a % do objetivo, mostrada entre parênteses. */
 function GaugeBloco({ titulo, cor, pct, prevPct, stats, lado, topo = false, extra = '' }: {
-  titulo: string; cor: string; pct: number; prevPct: number; stats: [string, number][]; lado: 'esq' | 'dir'; topo?: boolean; extra?: string;
+  titulo: string; cor: string; pct: number; prevPct: number; stats: [string, number, number?][]; lado: 'esq' | 'dir'; topo?: boolean; extra?: string;
 }) {
   const borda = lado === 'esq' ? 'pr-3 border-r-2 border-dashed border-primary/30' : 'pl-3';
   return (
@@ -104,10 +105,12 @@ function GaugeBloco({ titulo, cor, pct, prevPct, stats, lado, topo = false, extr
       <p className="text-xs font-bold uppercase tracking-wide" style={{ color: cor }}>{titulo}</p>
       <GaugeSimple value={pct} previsaoPct={prevPct} size="lg" />
       <div className={`grid gap-1 w-full text-center mt-1 ${stats.length === 4 ? 'grid-cols-4' : 'grid-cols-3'}`}>
-        {stats.map(([label, v], i) => (
+        {stats.map(([label, v, p], i) => (
           <div key={label}>
-            <p className={`text-base ${i === 1 ? 'font-extrabold' : 'font-bold'} ${i === 2 ? 'text-muted-foreground' : i === 1 ? '' : 'text-foreground'}`}
-              style={i === 1 ? { color: cor } : undefined}>{v}</p>
+            <p className={`text-base whitespace-nowrap ${i === 1 ? 'font-extrabold' : 'font-bold'} ${i === 2 ? 'text-muted-foreground' : i === 1 ? '' : 'text-foreground'}`}
+              style={i === 1 ? { color: cor } : undefined}>
+              {v}{p != null && <span className="ml-0.5 text-[10px] font-semibold">({p}%)</span>}
+            </p>
             <p className="text-[9px] text-muted-foreground">{label}</p>
           </div>
         ))}

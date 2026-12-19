@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { ChevronDown, X } from 'lucide-react';
-import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
+import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, LabelList } from 'recharts';
 import { useData } from '@/contexts/DataContext';
 import { useRecordEditor } from '@/components/RecordEditor';
 import { DetalheNegocios } from '@/components/wip/DetalheNegocios';
@@ -55,6 +55,8 @@ interface Filtros {
   resp: Set<string>; cat: Set<Cat>; model: Set<string>; fin: Set<string>; mes: Set<string>;
   /** Marcas QoR / BEV / M (valor '1' quando ativas), como nos cartões da WIP VN. */
   qor: Set<string>; bev: Set<string>; m: Set<string>;
+  /** Garantia: 'GAR' (garantido) ou 'nGAR' (não garantido). */
+  gar: Set<string>;
 }
 type Dim = keyof Filtros;
 type Marca = 'qor' | 'bev' | 'm';
@@ -63,7 +65,7 @@ const MARCAS: { dim: Marca; label: string; cor: string }[] = [
   { dim: 'bev', label: 'BEV', cor: '#16A34A' },
   { dim: 'm', label: 'M', cor: '#8B5CF6' },
 ];
-const VAZIO: Filtros = { resp: new Set(), cat: new Set(), model: new Set(), fin: new Set(), mes: new Set(), qor: new Set(), bev: new Set(), m: new Set() };
+const VAZIO: Filtros = { resp: new Set(), cat: new Set(), model: new Set(), fin: new Set(), mes: new Set(), qor: new Set(), bev: new Set(), m: new Set(), gar: new Set() };
 const valor: Record<Dim, (r: ControlRecord) => string> = {
   resp: r => r.resp || '—',
   cat: categoria,
@@ -71,10 +73,11 @@ const valor: Record<Dim, (r: ControlRecord) => string> = {
   fin: r => (r.fin || '').trim() || 'N/A',
   mes: r => mesEntrega(r) || '—',
   qor: r => (r.qor === 1 ? '1' : '0'),
+  gar: r => (r.gar || '—'),
   bev: r => (r.bev === 1 ? '1' : '0'),
   m: r => (r.mPerf === 1 ? '1' : '0'),
 };
-const DIM_LABEL: Record<Dim, string> = { resp: 'Vendedor', cat: 'Estado', model: 'Modelo', fin: 'Pagamento', mes: 'Entrega', qor: 'QoR', bev: 'BEV', m: 'M' };
+const DIM_LABEL: Record<Dim, string> = { resp: 'Vendedor', cat: 'Estado', model: 'Modelo', fin: 'Pagamento', mes: 'Entrega', qor: 'QoR', bev: 'BEV', m: 'M', gar: 'Garantia' };
 const isMarca = (d: Dim): d is Marca => d === 'qor' || d === 'bev' || d === 'm';
 
 /** Aplica os filtros todos menos `excl` (o do próprio gráfico). */
@@ -271,12 +274,119 @@ function Marcas({ ctx }: { ctx: Ctx }) {
 
 /** Método de pagamento com os cartões QoR / BEV / M por baixo. */
 function Indicadores({ ctx }: { ctx: Ctx }) {
-  // lg: lado a lado por baixo dos dois gráficos de barras; xl: terceira coluna, a esticar até à altura da linha.
+  // lg: pagamento ao lado do modelo e a garantia com as marcas por baixo, a toda a largura;
+  // xl: três colunas (modelo · pagamento · garantia + marcas), todas com a altura da linha.
   return (
-    <div className="grid gap-2 lg:col-span-2 lg:grid-cols-2 xl:col-span-1 xl:flex xl:flex-col">
-      <Pagamento ctx={ctx} className="xl:flex-1" />
-      <Marcas ctx={ctx} />
-    </div>
+    <>
+      <Pagamento ctx={ctx} />
+      <div className="grid gap-2 lg:col-span-2 lg:grid-cols-2 xl:col-span-1 xl:flex xl:flex-col">
+        <Garantia ctx={ctx} />
+        <Marcas ctx={ctx} />
+      </div>
+    </>
+  );
+}
+
+/** Contador Gar (negócios garantidos) / nGar (não garantidos); clicar filtra a página. */
+function Garantia({ ctx }: { ctx: Ctx }) {
+  const list = ctx.por('gar');
+  const gar = list.filter(r => r.gar === 'GAR').length;
+  const ngar = list.filter(r => r.gar === 'nGAR').length;
+  const sem = list.length - gar - ngar;
+  const total = list.length || 1;
+  const sel = ctx.f.gar;
+  const itens = [
+    { k: 'GAR', label: 'Gar', titulo: 'Negócios garantidos', n: gar, cor: '#16A34A' },
+    { k: 'nGAR', label: 'nGar', titulo: 'Negócios não garantidos', n: ngar, cor: '#DC2626' },
+  ];
+  return (
+    <Card title="Garantia" action={dica} className="xl:flex-1">
+      <div className="grid grid-cols-2 gap-2">
+        {itens.map(i => {
+          const ativo = sel.has(i.k);
+          return (
+            <button key={i.k} type="button" title={i.titulo} aria-pressed={ativo}
+              onClick={e => ctx.toggle('gar', i.k, e.ctrlKey || e.metaKey)}
+              className={`rounded-lg border p-2 text-left hover:bg-muted/50 ${ativo ? 'border-primary ring-1 ring-primary' : 'border-border'}`}
+              style={{ opacity: sel.size > 0 && !ativo ? 0.4 : 1 }}>
+              <div className="text-[11px] font-semibold" style={{ color: i.cor }}>{i.label}</div>
+              <div className="text-2xl font-bold leading-tight tabular-nums sm:text-3xl" style={{ color: i.cor }}>{i.n}</div>
+              <div className="text-[10px] text-muted-foreground">{Math.round((i.n / total) * 100)}% · {i.titulo.replace('Negócios ', '')}</div>
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
+        <span style={{ flex: gar, background: '#16A34A' }} />
+        <span style={{ flex: ngar, background: '#DC2626' }} />
+        <span style={{ flex: sem }} />
+      </div>
+      {sem > 0 && <p className="mt-1 text-[10px] text-muted-foreground">{sem} sem garantia indicada</p>}
+    </Card>
+  );
+}
+
+/** Status por Responsável da WIP VN: retails, matrículas e carteira por vendedor, com os números
+ *  atuais e a previsão de retails e faturas. Clicar numa barra filtra pelo vendedor; a legenda, pelo estado. */
+function StatusResponsavel({ ctx, realizacao }: { ctx: Ctx; realizacao: ReturnType<typeof calcRealizacao> }) {
+  const list = ctx.por('resp');
+  const map: Record<string, Record<Cat, number>> = {};
+  list.forEach(r => {
+    const k = valor.resp(r);
+    map[k] ??= { retail: 0, matricula: 0, carteira: 0 };
+    map[k][categoria(r)]++;
+  });
+  const selCat = ctx.f.cat;
+  const dados = Object.entries(map)
+    .map(([resp, v]) => ({ resp, ...v, total: CATS.reduce((s, c) => s + (selCat.size === 0 || selCat.has(c) ? v[c] : 0), 0) }))
+    .sort((a, b) => b.total - a.total);
+  const sel = ctx.f.resp;
+  const dim = (resp: string) => sel.size > 0 && !sel.has(resp);
+  const opCat = (c: Cat) => (selCat.size > 0 && !selCat.has(c) ? 0.2 : 1);
+  const kpis = [
+    { label: 'Retails', color: '#1C69D4', atual: realizacao.retails, prev: realizacao.retailsPrevisao },
+    { label: 'Faturas', color: '#16A34A', atual: realizacao.faturas, prev: realizacao.faturasPrevisao },
+  ];
+  return (
+    <Card className="min-h-[320px]" title="Status por Responsável" action={
+      <div className="flex items-center gap-1.5">
+        {kpis.map(k => (
+          <span key={k.label} className="rounded px-2 py-0.5 text-[11px] font-semibold tabular-nums" title={`${k.label}: atual / previsão`}
+            style={{ color: k.color, background: `${k.color}1A` }}>
+            {k.label} <b className="text-sm">{k.atual}</b><span className="text-muted-foreground">/{k.prev}</span>
+          </span>
+        ))}
+      </div>
+    }>
+      {dados.length === 0 ? (
+        <p className="py-6 text-center text-xs text-muted-foreground">Sem negócios para os filtros escolhidos.</p>
+      ) : (
+        <div className="min-h-[220px] flex-1">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={dados} maxBarSize={72} margin={{ top: 16, right: 8, left: -8, bottom: 0 }}
+              onClick={(d: { activePayload?: { payload?: { resp?: string } }[] }, e: { ctrlKey?: boolean; metaKey?: boolean }) => {
+                const resp = d?.activePayload?.[0]?.payload?.resp;
+                if (resp) ctx.toggle('resp', resp, !!(e?.ctrlKey || e?.metaKey));
+              }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+              <XAxis dataKey="resp" tick={({ x, y, payload }: { x: number; y: number; payload: { value: string } }) => (
+                <text x={x} y={y + 12} textAnchor="middle" fontSize={10} cursor="pointer" fill="hsl(var(--foreground))"
+                  opacity={dim(payload.value) ? 0.35 : 1} fontWeight={sel.has(payload.value) ? 'bold' : 'normal'}>{payload.value}</text>
+              )} />
+              <YAxis tick={{ fontSize: 10 }} allowDecimals={false} />
+              <Tooltip formatter={(v: number, name: string) => [v, CAT_LABEL[name as Cat] ?? name]} />
+              {CATS.map((c, i) => (
+                <Bar key={c} dataKey={c} name={c} stackId="a" fill={COR[c]} cursor="pointer" isAnimationActive={false}>
+                  {dados.map(d => <Cell key={d.resp} fill={COR[c]} opacity={dim(d.resp) ? 0.2 : opCat(c)} />)}
+                  {i === CATS.length - 1 && <LabelList dataKey="total" position="top" fontSize={9} fontWeight="bold" fill="hsl(var(--foreground))" />}
+                </Bar>
+              ))}
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+      <LegendaCat cats={CATS} ctx={ctx} />
+    </Card>
   );
 }
 
@@ -338,16 +448,7 @@ export default function NegocioPage() {
   );
 }
 
-/** Por vendedor (com a legenda de estados) e por modelo. */
-function VendedorCard({ ctx, cats }: { ctx: Ctx; cats: Cat[] }) {
-  return (
-    <Card title="Por vendedor" action={dica}>
-      <Barras dim="resp" ctx={ctx} cats={cats} />
-      <LegendaCat cats={cats} ctx={ctx} />
-    </Card>
-  );
-}
-
+/** Por modelo. */
 function ModeloCard({ ctx, cats }: { ctx: Ctx; cats: Cat[] }) {
   return (
     <Card title="Por modelo" action={dica}>
@@ -380,11 +481,6 @@ function Entregas({ ctx, set, hoje, control, objetivos }: {
 
   return (
     <div className="space-y-4">
-      {pendentes.length > 0 && set.has(hoje) && (
-        <div className="rounded-lg bg-muted px-3 py-2 text-xs">
-          <b>{pendentes.length} viaturas ainda por entregar em {nomeMes(hoje)}</b>: {emMat} em matrícula e {pendentes.length - emMat} em carteira.
-        </div>
-      )}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Kpi label={`Retails para objetivo${ajusteRetails(set) ? ` (ajuste ${ajusteRetails(set)})` : ''}`} value={retailsObj} color={COR.retail}
           active={so('retail')} onClick={() => ctx.definir('cat', so('retail') ? [] : ['retail'])} />
@@ -394,14 +490,16 @@ function Entregas({ ctx, set, hoje, control, objetivos }: {
           active={so('matricula')} onClick={() => ctx.definir('cat', so('matricula') ? [] : ['matricula'])} />
         <Kpi label="Previsão" value={previsao} />
       </div>
-      {/* Realização a toda a largura (quatro gauges numa linha em ecrã grande); o resto dos gráficos colapsado. */}
-      <RealizacaoCard realization={realizacao} qorBev largo anexoTitulo="Objetivos por mês"
-        anexo={<QuadroObjetivos meses={quadro.meses} total={quadro.total} hoje={hoje} embutido />}
-        nota={temFiltros ? 'Total VN do período, como na WIP: os objetivos não são por vendedor nem modelo, por isso os gauges não respondem aos filtros.' : undefined} />
+      {/* Como na WIP VN: Status por Responsável (o motor das reuniões de vendas) ao lado da Realização. */}
+      <div className="grid gap-4 xl:grid-cols-2">
+        <StatusResponsavel ctx={sub} realizacao={realizacao} />
+        <RealizacaoCard realization={realizacao} qorBev anexoTitulo="Objetivos por mês"
+          anexo={<QuadroObjetivos meses={quadro.meses} total={quadro.total} hoje={hoje} embutido />}
+          nota={temFiltros ? 'Total VN do período, como na WIP: os objetivos não são por vendedor nem modelo, por isso os gauges não respondem aos filtros.' : undefined} />
+      </div>
       <Colapsavel titulo="Indicadores" ctx={ctx}>
         {/* Sem buracos no desktop: os cartões da mesma linha têm a mesma altura e o modelo faz scroll dentro dela. */}
         <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-          <VendedorCard ctx={sub} cats={cats} />
           <ModeloCard ctx={sub} cats={cats} />
           <Indicadores ctx={sub} />
         </div>
