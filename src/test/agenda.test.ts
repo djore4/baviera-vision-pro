@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 
 import {
-  HORA_INI, SLOTS_DIA, duracao, estadoParque, horaNoDia, isFimDeSemana, pessoasDaAgenda, quartoDeHora, responsaveisDoLocal, segmentos,
+  HORA_INI, SLOTS_DIA, analisarConflitos, ativaEm, bloqueia, duracao, estadoParque, horaNoDia, isFimDeSemana, pessoasDaAgenda, quartoDeHora, responsaveisDoLocal, segmentos,
   segundaDaSemana, slotParaData, somaDias, type Reserva, type ViaturaAgenda,
 } from '@/lib/agenda';
 
@@ -107,5 +107,67 @@ describe('agenda: quem tem que carro', () => {
 
   it('trocas ao quarto de hora', () => {
     expect(quartoDeHora(d('2027-01-05T10:44:31')).getMinutes()).toBe(30);
+  });
+});
+
+describe('agenda: sem data de fim e conflitos', () => {
+  const r = (id: string, de: string, ate: string | null, nome = id, efetivo?: string | null): Reserva => ({
+    id, chassis: 'A', inicio: d(de).toISOString(), fim: ate ? d(ate).toISOString() : null,
+    fim_efetivo: efetivo === undefined ? (ate ? d(ate).toISOString() : null) : efetivo && d(efetivo).toISOString(),
+    tipo: 'interno', responsavel_nome: nome, responsavel_email: null, cliente_nome: null, notas: null,
+    created_by: null, updated_by: null, created_at: '', updated_at: '',
+  });
+  const p = (de: string, ate: string | null) => ({ chassis: 'A', inicio: d(de), fim: ate ? d(ate) : null });
+  const iso = (x: Date | null | undefined) => x && x.toISOString();
+
+  it('sem fim: ativa até à reserva seguinte (fim da vista) ou para sempre', () => {
+    expect(ativaEm(r('1', '2027-01-04T09:00', null), d('2030-01-01T10:00'))).toBe(true);
+    expect(ativaEm(r('1', '2027-01-04T09:00', null, '1', '2027-01-06T09:00'), d('2027-01-06T10:00'))).toBe(false);
+  });
+
+  it('regra do trigger: a sem fim é cortada pela que começa depois dela', () => {
+    const aberta = r('1', '2027-01-04T09:00', null);
+    expect(bloqueia(aberta, p('2027-01-05T09:00', '2027-01-05T12:00'))).toBe(false);
+    expect(bloqueia(aberta, p('2027-01-03T09:00', '2027-01-04T10:00'))).toBe(true);
+    expect(bloqueia(aberta, p('2027-01-04T09:00', null))).toBe(true);
+    expect(bloqueia(r('2', '2027-01-05T09:00', '2027-01-05T12:00'), p('2027-01-04T09:00', null))).toBe(false);
+    expect(bloqueia(r('2', '2027-01-05T09:00', '2027-01-05T12:00'), p('2027-01-05T10:00', null))).toBe(true);
+  });
+
+  it('sobreposta no fim: sugere o período até à marcação seguinte', () => {
+    const a = analisarConflitos(p('2027-01-05T09:00', '2027-01-05T18:00'), [r('x', '2027-01-05T14:00', '2027-01-05T16:00', 'Rui')]);
+    expect(a.bloqueios.map(b => b.id)).toEqual(['x']);
+    expect([iso(a.sugestao?.inicio), iso(a.sugestao?.fim)]).toEqual([d('2027-01-05T09:00').toISOString(), d('2027-01-05T14:00').toISOString()]);
+  });
+
+  it('começa dentro de outra: sugere começar quando ela acaba (e salta as encostadas)', () => {
+    const a = analisarConflitos(p('2027-01-05T10:00', '2027-01-05T18:00'), [
+      r('x', '2027-01-05T09:00', '2027-01-05T12:00'),
+      r('y', '2027-01-05T12:00', '2027-01-05T13:00'),
+    ]);
+    expect([iso(a.sugestao?.inicio), iso(a.sugestao?.fim)]).toEqual([d('2027-01-05T13:00').toISOString(), d('2027-01-05T18:00').toISOString()]);
+  });
+
+  it('totalmente ocupado: sem sugestão', () => {
+    const a = analisarConflitos(p('2027-01-05T10:00', '2027-01-05T11:00'), [r('x', '2027-01-05T09:00', '2027-01-05T12:00')]);
+    expect(a.bloqueios).toHaveLength(1);
+    expect(a.sugestao).toBeNull();
+  });
+
+  it('marcar por cima de um empréstimo sem fim: avisa que tem de devolver', () => {
+    const a = analisarConflitos(p('2027-01-08T09:00', '2027-01-08T12:00'), [r('x', '2027-01-04T09:00', null, 'Ana')]);
+    expect(a.bloqueios).toEqual([]);
+    expect(a.cortadas.map(c => c.id)).toEqual(['x']);
+  });
+
+  it('sem fim com marcação mais à frente: avisa até quando fica', () => {
+    const a = analisarConflitos(p('2027-01-04T09:00', null), [r('x', '2027-01-08T09:00', '2027-01-08T12:00')]);
+    expect(a.bloqueios).toEqual([]);
+    expect(a.limite?.id).toBe('x');
+  });
+
+  it('alterar a própria reserva não conflitua com ela', () => {
+    const a = analisarConflitos(p('2027-01-05T08:00', '2027-01-05T12:00'), [r('x', '2027-01-05T09:00', '2027-01-05T12:00')], 'x');
+    expect(a).toEqual({ bloqueios: [], cortadas: [], limite: null, sugestao: null });
   });
 });

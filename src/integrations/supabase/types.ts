@@ -14,7 +14,7 @@ export type Database = {
           cliente_nome: string | null
           created_at: string
           created_by: string | null
-          fim: string
+          fim: string | null
           id: string
           inicio: string
           notas: string | null
@@ -30,7 +30,7 @@ export type Database = {
           cliente_nome?: string | null
           created_at?: string
           created_by?: string | null
-          fim: string
+          fim?: string | null
           id?: string
           inicio: string
           notas?: string | null
@@ -45,7 +45,7 @@ export type Database = {
           cliente_nome?: string | null
           created_at?: string
           created_by?: string | null
-          fim?: string
+          fim?: string | null
           id?: string
           inicio?: string
           notas?: string | null
@@ -2927,7 +2927,58 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      agenda_demos_v: {
+        Row: {
+          chassis: string
+          cliente_nome: string | null
+          created_at: string
+          created_by: string | null
+          fim: string | null
+          fim_efetivo: string | null
+          id: string
+          inicio: string
+          notas: string | null
+          responsavel_email: string | null
+          responsavel_nome: string
+          tipo: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          chassis?: string | null
+          cliente_nome?: string | null
+          created_at?: string | null
+          created_by?: string | null
+          fim?: string | null
+          fim_efetivo?: never
+          id?: string | null
+          inicio?: string | null
+          notas?: string | null
+          responsavel_email?: string | null
+          responsavel_nome?: string | null
+          tipo?: string | null
+          updated_at?: string | null
+          updated_by?: string | null
+        }
+        Update: {
+          chassis?: string | null
+          cliente_nome?: string | null
+          created_at?: string | null
+          created_by?: string | null
+          fim?: string | null
+          fim_efetivo?: never
+          id?: string | null
+          inicio?: string | null
+          notas?: string | null
+          responsavel_email?: string | null
+          responsavel_nome?: string | null
+          tipo?: string | null
+          updated_at?: string | null
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
       access_rank: { Args: { p_tab: string }; Returns: number }
