@@ -19,7 +19,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,6 +33,35 @@ jobs:
           VITE_BASE: /${{ github.event.repository.name }}/
       # HashRouter: um 404.html igual ao index evita 404 em ligações diretas.
       - run: cp dist/index.html dist/404.html
+      # App Android (widget do Diário): o APK fica no site, em app/caetano-m-pro.apk.
+      # Assinado com a chave dos secrets ANDROID_*; sem eles, o site publica-se na mesma, sem APK novo.
+      - id: chave
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/caetano-m-pro.jks"
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Sem o secret ANDROID_KEYSTORE_B64: o APK do widget não é gerado."
+          fi
+      - if: steps.chave.outputs.ok == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - if: steps.chave.outputs.ok == 'true'
+        continue-on-error: true
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/caetano-m-pro.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew assembleRelease --no-daemon -PversionCode=${{ github.run_number }}
+          cp app/build/outputs/apk/release/app-release.apk ../dist/app/caetano-m-pro.apk
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

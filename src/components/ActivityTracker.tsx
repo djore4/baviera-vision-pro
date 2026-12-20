@@ -6,12 +6,16 @@ import { registarAtividade } from '@/lib/atividade';
  * logs da administração. Não desenha nada. */
 const SESSAO_KEY = 'atividade:sessao';
 
+const WIDGET_DADOS = '/widget/dados';
+
 export function ActivityTracker() {
   const { pathname } = useLocation();
   const ultima = useRef<string | null>(null);
 
   useEffect(() => {
     if (ultima.current === pathname) return;   // StrictMode e re-renders
+    // O widget da app Android abre esta rota sozinho, de 30 em 30 min: não é atividade da pessoa.
+    if (pathname === WIDGET_DADOS) return;
     ultima.current = pathname;
     try {
       if (!sessionStorage.getItem(SESSAO_KEY)) {
