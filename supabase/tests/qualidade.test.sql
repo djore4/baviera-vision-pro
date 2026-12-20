@@ -8,11 +8,12 @@ delete from public.qualidade_acoes; delete from public.qualidade_auditorias;
 insert into public.app_roles (name, is_admin, permissions) values
   ('Qual Ver',    false, '{"qualidade": "view"}'),
   ('Qual Editar', false, '{"qualidade": "edit", "instalacoes": "edit"}'),
-  ('Sem Qual',    false, '{"funil": "view"}')
+  ('Sem Qual',    false, '{"funil": "view"}'),
+  ('Qualidade',   false, '{"funil": "view"}')
   on conflict (name) do update set permissions = excluded.permissions;
 insert into public.app_users (nome, email, perfil) values
   ('Só ver', 'qual_view@x.pt', 'Qual Ver'), ('Editor', 'qual_edit@x.pt', 'Qual Editar'),
-  ('Sem acesso', 'qual_none@x.pt', 'Sem Qual')
+  ('Sem acesso', 'qual_none@x.pt', 'Sem Qual'), ('Perfil Qualidade', 'qual_q@x.pt', 'Qualidade')
   on conflict (email) do update set perfil = excluded.perfil;
 
 -- ── Escrita e histórico ─────────────────────────────────────────────────────────
@@ -80,9 +81,35 @@ select t.back();
 commit;
 select t.check('histórico apagado com a ação', (select count(*) from public.qualidade_historico) = 0);
 
+-- ── Aviso de ações atrasadas (migração 20261227100000) ──────────────────────────
+delete from public.notifications where link = '/qualidade';
+insert into public.qualidade_acoes (titulo, prazo, estado) values
+  ('Atrasada', current_date - 2, 'aberta'), ('No prazo', current_date + 2, 'aberta'),
+  ('Fechada antiga', current_date - 5, 'fechada'), ('Sem prazo', null, 'em_curso');
+select t.check('atrasos: avisa só a ação ativa com prazo ultrapassado', public.qualidade_notificar_atrasos() = 1);
+select t.check('atrasos: marca a ação como avisada',
+  (select atraso_notificado_em is not null from public.qualidade_acoes where titulo = 'Atrasada'));
+select t.check('atrasos: vai para administradores e perfil Qualidade, não para os outros',
+  exists (select 1 from public.notifications where link = '/qualidade' and recipient_email = 'admin_role@x.pt')
+  and exists (select 1 from public.notifications where link = '/qualidade' and recipient_email = 'qual_q@x.pt')
+  and not exists (select 1 from public.notifications where link = '/qualidade' and recipient_email in ('qual_edit@x.pt', 'qual_view@x.pt', 'qual_none@x.pt')));
+select t.check('atrasos: só uma vez por ação',
+  public.qualidade_notificar_atrasos() = 0);
+update public.qualidade_acoes set prazo = current_date - 1 where titulo = 'Atrasada';
+select t.check('atrasos: prazo novo volta a avisar',
+  public.qualidade_notificar_atrasos() = 1);
+begin;
+select t.as_user('qual_edit@x.pt');
+select t.check('atrasos: utilizadores não correm o aviso',
+  t.sqlstate_of($q$ select public.qualidade_notificar_atrasos() $q$) = '42501');
+select t.back();
+commit;
+delete from public.notifications where link = '/qualidade';
+delete from public.qualidade_acoes;
+
 delete from public.instalacoes_ocorrencias where titulo = 'Q';
-delete from public.app_users where email in ('qual_view@x.pt', 'qual_edit@x.pt', 'qual_none@x.pt');
-delete from public.app_roles where name in ('Qual Ver', 'Qual Editar', 'Sem Qual');
+delete from public.app_users where email in ('qual_view@x.pt', 'qual_edit@x.pt', 'qual_none@x.pt', 'qual_q@x.pt');
+delete from public.app_roles where name in ('Qual Ver', 'Qual Editar', 'Sem Qual', 'Qualidade');
 
 do $$ declare f int := (select count(*) from t.results where not ok); begin
   raise notice 'qualidade: % falhas', f;
