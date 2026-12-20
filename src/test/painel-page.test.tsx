@@ -26,6 +26,10 @@ const createNotification = vi.fn(async () => ({}));
 const darBaixa = vi.fn(async () => {});
 const registarBizagi = vi.fn(async () => {});
 const registarEntrega = vi.fn(async () => {});
+const pedirAprovacao = vi.fn(async () => {});
+const decidirPedido = vi.fn(async () => {});
+const apagarParaMim = vi.fn(async () => {});
+let PEDIDOS: Array<Record<string, unknown>> = [];
 
 vi.mock('@/App', () => ({ useAuth: () => ({ session: { user: { email: 'ana@x.pt' } } }) }));
 vi.mock('@/contexts/DataContext', () => ({ useData: () => ({ data: { control: CONTROL }, refresh: async () => {} }) }));
@@ -47,12 +51,16 @@ vi.mock('@/lib/painel', async (orig) => ({
   darBaixa: (...a: unknown[]) => darBaixa(...(a as [])),
   registarBizagi: (...a: unknown[]) => registarBizagi(...(a as [])),
   registarEntrega: (...a: unknown[]) => registarEntrega(...(a as [])),
+  pedirAprovacao: (...a: unknown[]) => pedirAprovacao(...(a as [])),
+  decidirPedido: (...a: unknown[]) => decidirPedido(...(a as [])),
+  carregarPedidos: vi.fn(async () => PEDIDOS),
 }));
 vi.mock('@/lib/notifications', async (orig) => ({
   ...(await orig<typeof import('@/lib/notifications')>()),
   listNotifications: vi.fn(async () => NOTIFS),
   createNotification: (...a: unknown[]) => createNotification(...(a as [])),
   deleteNotification: vi.fn(async () => {}),
+  apagarParaMim: (...a: unknown[]) => apagarParaMim(...(a as [])),
 }));
 const criarLembrete = vi.fn(async () => {});
 let LEMBRETES: Array<Record<string, unknown>> = [];
@@ -81,6 +89,7 @@ const abrir = async (id: string) => {
 
 beforeEach(() => {
   openEditor.mockReset(); createNotification.mockClear(); darBaixa.mockClear(); registarBizagi.mockClear(); registarEntrega.mockClear();
+  pedirAprovacao.mockClear(); decidirPedido.mockClear(); apagarParaMim.mockClear(); PEDIDOS = [];
   ADMIN = false; NOTIFS = []; LEMBRETES = []; ROLE = null; USERS = []; SEGUROS = []; VENDIDAS = []; PARQUE = []; criarLembrete.mockClear();
   localStorage.clear();
   CONTROL = [
@@ -137,7 +146,10 @@ describe('Painel', () => {
     // Depois de enviar, pode dar baixa do aviso.
     fireEvent.click(link);
     fireEvent.click(await screen.findByRole('button', { name: /dar baixa do aviso/ }));
-    await waitFor(() => expect(darBaixa).toHaveBeenCalledWith(expect.objectContaining({ regra: 'parque-sem-matricula', motivo: 'pedido-enviado', email: 'ana@x.pt' })));
+    // Vendedor: não grava, envia o pedido ao administrador.
+    await waitFor(() => expect(pedirAprovacao).toHaveBeenCalledWith(
+      expect.objectContaining({ tipo: 'baixa', regra: 'parque-sem-matricula', motivo: 'pedido-enviado' }), expect.stringContaining('iX1')));
+    expect(darBaixa).not.toHaveBeenCalled();
   });
 
   it('BEV sem chassis: dar baixa da Lead CME aberta', async () => {
@@ -146,10 +158,13 @@ describe('Painel', () => {
     fireEvent.click(within(cartao).getByRole('button', { name: /iX3/ }));
     fireEvent.change(await screen.findByLabelText('Nota (opcional)'), { target: { value: 'Lead 123' } });
     fireEvent.click(screen.getByRole('button', { name: /Lead CME aberta — dar baixa/ }));
-    await waitFor(() => expect(darBaixa).toHaveBeenCalledWith(expect.objectContaining({ regra: 'bev-lead-cme', motivo: 'lead-aberta', nota: 'Lead 123' })));
+    await waitFor(() => expect(pedirAprovacao).toHaveBeenCalledWith(
+      expect.objectContaining({ tipo: 'baixa', regra: 'bev-lead-cme', motivo: 'lead-aberta', nota: 'Lead 123' }), expect.any(String)));
+    expect(darBaixa).not.toHaveBeenCalled();
   });
 
-  it('sem Bizagi: regista o número no próprio painel', async () => {
+  it('sem Bizagi: o administrador regista o número no próprio painel', async () => {
+    ADMIN = true;
     montar();
     const cartao = await abrir('sem-bizagi');
     fireEvent.click(within(cartao).getByRole('button', { name: /X7/ }));
@@ -234,7 +249,45 @@ describe('Painel', () => {
     expect(darBaixa).toHaveBeenCalledWith(expect.objectContaining({ regra: 'sem-bizagi', motivo: 'nao-aplicavel', nota: 'Negócio interno' }));
   });
 
-  it('mostra as mensagens da administração marcadas para o Painel e permite dispensá-las', async () => {
+  it('sem Bizagi: o vendedor pede e o aviso fica "por aprovar" até o administrador decidir', async () => {
+    const { unmount } = montar();
+    let cartao = await abrir('sem-bizagi');
+    fireEvent.click(within(cartao).getByRole('button', { name: /X7/ }));
+    fireEvent.change(await screen.findByLabelText('Nº Bizagi'), { target: { value: 'BZ-77' } });
+    fireEvent.click(screen.getByRole('button', { name: /Guardar nº Bizagi/ }));
+    const id = CONTROL.find(r => r.model === 'X7')!.id;
+    await waitFor(() => expect(pedirAprovacao).toHaveBeenCalledWith(
+      expect.objectContaining({ tipo: 'biz', regra: 'sem-bizagi', chave: id, biz: 'BZ-77' }), expect.any(String)));
+    expect(registarBizagi).not.toHaveBeenCalled();
+    unmount();
+
+    // Com o pedido pendente: o aviso mostra "por aprovar" e as ações ficam bloqueadas.
+    PEDIDOS = [{ id: 7, tipo: 'biz', regra: 'sem-bizagi', chave: id, dados: { biz: 'BZ-77' }, descricao: 'X7 · Cliente',
+      estado: 'pendente', created_by: 'ana@x.pt', created_by_nome: 'Ana', created_at: hoje.toISOString() }];
+    montar();
+    expect(await screen.findByTestId('painel-pedidos')).toHaveTextContent('Os meus pedidos por aprovar');
+    cartao = await abrir('sem-bizagi');
+    expect(cartao).toHaveTextContent('por aprovar');
+    fireEvent.click(within(cartao).getByRole('button', { name: /X7/ }));
+    expect(await screen.findByTestId('acao-pendente')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Guardar nº Bizagi/ })).toBeDisabled();
+  });
+
+  it('administrador: aprova ou rejeita os pedidos dos vendedores', async () => {
+    ADMIN = true;
+    PEDIDOS = [{ id: 9, tipo: 'baixa', regra: 'bev-lead-cme', chave: 'x', dados: { motivo: 'lead-aberta', nota: 'Lead 1' }, descricao: 'iX3 · Luís',
+      estado: 'pendente', created_by: 'rui@x.pt', created_by_nome: 'Rui', created_at: hoje.toISOString() }];
+    montar();
+    const card = await screen.findByTestId('painel-pedidos');
+    expect(card).toHaveTextContent('Pedidos por aprovar');
+    expect(card).toHaveTextContent('Dar baixa (Lead CME aberta)');
+    expect(card).toHaveTextContent('Rui');
+    fireEvent.change(within(card).getByLabelText('Nota para o vendedor'), { target: { value: 'ok' } });
+    fireEvent.click(within(card).getByRole('button', { name: /Aprovar/ }));
+    await waitFor(() => expect(decidirPedido).toHaveBeenCalledWith(9, true, 'ok'));
+  });
+
+  it('mostra as mensagens da administração marcadas para o Painel e cada um apaga-as só para si', async () => {
     NOTIFS = [
       { id: 'm1', title: 'Reunião às 15h', body: 'Sala 2', audience: 'all', created_by: null, created_by_nome: 'Direção', created_at: hoje.toISOString(), painel: true },
       { id: 'm2', title: 'Só no sino', body: null, audience: 'all', created_by: null, created_by_nome: null, created_at: hoje.toISOString(), painel: false },
@@ -243,7 +296,8 @@ describe('Painel', () => {
     const msgs = await screen.findByTestId('painel-mensagens');
     expect(msgs).toHaveTextContent('Reunião às 15h');
     expect(screen.queryByText('Só no sino')).not.toBeInTheDocument();
-    fireEvent.click(within(msgs).getByLabelText('Dispensar mensagem'));
+    fireEvent.click(within(msgs).getByLabelText('Apagar mensagem'));
+    await waitFor(() => expect(apagarParaMim).toHaveBeenCalledWith('m1', 'ana@x.pt'));
     await waitFor(() => expect(screen.queryByText('Reunião às 15h')).not.toBeInTheDocument());
   });
 

@@ -7,13 +7,15 @@ import { AcaoSheet } from '@/components/painel/AcaoSheet';
 import { BaixasRecentes } from '@/components/painel/BaixasRecentes';
 import { LembreteBotao } from '@/components/painel/LembreteBotao';
 import { LimparPendentes } from '@/components/painel/LimparPendentes';
+import { PedidosAprovacao } from '@/components/painel/PedidosAprovacao';
 import { ResumoGrafico } from '@/components/painel/ResumoGrafico';
 import { saudacao, useDiario } from '@/hooks/useDiario';
-import { DESTINO, ROTULO_CURTO, type AlertaItem, type RegraId } from '@/lib/painel';
+import { chaveBaixa, DESTINO, ROTULO_CURTO, type AlertaItem, type RegraId } from '@/lib/painel';
 
 /* ── Painel ──────────────────────────────────────────────────────────────────
  * Ecrã de abertura: resume o dia, mostra as mensagens da administração, as
  * pendências/alertas por regra (ver lib/painel); "+ Lembrete" agenda lembretes pessoais.
+ * As alterações de quem não é administrador seguem como pedidos de aprovação (PedidosAprovacao).
  * Mostra a equipa toda ou só os negócios de um comercial ("Os meus"); os avisos de
  * Demos/Stock (preço, prémios) não têm dono e aparecem sempre.
  * Os dados vêm de useDiario (partilhado com o widget de smartphone).
@@ -24,7 +26,7 @@ export default function PainelPage() {
   const {
     email, nome, nomeSaudacao, isAdmin, canView, podeAbrirRegistos, hoje, carregar, recarregarTudo,
     resps, eu, escopoAtual, setEscopo, mostrarResp, genius, reportaA, grupos, mensagens, baixas,
-    dispensadas, dispensar, removerNotificacao,
+    apagarMensagem, removerNotificacao, pendentesAprovacao, pedidos,
   } = d;
   const { urgentes, acionaveis, avisos, temPendencias } = d.contagens;
   const { openEditor } = useRecordEditor();
@@ -110,10 +112,15 @@ export default function PainelPage() {
 
       {/* Em desktop, duas colunas que encaixam umas nas outras (alturas diferentes, sem buracos). */}
       <div className="gap-3 lg:columns-2 [&>*]:mb-3 [&>*]:break-inside-avoid" data-testid="painel-colunas">
+      {/* Pedidos de aprovação: o administrador decide; os outros veem os seus à espera */}
+      <div className="empty:hidden">
+        <PedidosAprovacao pedidos={pedidos} isAdmin={isAdmin} onMudou={recarregarTudo} />
+      </div>
+
       {/* Mensagens da administração */}
       <div className="empty:hidden">
-        <MensagensLista mensagens={mensagens} isAdmin={isAdmin} dispensadas={dispensadas}
-          onDispensar={dispensar} onApagada={removerNotificacao} />
+        <MensagensLista mensagens={mensagens} isAdmin={isAdmin}
+          onApagarParaMim={apagarMensagem} onApagada={removerNotificacao} />
       </div>
 
 
@@ -121,7 +128,7 @@ export default function PainelPage() {
       {comItens.map(g => {
             const d = DESTINO[g.regra.id];
             return (
-              <AlertaCard key={g.regra.id} grupo={g} mostrarResp={mostrarResp}
+              <AlertaCard key={g.regra.id} grupo={g} mostrarResp={mostrarResp} pendentes={pendentesAprovacao}
                 onAbrir={setAcao}
                 onLimpar={isAdmin && g.regra.id !== 'seguro-pendente' ? () => setLimpar(g.regra.id) : undefined}
                 destino={canView(d.tab) ? { path: d.path, label: d.label } : null} />
@@ -137,9 +144,10 @@ export default function PainelPage() {
       )}
       </div>
 
-      <BaixasRecentes baixas={baixas} email={email} isAdmin={isAdmin} onMudou={carregar} />
+      <BaixasRecentes baixas={baixas} email={email} isAdmin={isAdmin} pendentes={pendentesAprovacao} onMudou={carregar} />
 
-      <AcaoSheet item={acao} email={email} podeEditor={podeAbrirRegistos} isAdmin={isAdmin} onAbrirFicha={openEditor}
+      <AcaoSheet item={acao} email={email} podeEditor={podeAbrirRegistos} isAdmin={isAdmin}
+        pendente={!!acao?.registo && pendentesAprovacao.has(chaveBaixa(acao.regra, acao.registo.id))} onAbrirFicha={openEditor}
         onClose={() => setAcao(null)} onFeito={recarregarTudo} />
 
       {isAdmin && (

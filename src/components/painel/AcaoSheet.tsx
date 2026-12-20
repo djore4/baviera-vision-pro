@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { CheckCircle2, Copy, ExternalLink, Loader2, Mail } from 'lucide-react';
+import { CheckCircle2, Clock, Copy, ExternalLink, Loader2, Mail } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -9,13 +9,15 @@ import { cn } from '@/lib/utils';
 import { toLocalIsoDay } from '@/lib/utils';
 import { buildMatriculaMailto, buildMatriculaRequest } from '@/lib/matricula';
 import {
-  darBaixa, reagendarEntrega, registarBizagi, registarEntrega, REGRAS, type AlertaItem,
+  darBaixa, pedirAprovacao, reagendarEntrega, registarBizagi, registarEntrega, REGRAS, type AcaoPedido, type AlertaItem,
 } from '@/lib/painel';
 import { DiasChip, REGRA_ICONS, SEV_STYLE } from '@/components/painel/AlertaCard';
 
 /* Ações do vendedor sobre um aviso, ao alcance de quem não edita Dados/Database:
  * cada regra oferece o passo seguinte (pedir a matrícula, registar o Bizagi, dar baixa da
- * Lead CME…). Tudo o que grava passa por funções da base de dados com validação própria. */
+ * Lead CME…). Tudo o que grava passa por funções da base de dados com validação própria.
+ * Só o administrador grava diretamente: o que os outros fazem segue como pedido de aprovação
+ * (painel_pedir) e só entra em vigor quando o administrador o aprova. */
 
 interface Props {
   item: AlertaItem | null;
@@ -24,6 +26,8 @@ interface Props {
   podeEditor: boolean;
   /** Administrador: pode dar baixa sem registar a entrega (p. ex. negócio só faturado, entregue por outra concessão). */
   isAdmin?: boolean;
+  /** Já há um pedido deste aviso à espera do administrador. */
+  pendente?: boolean;
   onAbrirFicha: (recordId: string) => void;
   onClose: () => void;
   /** Depois de gravar: recarregar dados e baixas. */
@@ -40,12 +44,12 @@ export function proximosMeses(hoje: Date = new Date(), n = 7): { valor: string; 
   });
 }
 
-export function AcaoSheet({ item, email, podeEditor, isAdmin, onAbrirFicha, onClose, onFeito }: Props) {
+export function AcaoSheet({ item, email, podeEditor, isAdmin, pendente, onAbrirFicha, onClose, onFeito }: Props) {
   return (
     <Sheet open={!!item} onOpenChange={o => { if (!o) onClose(); }}>
       <SheetContent className="w-full overflow-y-auto sm:max-w-md">
         {item?.registo && (
-          <Corpo key={item.id} item={item} email={email} podeEditor={podeEditor} isAdmin={isAdmin}
+          <Corpo key={item.id} item={item} email={email} podeEditor={podeEditor} isAdmin={isAdmin} pendente={pendente}
             onAbrirFicha={onAbrirFicha} onClose={onClose} onFeito={onFeito} />
         )}
       </SheetContent>
@@ -58,7 +62,7 @@ function Linha({ k, v }: { k: string; v: string }) {
   return <div className="flex justify-between gap-3 py-1 text-sm"><dt className="text-muted-foreground">{k}</dt><dd className="text-right font-medium">{v}</dd></div>;
 }
 
-function Corpo({ item, email, podeEditor, isAdmin, onAbrirFicha, onClose, onFeito }: Omit<Props, 'item'> & { item: AlertaItem }) {
+function Corpo({ item, email, podeEditor, isAdmin, pendente, onAbrirFicha, onClose, onFeito }: Omit<Props, 'item'> & { item: AlertaItem }) {
   const r = item.registo!;
   const regra = REGRAS[item.regra];
   const Icon = REGRA_ICONS[item.regra];
@@ -81,8 +85,15 @@ function Corpo({ item, email, podeEditor, isAdmin, onAbrirFicha, onClose, onFeit
     catch (e) { toast.error((e as Error).message); }
     finally { if (vivo.current) setBusy(false); }
   };
-  const baixa = (motivo: string, ok: string) => correr(
-    () => darBaixa({ regra: item.regra, recordId: r.id!, motivo, nota, descricao: `${item.titulo} · ${item.detalhe}`, email: email ?? '' }), ok);
+  const descricao = `${item.titulo} · ${item.detalhe}`;
+  const bloqueado = busy || !!pendente;
+  /** O administrador grava já; os outros enviam o pedido para aprovação. */
+  const executar = (direto: () => Promise<void>, pedido: AcaoPedido, ok: string) => (isAdmin
+    ? correr(direto, ok)
+    : correr(() => pedirAprovacao(pedido, descricao), 'Pedido enviado ao administrador. Entra em vigor quando for aprovado.'));
+  const baixa = (motivo: string, ok: string) => executar(
+    () => darBaixa({ regra: item.regra, recordId: r.id!, motivo, nota, descricao, email: email ?? '' }),
+    { tipo: 'baixa', regra: item.regra, chave: r.id!, motivo, nota }, ok);
 
   const campos = { cliente: r.cliente, enc: r.enc, chas: r.chas, biz: r.biz, fin: r.fin, ret: r.ret };
   const copiar = async () => {
@@ -99,7 +110,7 @@ function Corpo({ item, email, podeEditor, isAdmin, onAbrirFicha, onClose, onFeit
       {enviado && (
         <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm">
           <p className="text-muted-foreground">O aviso mantém-se até chegar a confirmação "matrícula pedida". Já enviaste o pedido?</p>
-          <Button size="sm" className="mt-2 gap-1.5" disabled={busy} onClick={() => baixa('pedido-enviado', 'Pedido registado; aviso removido.')}>
+          <Button size="sm" className="mt-2 gap-1.5" disabled={bloqueado} onClick={() => baixa('pedido-enviado', 'Pedido registado; aviso removido.')}>
             <CheckCircle2 className="h-3.5 w-3.5" /> Sim, dar baixa do aviso
           </Button>
         </div>
@@ -126,6 +137,14 @@ function Corpo({ item, email, podeEditor, isAdmin, onAbrirFicha, onClose, onFeit
       </SheetHeader>
 
       <p className="mt-3 rounded-lg bg-muted/60 p-3 text-sm text-muted-foreground">{regra.acao}</p>
+      {pendente ? (
+        <p className="mt-2 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm" data-testid="acao-pendente">
+          <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          Há um pedido deste aviso à espera de aprovação do administrador.
+        </p>
+      ) : !isAdmin && (
+        <p className="mt-2 text-[11px] text-muted-foreground">As alterações seguem para aprovação do administrador e só entram em vigor depois de aprovadas.</p>
+      )}
 
       <dl className="mt-3 divide-y divide-border/60">
         <Linha k="Cliente" v={r.cliente} />
@@ -148,8 +167,8 @@ function Corpo({ item, email, podeEditor, isAdmin, onAbrirFicha, onClose, onFeit
             <label className="block text-xs text-muted-foreground">Data do certificado de entrega
               <Input type="date" value={data} max={toLocalIsoDay(new Date())} onChange={e => setData(e.target.value)} className="mt-1" />
             </label>
-            <Button className="w-full gap-2" disabled={busy || !data}
-              onClick={() => correr(() => registarEntrega(r.id!, data), 'Entrega registada.')}>
+            <Button className="w-full gap-2" disabled={bloqueado || !data}
+              onClick={() => executar(() => registarEntrega(r.id!, data), { tipo: 'entrega', regra: item.regra, chave: r.id!, data }, 'Entrega registada.')}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Registar entrega (certificado emitido)
             </Button>
             <p className="text-[11px] text-muted-foreground">Passa o negócio a Retail com esta data.</p>
@@ -159,7 +178,7 @@ function Corpo({ item, email, podeEditor, isAdmin, onAbrirFicha, onClose, onFeit
                   Não é Retail nosso (p. ex. só fatura e o certificado de entrega conta para outra concessão)? Tira o aviso sem registar data: o negócio fica como está.
                 </p>
                 {notaCampo}
-                <Button variant="outline" className="w-full" disabled={busy}
+                <Button variant="outline" className="w-full" disabled={bloqueado}
                   onClick={() => baixa('so-fatura', 'Aviso removido: só fatura, sem entrega nossa.')}>
                   Só fatura — prosseguir sem data
                 </Button>
@@ -170,8 +189,8 @@ function Corpo({ item, email, podeEditor, isAdmin, onAbrirFicha, onClose, onFeit
 
         {item.regra === 'entrega-atrasada' && (
           <div className="space-y-2">
-            <Button className="w-full gap-2" disabled={busy || !r.mat.trim()}
-              onClick={() => correr(() => registarEntrega(r.id!, data), 'Entrega registada.')}
+            <Button className="w-full gap-2" disabled={bloqueado || !r.mat.trim()}
+              onClick={() => executar(() => registarEntrega(r.id!, data), { tipo: 'entrega', regra: item.regra, chave: r.id!, data }, 'Entrega registada.')}
               title={r.mat.trim() ? undefined : 'Só é possível registar a entrega de viaturas já matriculadas'}>
               <CheckCircle2 className="h-4 w-4" /> Já foi entregue (hoje)
             </Button>
@@ -181,16 +200,16 @@ function Corpo({ item, email, podeEditor, isAdmin, onAbrirFicha, onClose, onFeit
                 {proximosMeses().map(m => <option key={m.valor} value={m.valor}>{m.rotulo}</option>)}
               </select>
             </label>
-            <Button variant="outline" className="w-full" disabled={busy}
-              onClick={() => correr(() => reagendarEntrega(r.id!, mes), 'Entrega reagendada.')}>Reagendar entrega</Button>
+            <Button variant="outline" className="w-full" disabled={bloqueado}
+              onClick={() => executar(() => reagendarEntrega(r.id!, mes), { tipo: 'reagendar', regra: item.regra, chave: r.id!, mes }, 'Entrega reagendada.')}>Reagendar entrega</Button>
           </div>
         )}
 
         {item.regra === 'sem-bizagi' && (
           <div className="space-y-2">
             <Input value={biz} onChange={e => setBiz(e.target.value)} placeholder="Nº Bizagi" maxLength={40} aria-label="Nº Bizagi" />
-            <Button className="w-full gap-2" disabled={busy || !biz.trim()}
-              onClick={() => correr(() => registarBizagi(r.id!, biz), 'Bizagi registado.')}>
+            <Button className="w-full gap-2" disabled={bloqueado || !biz.trim()}
+              onClick={() => executar(() => registarBizagi(r.id!, biz), { tipo: 'biz', regra: item.regra, chave: r.id!, biz }, 'Bizagi registado.')}>
               <CheckCircle2 className="h-4 w-4" /> Guardar nº Bizagi
             </Button>
           </div>
@@ -200,10 +219,10 @@ function Corpo({ item, email, podeEditor, isAdmin, onAbrirFicha, onClose, onFeit
           <div className="space-y-2">
             <p className="text-sm text-muted-foreground">Abre a Lead CME para este cliente na plataforma BMW e regista a data de abertura no tab Leads CME (o aviso sai sozinho). Se preferires, dá baixa aqui.</p>
             {notaCampo}
-            <Button className="w-full gap-2" disabled={busy} onClick={() => baixa('lead-aberta', 'Baixa registada: Lead CME aberta.')}>
+            <Button className="w-full gap-2" disabled={bloqueado} onClick={() => baixa('lead-aberta', 'Baixa registada: Lead CME aberta.')}>
               <CheckCircle2 className="h-4 w-4" /> Lead CME aberta — dar baixa
             </Button>
-            <Button variant="outline" className="w-full" disabled={busy} onClick={() => baixa('nao-aplicavel', 'Aviso removido (não aplicável).')}>
+            <Button variant="outline" className="w-full" disabled={bloqueado} onClick={() => baixa('nao-aplicavel', 'Aviso removido (não aplicável).')}>
               Não aplicável (p. ex. chassis a caminho)
             </Button>
           </div>
@@ -213,17 +232,17 @@ function Corpo({ item, email, podeEditor, isAdmin, onAbrirFicha, onClose, onFeit
           <div className="space-y-2">
             <p className="text-sm text-muted-foreground">Propõe ao cliente um contrato de financiamento BMW e regista o resultado.</p>
             {notaCampo}
-            <Button className="w-full gap-2" disabled={busy} onClick={() => baixa('proposta-feita', 'Registado: proposta de financiamento feita.')}>
+            <Button className="w-full gap-2" disabled={bloqueado} onClick={() => baixa('proposta-feita', 'Registado: proposta de financiamento feita.')}>
               <CheckCircle2 className="h-4 w-4" /> Proposta feita — dar baixa
             </Button>
-            <Button variant="outline" className="w-full" disabled={busy} onClick={() => baixa('nao-pretende', 'Registado: cliente não pretende financiamento.')}>
+            <Button variant="outline" className="w-full" disabled={bloqueado} onClick={() => baixa('nao-pretende', 'Registado: cliente não pretende financiamento.')}>
               Cliente não pretende
             </Button>
           </div>
         )}
 
         {item.regra === 'entrega-fim-mes' && (
-          <Button variant="ghost" size="sm" className="w-full" disabled={busy} onClick={() => baixa('ja-tratado', 'Aviso removido.')}>
+          <Button variant="ghost" size="sm" className="w-full" disabled={bloqueado} onClick={() => baixa('ja-tratado', 'Aviso removido.')}>
             Já está tratado fora da app — dar baixa
           </Button>
         )}

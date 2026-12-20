@@ -76,16 +76,39 @@ export interface NewNotification {
   expira_em?: string | null;
 }
 
-/** Notificações dos últimos `sinceDays` dias (mais recentes primeiro). */
-export async function listNotifications(sinceDays = 60): Promise<Notification[]> {
-  const since = new Date(Date.now() - sinceDays * 24 * 60 * 60 * 1000).toISOString();
+/** Máximo de notificações carregadas de uma vez (as mais recentes). */
+const LIMITE = 500;
+
+/**
+ * Notificações de quem está autenticado, mais recentes primeiro. Não há prazo: uma notificação
+ * só sai da lista quando a pessoa a apaga (notification_apagadas) ou o administrador a apaga para todos.
+ */
+export async function listNotifications(email?: string | null): Promise<Notification[]> {
+  const [res, apagadas] = await Promise.all([
+    supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(LIMITE),
+    email ? listApagadas(email) : Promise.resolve(new Set<string>()),
+  ]);
+  if (res.error) throw res.error;
+  return ((res.data ?? []) as Notification[]).filter(n => !apagadas.has(n.id));
+}
+
+/** Ids das notificações que este utilizador apagou (só para si). Vazio se a tabela não existir. */
+export async function listApagadas(email: string): Promise<Set<string>> {
   const { data, error } = await supabase
-    .from('notifications')
-    .select('*')
-    .gte('created_at', since)
-    .order('created_at', { ascending: false });
-  if (error) throw error;
-  return (data ?? []) as Notification[];
+    .from('notification_apagadas' as never)
+    .select('notification_id')
+    .eq('user_email', email.toLowerCase());
+  if (error) return new Set();
+  return new Set(((data ?? []) as { notification_id: string }[]).map(r => r.notification_id));
+}
+
+/** Apaga a notificação só para este utilizador (os outros continuam a vê-la). */
+export async function apagarParaMim(id: string, email: string): Promise<void> {
+  const { error } = await supabase
+    .from('notification_apagadas' as never)
+    .upsert({ notification_id: id, user_email: email.toLowerCase() } as never, { onConflict: 'notification_id,user_email' });
+  if (error) throw new Error(error.code === '42P01' || error.code === 'PGRST205'
+    ? 'Falta aplicar a migração das notificações na base de dados.' : error.message);
 }
 
 /** Ids das notificações já lidas por este utilizador. */
@@ -124,6 +147,7 @@ export async function createNotification(input: NewNotification): Promise<Notifi
   return res.data as Notification;
 }
 
+/** Apaga a notificação para todos (administrador). */
 export async function deleteNotification(id: string): Promise<void> {
   const { error } = await supabase.from('notifications').delete().eq('id', id);
   if (error) throw error;

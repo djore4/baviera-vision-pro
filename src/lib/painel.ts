@@ -627,6 +627,91 @@ export const registarBizagi = (id: string, biz: string) => rpc('painel_registar_
 export const registarEntrega = (id: string, dataIso: string) => rpc('painel_registar_entrega', { p_id: id, p_data: dataIso });
 export const reagendarEntrega = (id: string, mes: string) => rpc('painel_reagendar', { p_id: id, p_mes: mes });
 
+/* ── Pedidos de aprovação (vendedor → administrador) ───────────────────────── */
+
+/** O que um vendedor pede no Diário. Só entra em vigor quando o administrador aprova. */
+export type AcaoPedido =
+  | { tipo: 'baixa'; regra: string; chave: string; motivo: string; nota?: string }
+  | { tipo: 'repor'; regra: string; chave: string; baixaId: number }
+  | { tipo: 'biz'; regra: string; chave: string; biz: string }
+  | { tipo: 'entrega'; regra: string; chave: string; data: string }
+  | { tipo: 'reagendar'; regra: string; chave: string; mes: string };
+
+export interface PedidoPainel {
+  id: number;
+  tipo: AcaoPedido['tipo'];
+  regra: string;
+  chave: string;
+  dados: { motivo?: string; nota?: string | null; biz?: string; data?: string; mes?: string; baixa_id?: number };
+  descricao: string | null;
+  estado: 'pendente' | 'aprovado' | 'rejeitado';
+  created_by: string;
+  created_by_nome: string | null;
+  created_at: string;
+}
+
+const MSG_PEDIDO: Record<string, string> = {
+  pedido_pendente: 'Já há um pedido à espera de aprovação para este aviso.',
+  pedido_invalido: 'Pedido inválido.',
+  pedido_decidido: 'Este pedido já foi decidido. Atualiza a página.',
+  so_admin: 'Só o administrador pode fazer esta alteração.',
+};
+
+async function rpcPedido(fn: string, args: Record<string, unknown>): Promise<void> {
+  const { error } = await supabase.rpc(fn as never, args as never);
+  if (!error) return;
+  if (funcaoEmFalta(error) || tabelaEmFalta(error)) throw new Error(MIGRACAO);
+  const todas = { ...MSG_RPC, ...MSG_PEDIDO };
+  const chave = Object.keys(todas).find(k => error.message.includes(k));
+  throw new Error(chave ? todas[chave] : error.message);
+}
+
+/** Envia o pedido à administração (chega-lhe como notificação). */
+export function pedirAprovacao(acao: AcaoPedido, descricao?: string): Promise<void> {
+  const { tipo, regra, chave } = acao;
+  const dados =
+    acao.tipo === 'baixa' ? { motivo: acao.motivo, nota: acao.nota?.trim() || null }
+    : acao.tipo === 'repor' ? { baixa_id: acao.baixaId }
+    : acao.tipo === 'biz' ? { biz: acao.biz.trim() }
+    : acao.tipo === 'entrega' ? { data: acao.data }
+    : { mes: acao.mes };
+  return rpcPedido('painel_pedir', { p_tipo: tipo, p_regra: regra, p_chave: chave, p_dados: dados, p_descricao: descricao ?? null });
+}
+
+/** Pedidos pendentes (o administrador vê todos; cada um, os seus). Vazio se a tabela não existir. */
+export async function carregarPedidos(): Promise<PedidoPainel[]> {
+  const { data, error } = await supabase.from('painel_pedidos' as never).select('*')
+    .eq('estado', 'pendente').order('created_at', { ascending: true });
+  if (error) {
+    if (tabelaEmFalta(error)) return [];
+    throw new Error(error.message);
+  }
+  return (data ?? []) as unknown as PedidoPainel[];
+}
+
+/** Administrador: aprova (a alteração entra em vigor) ou rejeita; quem pediu é notificado. */
+export const decidirPedido = (id: number, aprovar: boolean, nota?: string) =>
+  rpcPedido('painel_decidir', { p_id: id, p_aprovar: aprovar, p_nota: nota?.trim() || null });
+
+const MOTIVO_TXT: Record<string, string> = {
+  'lead-aberta': 'Lead CME aberta', 'nao-aplicavel': 'não aplicável', 'pedido-enviado': 'pedido de matrícula enviado',
+  'proposta-feita': 'proposta de financiamento feita', 'nao-pretende': 'cliente não pretende financiamento',
+  'ja-tratado': 'já tratado fora da app', 'so-fatura': 'só fatura',
+};
+
+/** "Dar baixa (Lead CME aberta)", "Registar Bizagi BZ-1"… */
+export function textoPedido(p: Pick<PedidoPainel, 'tipo' | 'dados'>): string {
+  const d = p.dados ?? {};
+  switch (p.tipo) {
+    case 'baixa': return `Dar baixa (${MOTIVO_TXT[d.motivo ?? ''] ?? d.motivo ?? ''})`;
+    case 'repor': return 'Repor o aviso';
+    case 'biz': return `Registar Bizagi ${d.biz ?? ''}`;
+    case 'entrega': return `Registar entrega a ${d.data ? new Date(`${d.data}T12:00:00`).toLocaleDateString('pt-PT') : ''}`;
+    case 'reagendar': return `Reagendar entrega para ${d.mes ?? ''}`;
+    default: return p.tipo;
+  }
+}
+
 /* ── Dados: comissões/animações das demos ──────────────────────────────────── */
 
 /** As comissões/animações adicionais das demos (demos_premios) com a viatura. Sem as colunas de datas

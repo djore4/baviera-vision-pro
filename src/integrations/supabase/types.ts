@@ -1943,6 +1943,33 @@ export type Database = {
           }
         ]
       }
+      notification_apagadas: {
+        Row: {
+          created_at: string
+          notification_id: string
+          user_email: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          notification_id: string
+          user_email: string
+        }
+        Update: {
+          created_at?: string
+          notification_id?: string
+          user_email?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notification_apagadas_notification_id_fkey"
+            columns: ["notification_id"]
+            isOneToOne: false
+            referencedRelation: "notifications"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       notification_reads: {
         Row: {
           notification_id: string
@@ -2143,6 +2170,55 @@ export type Database = {
           tipo?: string
           valor_antes?: number | null
           valor_depois?: number | null
+        }
+        Relationships: []
+      }
+      painel_pedidos: {
+        Row: {
+          chave: string
+          created_at: string
+          created_by: string
+          created_by_nome: string | null
+          dados: NonNullable<Json>
+          decidido_em: string | null
+          decidido_por: string | null
+          descricao: string | null
+          estado: string
+          id: number
+          nota_decisao: string | null
+          regra: string
+          tipo: string
+        }
+        ComputedFields: never
+        Insert: {
+          chave: string
+          created_at?: string
+          created_by: string
+          created_by_nome?: string | null
+          dados?: NonNullable<Json>
+          decidido_em?: string | null
+          decidido_por?: string | null
+          descricao?: string | null
+          estado?: string
+          id?: never
+          nota_decisao?: string | null
+          regra: string
+          tipo: string
+        }
+        Update: {
+          chave?: string
+          created_at?: string
+          created_by?: string
+          created_by_nome?: string | null
+          dados?: NonNullable<Json>
+          decidido_em?: string | null
+          decidido_por?: string | null
+          descricao?: string | null
+          estado?: string
+          id?: never
+          nota_decisao?: string | null
+          regra?: string
+          tipo?: string
         }
         Relationships: []
       }
@@ -3170,6 +3246,21 @@ export type Database = {
       }
       minhas_iniciais: { Args: Record<PropertyKey, never>; Returns: string[] }
       my_access_exceptions: { Args: Record<PropertyKey, never>; Returns: Json }
+      painel_decidir: {
+        Args: { p_aprovar: boolean; p_id: number; p_nota?: string }
+        Returns: undefined
+      }
+      painel_pedido_texto: { Args: { p_dados: Json; p_tipo: string }; Returns: string }
+      painel_pedir: {
+        Args: {
+          p_chave: string
+          p_dados?: Json
+          p_descricao?: string
+          p_regra: string
+          p_tipo: string
+        }
+        Returns: number
+      }
       painel_pvp_desc: { Args: { j: Json }; Returns: number }
       painel_reagendar: { Args: { p_id: string; p_mes: string }; Returns: undefined }
       painel_registar_biz: { Args: { p_biz: string; p_id: string }; Returns: undefined }

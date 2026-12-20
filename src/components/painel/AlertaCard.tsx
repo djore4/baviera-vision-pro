@@ -5,7 +5,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { AlertaGrupo, AlertaItem, RegraId, Severidade } from '@/lib/painel';
+import { chaveBaixa, type AlertaGrupo, type AlertaItem, type RegraId, type Severidade } from '@/lib/painel';
 
 export const REGRA_ICONS: Record<RegraId, LucideIcon> = {
   'parque-sem-matricula': ParkingSquare,
@@ -57,9 +57,11 @@ interface Props {
   mostrarResp: boolean;
   /** Só para o administrador: abre a limpeza em lote dos pendentes deste cartão. */
   onLimpar?: () => void;
+  /** Avisos com um pedido à espera do administrador (`${regra}:${id do registo}`). */
+  pendentes?: Set<string>;
 }
 
-export function AlertaCard({ grupo, onAbrir, destino, mostrarResp, onLimpar }: Props) {
+export function AlertaCard({ grupo, onAbrir, destino, mostrarResp, onLimpar, pendentes }: Props) {
   const { regra, itens, urgentes } = grupo;
   const [todos, setTodos] = useState(false);
   const Icon = REGRA_ICONS[regra.id];
@@ -97,6 +99,10 @@ export function AlertaCard({ grupo, onAbrir, destino, mostrarResp, onLimpar }: P
               {item.nota && <span className="shrink-0 text-xs font-semibold tabular-nums text-muted-foreground">{item.nota}</span>}
               {mostrarResp && item.resp && (
                 <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">{item.resp}</span>
+              )}
+              {pendentes?.has(chaveBaixa(item.regra, item.registo?.id ?? item.chave)) && (
+                <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400"
+                  title="Pedido à espera de aprovação do administrador">por aprovar</span>
               )}
               <DiasChip item={item} />
               {interativo && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />}

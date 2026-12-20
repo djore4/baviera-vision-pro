@@ -13,7 +13,7 @@ import { TABS } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
-  listNotifications, listReadIds, markRead, createNotification, deleteNotification,
+  listNotifications, listReadIds, markRead, createNotification, apagarParaMim,
   isNotificationVisible, notificationTarget, ADMIN_AUDIENCE,
   type Notification,
 } from '@/lib/notifications';
@@ -28,6 +28,7 @@ import { nomeCurto } from '@/lib/nome';
  * quem está autenticado: as gerais (audience 'all') e as de uma área específica
  * — estas só a quem tem acesso a essa área (gating por permissões). O admin pode
  * enviar uma mensagem (geral ou dirigida a uma área). Aviso do browser opcional.
+ * Uma notificação só sai da lista quando quem a recebe a apaga (cada um apaga as suas).
  * ──────────────────────────────────────────────────────────────────────────── */
 
 // Atualiza a cada 2 minutos e sempre que a janela ganha foco (os avisos automáticos,
@@ -130,7 +131,7 @@ export function NotificationBell() {
   const load = useCallback(async () => {
     if (!email) return;
     try {
-      const [list, reads] = await Promise.all([listNotifications(), listReadIds(email)]);
+      const [list, reads] = await Promise.all([listNotifications(email), listReadIds(email)]);
       setItems(list);
       setReadIds(reads);
       const vis = list.filter(n => isNotificationVisible(n, email, canView));
@@ -217,9 +218,11 @@ export function NotificationBell() {
     }
   };
 
+  // Apagar tira a notificação só da lista de quem a apaga; até lá fica sempre no sino.
   const remove = async (id: string) => {
+    if (!email) return;
     try {
-      await deleteNotification(id);
+      await apagarParaMim(id, email);
       setItems(prev => prev.filter(n => n.id !== id));
     } catch (e) {
       toast.error((e as Error).message);
@@ -470,11 +473,10 @@ export function NotificationBell() {
                           {target && <span className="text-primary font-medium">Abrir ›</span>}
                         </div>
                       </div>
-                      {isAdmin && (
-                        <button onClick={(e) => { e.stopPropagation(); remove(n.id); }} title="Eliminar" className="text-muted-foreground hover:text-destructive flex-shrink-0">
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                      <button onClick={(e) => { e.stopPropagation(); remove(n.id); }} title="Apagar" aria-label="Apagar notificação"
+                        className="text-muted-foreground hover:text-destructive flex-shrink-0">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </div>
                 );
