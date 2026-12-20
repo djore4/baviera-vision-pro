@@ -3,15 +3,15 @@ import { useAuth } from '@/App';
 import { useData } from '@/contexts/DataContext';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { carregarEntradasParque, type EntradasParque } from '@/lib/lead-time-entrega';
-import { listNotifications, type Notification } from '@/lib/notifications';
+import { apagarParaMim, listNotifications, type Notification } from '@/lib/notifications';
 import { isRetailType } from '@/lib/viaturas';
 import { isRetiredMember } from '@/lib/team';
 import { carregarLeadsCme, type LeadsPorEnc } from '@/lib/leads-cme';
 import { alertasSeguros } from '@/lib/painel-seguros';
 import { listParque, listSeguros, listVendidas, type Seguro, type ViaturaParque, type ViaturaVendida } from '@/lib/seguros';
 import {
-  calcAlertas, calcDetalheDia, calcResumoDia, carregarBaixas, carregarEventosPainel, carregarPremiosDemo, chaveBaixa, mensagensDoPainel, meuResp, nomeCurto,
-  type Baixa, type EventoPainel, type PremioDemo, type RegraId, type RespFiltro,
+  calcAlertas, calcDetalheDia, calcResumoDia, carregarBaixas, carregarEventosPainel, carregarPedidos, carregarPremiosDemo, chaveBaixa, mensagensDoPainel, meuResp, nomeCurto,
+  type Baixa, type EventoPainel, type PedidoPainel, type PremioDemo, type RegraId, type RespFiltro,
 } from '@/lib/painel';
 
 /* ── Dados do Diário ─────────────────────────────────────────────────────────
@@ -22,14 +22,8 @@ import {
  * ──────────────────────────────────────────────────────────────────────────── */
 
 const REFRESH_MS = 2 * 60 * 1000;
-const DISPENSADAS_KEY = 'painel:dispensadas';
 
 export type Escopo = 'equipa' | 'meus' | string;
-
-function lerDispensadas(): Set<string> {
-  try { return new Set(JSON.parse(localStorage.getItem(DISPENSADAS_KEY) ?? '[]') as string[]); }
-  catch { return new Set(); }
-}
 
 /** Perfis que acompanham a equipa toda (p. ex. o Genius, responsável pelas Leads CME de todos):
  *  o Diário abre em "Toda a equipa" mesmo quando as iniciais coincidem com um comercial. */
@@ -56,6 +50,8 @@ export function useDiario() {
   const { isAdmin, canView, canEdit, me, effectiveEmail, roleName, allUsers = [] } = usePermissions();
   const veSeguros = canView('seguros') && (isAdmin || (!!roleName && PERFIS_SEGUROS.has(roleName)));
   const email = effectiveEmail ?? session?.user.email ?? null;
+  // Quem está de facto autenticado (no "Ver como" o email acima é o do outro): é quem apaga as suas notificações.
+  const emailSessao = session?.user.email ?? null;
   const nome = nomeCurto(me?.nome, email) || email;
   const nomeSaudacao = nomeCurto(me?.nome, email);
   const podeAbrirRegistos = canEdit('dados') || canEdit('database');
@@ -68,7 +64,7 @@ export function useDiario() {
   const [premios, setPremios] = useState<PremioDemo[]>([]);
   const veDemos = canView('demos');
   const [seguros, setSeguros] = useState<{ lista: Seguro[]; vendidas: ViaturaVendida[]; parque: ViaturaParque[] } | null>(null);
-  const [dispensadas, setDispensadas] = useState<Set<string>>(lerDispensadas);
+  const [pedidos, setPedidos] = useState<PedidoPainel[]>([]);
   // "Hoje" refresca com os dados (a página pode ficar aberta de um dia para o outro).
   const [hoje, setHoje] = useState(() => new Date());
   const [atualizadoEm, setAtualizadoEm] = useState<Date | null>(null);
@@ -78,10 +74,10 @@ export function useDiario() {
   useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
 
   const carregar = useCallback(async () => {
-    const [ent, ev, notif, bx, lc, seg, pr] = await Promise.all([
+    const [ent, ev, notif, bx, lc, seg, pr, pd] = await Promise.all([
       carregarEntradasParque().catch(() => null),
       carregarEventosPainel().catch(() => [] as EventoPainel[]),
-      listNotifications(60).catch(() => [] as Notification[]),
+      listNotifications(emailSessao).catch(() => [] as Notification[]),
       carregarBaixas().catch(() => [] as Baixa[]),
       carregarLeadsCme().catch(() => null),
       // Seguros: só para quem tem acesso ao tab (os pendentes aparecem no Diário).
@@ -90,12 +86,13 @@ export function useDiario() {
             .then(([lista, vendidas, parque]) => ({ lista, vendidas, parque })).catch(() => null)
         : Promise.resolve(null),
       veDemos ? carregarPremiosDemo().catch(() => [] as PremioDemo[]) : Promise.resolve([] as PremioDemo[]),
+      carregarPedidos().catch(() => [] as PedidoPainel[]),
     ]);
     if (!vivo.current) return;
-    setEntradas(ent); setEventos(ev); setNotificacoes(notif); setBaixas(bx); setLeadsCme(lc); setSeguros(seg); setPremios(pr);
+    setEntradas(ent); setEventos(ev); setNotificacoes(notif); setBaixas(bx); setLeadsCme(lc); setSeguros(seg); setPremios(pr); setPedidos(pd);
     const agora = new Date();
     setHoje(agora); setAtualizadoEm(agora);
-  }, [veSeguros, veDemos]);
+  }, [veSeguros, veDemos, emailSessao]);
 
   useEffect(() => {
     carregar();
@@ -131,6 +128,8 @@ export function useDiario() {
     : (comSubordinados(escopoAtual === 'meus' ? eu : escopoAtual) as string[] | null);
   const mostrarResp = !respFiltro || respFiltro.length > 1;
 
+  // Avisos com um pedido à espera do administrador (`${regra}:${chave}`).
+  const pendentesAprovacao = useMemo(() => new Set(pedidos.map(p => chaveBaixa(p.regra, p.chave))), [pedidos]);
   const chavesBaixa = useMemo(() => new Set(baixas.map(b => chaveBaixa(b.regra, b.chave))), [baixas]);
   const pendentesSeguros = useMemo(
     // Os seguros não têm dono: aparecem na vista da equipa, de um Genius ou do próprio (chefe/Genius/admin),
@@ -153,13 +152,12 @@ export function useDiario() {
     temPendencias: grupos.some(g => g.itens.length > 0),
   }), [grupos]);
 
-  const dispensar = useCallback((id: string) => {
-    setDispensadas(prev => {
-      const next = new Set(prev); next.add(id);
-      try { localStorage.setItem(DISPENSADAS_KEY, JSON.stringify([...next].slice(-200))); } catch { /* ignora */ }
-      return next;
-    });
-  }, []);
+  /** Apaga a mensagem só para quem está autenticado (sai do Diário e do sino). */
+  const apagarMensagem = useCallback(async (id: string) => {
+    if (!emailSessao) return;
+    await apagarParaMim(id, emailSessao);
+    setNotificacoes(prev => prev.filter(n => n.id !== id));
+  }, [emailSessao]);
   const removerNotificacao = useCallback((id: string) => setNotificacoes(prev => prev.filter(n => n.id !== id)), []);
   const recarregarTudo = useCallback(async () => { await Promise.all([refresh(), carregar()]); }, [refresh, carregar]);
 
@@ -169,7 +167,7 @@ export function useDiario() {
     hoje, atualizadoEm, carregar, recarregarTudo,
     resps, eu, escopoAtual, setEscopo, respFiltro, mostrarResp, genius, reportaA: eu ? REPORTA_A[eu.toUpperCase()] ?? [] : [],
     grupos, resumo, detalheDia, mensagens, baixas, contagens,
-    dispensadas, dispensar, removerNotificacao,
+    apagarMensagem, removerNotificacao, pedidos, pendentesAprovacao,
   };
 }
 

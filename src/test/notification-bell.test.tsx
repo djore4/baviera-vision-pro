@@ -14,6 +14,7 @@ let NOTIFS: Notification[] = [];
 let ME = 'vend@x.pt';
 let PERMS = new Set<string>(['end-of-term']);
 let ADMIN = false;
+const apagarParaMim = vi.fn(async () => {});
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 vi.mock('@/App', () => ({ useAuth: () => ({ session: { user: { email: ME } } }) }));
@@ -36,6 +37,7 @@ vi.mock('@/lib/notifications', async (orig) => ({
   markRead: vi.fn(async () => {}),
   createNotification: vi.fn(),
   deleteNotification: vi.fn(),
+  apagarParaMim: (...a: unknown[]) => apagarParaMim(...(a as [])),
 }));
 
 import { NotificationBell } from '@/components/NotificationBell';
@@ -132,5 +134,19 @@ describe('NotificationBell — avisos do End-of-Term', () => {
     expect(card).toHaveAttribute('tabindex', '0');
     fireEvent.keyDown(card, { key: 'Enter' });
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/end-of-term?contrato=C-1'));
+  });
+});
+
+describe('NotificationBell — apagar', () => {
+  it('qualquer utilizador apaga uma notificação só para si; até lá fica na lista', async () => {
+    NOTIFS = [n('a', { title: 'Lembrete antigo', created_at: '2025-01-01T10:00:00Z' }), n('b', { title: 'Outra' })];
+    renderBell();
+    await openBell();
+    // Sem prazo: a notificação de há quase dois anos continua lá.
+    expect(await screen.findByText('Lembrete antigo')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Apagar notificação' })[0]);
+    await waitFor(() => expect(apagarParaMim).toHaveBeenCalledWith('a', 'vend@x.pt'));
+    await waitFor(() => expect(screen.queryByText('Lembrete antigo')).not.toBeInTheDocument());
+    expect(screen.getByText('Outra')).toBeInTheDocument();
   });
 });

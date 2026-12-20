@@ -11,8 +11,8 @@ import { TABS } from '@/lib/permissions';
 import { createNotification, deleteNotification, ADMIN_AUDIENCE, type Notification } from '@/lib/notifications';
 
 /* Mensagens da administração no Diário. A mesma mensagem aparece também no sino
- * (é uma notificação marcada `painel`). Quem recebe pode dispensá-la só para si
- * (localStorage); a administração apaga-a para todos. */
+ * (é uma notificação marcada `painel`). Quem recebe apaga-a só para si (sai do Diário
+ * e do sino); a administração pode apagá-la para todos. */
 
 const DURACOES = [
   { dias: 1, label: 'Até ao fim de hoje' },
@@ -39,17 +39,22 @@ const destinatarios = (a: string) =>
 interface ListaProps {
   mensagens: Notification[];
   isAdmin: boolean;
-  dispensadas: Set<string>;
-  onDispensar: (id: string) => void;
+  /** Apaga só para quem está autenticado. */
+  onApagarParaMim: (id: string) => Promise<void>;
+  /** Depois de o administrador a apagar para todos. */
   onApagada: (id: string) => void;
 }
 
-export function MensagensLista({ mensagens, isAdmin, dispensadas, onDispensar, onApagada }: ListaProps) {
-  const visiveis = mensagens.filter(m => isAdmin || !dispensadas.has(m.id));
+export function MensagensLista({ mensagens, isAdmin, onApagarParaMim, onApagada }: ListaProps) {
+  const visiveis = mensagens;
   if (visiveis.length === 0) return null;
 
   const apagar = async (id: string) => {
     try { await deleteNotification(id); onApagada(id); toast.success('Mensagem removida.'); }
+    catch (e) { toast.error((e as Error).message); }
+  };
+  const apagarParaMim = async (id: string) => {
+    try { await onApagarParaMim(id); }
     catch (e) { toast.error((e as Error).message); }
   };
 
@@ -76,17 +81,18 @@ export function MensagensLista({ mensagens, isAdmin, dispensadas, onDispensar, o
                   {m.expira_em && <span>· até {new Date(m.expira_em).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' })}</span>}
                 </p>
               </div>
-              {isAdmin ? (
-                <button type="button" onClick={() => apagar(m.id)} title="Apagar para todos" aria-label="Apagar mensagem"
-                  className="rounded p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive">
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              ) : (
-                <button type="button" onClick={() => onDispensar(m.id)} title="Dispensar" aria-label="Dispensar mensagem"
+              <div className="flex shrink-0 items-center gap-0.5">
+                <button type="button" onClick={() => apagarParaMim(m.id)} title="Apagar (só para mim)" aria-label="Apagar mensagem"
                   className="rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
                   <X className="h-4 w-4" />
                 </button>
-              )}
+                {isAdmin && (
+                  <button type="button" onClick={() => apagar(m.id)} title="Apagar para todos" aria-label="Apagar mensagem para todos"
+                    className="rounded p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive">
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
             </div>
           </article>
         );

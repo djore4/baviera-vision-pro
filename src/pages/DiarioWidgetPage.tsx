@@ -10,6 +10,7 @@ import { useRecordEditor } from '@/components/RecordEditor';
 import { REGRA_ICONS } from '@/components/painel/AlertaCard';
 import { ComporMensagem, MensagensLista } from '@/components/painel/MensagensPainel';
 import { AcaoSheet } from '@/components/painel/AcaoSheet';
+import { PedidosAprovacao } from '@/components/painel/PedidosAprovacao';
 import { BaixasRecentes } from '@/components/painel/BaixasRecentes';
 import { LimparPendentes } from '@/components/painel/LimparPendentes';
 import { ResumoGrafico } from '@/components/painel/ResumoGrafico';
@@ -18,7 +19,7 @@ import { saudacao, useDiario } from '@/hooks/useDiario';
 import { formatDate } from '@/lib/viaturas';
 import { cn } from '@/lib/utils';
 import {
-  DESTINO, principaisTarefas, REGRAS, ROTULO_CURTO, type AlertaGrupo, type AlertaItem, type RegraId, type Severidade, type TileKey,
+  chaveBaixa, DESTINO, principaisTarefas, REGRAS, ROTULO_CURTO, type AlertaGrupo, type AlertaItem, type RegraId, type Severidade, type TileKey,
 } from '@/lib/painel';
 import type { ControlRecord } from '@/types/data';
 
@@ -184,7 +185,7 @@ export default function DiarioWidgetPage() {
   const {
     email, nome, nomeSaudacao, isAdmin, canView, podeAbrirRegistos, hoje, atualizadoEm, carregar, recarregarTudo,
     resps, eu, escopoAtual, setEscopo, mostrarResp, genius, reportaA, grupos, resumo, detalheDia, mensagens, baixas,
-    dispensadas, dispensar, removerNotificacao,
+    apagarMensagem, removerNotificacao, pendentesAprovacao, pedidos,
   } = d;
   const { urgentes, acionaveis, avisos, temPendencias } = d.contagens;
   const { openEditor } = useRecordEditor();
@@ -319,10 +320,15 @@ export default function DiarioWidgetPage() {
               <ResumoGrafico grupos={grupos} selecao={new Set()} onAlternar={irParaRegra} onLimparFiltro={() => undefined} />
             </div>
 
+            {/* Pedidos de aprovação */}
+            <div className="empty:hidden [&>section]:rounded-3xl">
+              <PedidosAprovacao pedidos={pedidos} isAdmin={isAdmin} onMudou={recarregarTudo} />
+            </div>
+
             {/* Mensagens da administração */}
             <div className="empty:hidden [&_article]:rounded-3xl [&_article]:backdrop-blur-xl">
-              <MensagensLista mensagens={mensagens} isAdmin={isAdmin} dispensadas={dispensadas}
-                onDispensar={dispensar} onApagada={removerNotificacao} />
+              <MensagensLista mensagens={mensagens} isAdmin={isAdmin}
+                onApagarParaMim={apagarMensagem} onApagada={removerNotificacao} />
             </div>
 
             {/* Para tratar primeiro */}
@@ -391,7 +397,7 @@ export default function DiarioWidgetPage() {
             )}
 
             <footer className="flex items-center justify-between px-2 pt-1 text-xs text-white/50 [&_button]:text-white/60">
-              <BaixasRecentes baixas={baixas} email={email} isAdmin={isAdmin} onMudou={carregar} />
+              <BaixasRecentes baixas={baixas} email={email} isAdmin={isAdmin} pendentes={pendentesAprovacao} onMudou={carregar} />
               <Link to="/painel" className="inline-flex items-center gap-0.5 font-medium active:text-white">Diário completo <ChevronRight className="h-3 w-3" /></Link>
             </footer>
             <RiscaM className="mx-auto w-20 opacity-70" />
@@ -417,7 +423,8 @@ export default function DiarioWidgetPage() {
         </SheetContent>
       </Sheet>
 
-      <AcaoSheet item={acao} email={email} podeEditor={podeAbrirRegistos} isAdmin={isAdmin} onAbrirFicha={openEditor}
+      <AcaoSheet item={acao} email={email} podeEditor={podeAbrirRegistos} isAdmin={isAdmin}
+        pendente={!!acao?.registo && pendentesAprovacao.has(chaveBaixa(acao.regra, acao.registo.id))} onAbrirFicha={openEditor}
         onClose={() => setAcao(null)} onFeito={recarregarTudo} />
 
       {isAdmin && (
