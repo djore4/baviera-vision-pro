@@ -42,13 +42,14 @@ export const PRIORIDADES: { value: Prioridade; label: string; rank: number; cls:
 ];
 export const prioridadeDef = (p: Prioridade) => PRIORIDADES.find(x => x.value === p) ?? PRIORIDADES[1];
 
-export type Tema = 'retail_standard' | 'kaizen' | 'sst' | 'ambiente' | 'imagem' | 'compras' | 'formacao' | 'indicadores' | 'satisfacao' | 'outro';
+export type Tema = 'retail_standard' | 'kaizen' | 'sst' | 'ambiente' | 'imagem' | 'instalacoes' | 'compras' | 'formacao' | 'indicadores' | 'satisfacao' | 'outro';
 export const TEMAS: { value: Tema; label: string }[] = [
   { value: 'retail_standard', label: 'Retail Standard' },
   { value: 'kaizen', label: 'Kaizen' },
   { value: 'sst', label: 'Segurança e Saúde no Trabalho' },
   { value: 'ambiente', label: 'Ambiente e resíduos' },
   { value: 'imagem', label: 'Imagem e sinalética' },
+  { value: 'instalacoes', label: 'Instalações' },
   { value: 'compras', label: 'Compras e pedidos' },
   { value: 'formacao', label: 'Formação' },
   { value: 'indicadores', label: 'Indicadores e reporting' },
@@ -418,6 +419,23 @@ export async function apagarAuditoria(id: string): Promise<void> {
 }
 
 /* Ocorrências de Instalações para ligar (só quem vê esse tab as recebe; os outros, lista vazia). */
+/** Ações que aparecem no tab Instalações (só leitura): tema Instalações ou ligadas a uma ocorrência. */
+export const isDeInstalacoes = (a: Pick<Acao, 'tema' | 'ocorrencia_id'>) => a.tema === 'instalacoes' || !!a.ocorrencia_id;
+
+/** Para o tab Instalações: a RLS deixa quem tem a chave 'instalacoes' ler só estas ações. */
+export async function listAcoesInstalacoes(): Promise<Acao[]> {
+  try {
+    const { data, error } = await supabase.from(T_ACOES).select('*')
+      .or('tema.eq.instalacoes,ocorrencia_id.not.is.null')
+      .in('estado', ESTADOS_ATIVOS)
+      .order('created_at', { ascending: false });
+    if (error) return [];
+    return (data ?? []).map(r => ({ ...r, custo: r.custo == null ? null : Number(r.custo) })) as Acao[];
+  } catch {
+    return []; // secção opcional: sem tabelas ou sem acesso, o tab Instalações segue sem ela
+  }
+}
+
 export async function listOcorrenciasResumo(): Promise<OcorrenciaResumo[]> {
   const { data, error } = await supabase.from('instalacoes_ocorrencias').select('id, titulo, estado, zona').order('created_at', { ascending: false });
   if (error) return [];

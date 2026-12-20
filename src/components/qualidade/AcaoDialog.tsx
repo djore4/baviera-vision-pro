@@ -138,7 +138,7 @@ export function AcaoDialog({ aberto, titulo, inicial, responsaveis, gestoras, lo
                 {ocorrencias.map(o => <SelectItem key={o.id} value={o.id}>{o.titulo}{o.zona ? ` · ${o.zona}` : ''} ({o.estado})</SelectItem>)}
               </SelectContent>
             </Select>
-            <p className="text-[11px] text-muted-foreground">Quando a ocorrência fica resolvida em Instalações, esta ação fecha sozinha.</p>
+            <p className="text-[11px] text-muted-foreground">A ação aparece no tab Instalações só para leitura; o estado controla-se aqui.</p>
           </Campo>
 
           <div className="flex items-center gap-2 sm:col-span-2">

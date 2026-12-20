@@ -126,3 +126,12 @@ describe('seriesAuditorias', () => {
     expect(s[0].pontos.map(p => p.resultado)).toEqual([75, 70]);
   });
 });
+
+describe('isDeInstalacoes', () => {
+  it('tema Instalações ou ligada a uma ocorrência', async () => {
+    const { isDeInstalacoes } = await import('@/lib/qualidade');
+    expect(isDeInstalacoes({ tema: 'instalacoes', ocorrencia_id: null })).toBe(true);
+    expect(isDeInstalacoes({ tema: 'kaizen', ocorrencia_id: 'x' })).toBe(true);
+    expect(isDeInstalacoes({ tema: 'kaizen', ocorrencia_id: null })).toBe(false);
+  });
+});

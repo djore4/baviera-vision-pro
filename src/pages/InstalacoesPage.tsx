@@ -16,6 +16,7 @@ import { usePermissions } from '@/contexts/PermissionsContext';
 import { PlantaViewer, type PlantaPin } from '@/components/instalacoes/PlantaViewer';
 import { OcorrenciaForm } from '@/components/instalacoes/OcorrenciaForm';
 import { OcorrenciaDetail } from '@/components/instalacoes/OcorrenciaDetail';
+import { AcoesQualidade } from '@/components/instalacoes/AcoesQualidade';
 import {
   CATEGORIAS, ESTADOS, PRIORIDADES, createOcorrencia, deleteOcorrencia, diasDesde, emptyForm, estadoDef, filtrar, fmtDia,
   interlocutoresUsados, isAtiva, kpis, listOcorrencias, prioridadeDef, updateOcorrencia, zonasUsadas,
@@ -27,6 +28,7 @@ import {
  * local do problema abre o registo (intervenção necessária, data, interlocutor a
  * quem foi reportada, observações). A lista, os contadores e os estados permitem
  * gerir as instalações a partir daqui. 'view' consulta; 'edit' regista e altera.
+ * As ações da Qualidade sobre instalações aparecem no fim, só para leitura (geridas no tab Qualidade).
  * ──────────────────────────────────────────────────────────────────────────── */
 
 type Quick = 'urgentes' | 'por_reportar' | null;
@@ -60,6 +62,7 @@ export default function InstalacoesPage() {
   const [categoria, setCategoria] = useState<Categoria | 'all'>('all');
   const [todosPisos, setTodosPisos] = useState(false);
   const [quick, setQuick] = useState<Quick>(null);
+  const [cargas, setCargas] = useState(0);
 
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -68,6 +71,7 @@ export default function InstalacoesPage() {
     try {
       setList(await listOcorrencias());
       setLoadError(null);
+      setCargas(n => n + 1);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Erro ao carregar as ocorrências.');
     } finally {
@@ -501,6 +505,9 @@ export default function InstalacoesPage() {
           </div>
         )}
       </div>
+
+      <AcoesQualidade recarregar={cargas} ocorrencias={list}
+        onVerOcorrencia={id => select(list.find(x => x.id === id) ?? null)} />
 
       {isMobile && (
         <Sheet open={sheetOpen} onOpenChange={o => { if (!o) closeSheet(); }}>

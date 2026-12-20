@@ -29,7 +29,14 @@ vi.mock('@/lib/instalacoes', async (orig) => ({
 }));
 
 let EDIT = true;
-vi.mock('@/contexts/PermissionsContext', () => ({ usePermissions: () => ({ canEdit: () => EDIT }) }));
+vi.mock('@/contexts/PermissionsContext', () => ({ usePermissions: () => ({ canEdit: () => EDIT, canView: () => false }) }));
+
+// Ações da Qualidade sobre instalações (só leitura no fim da página).
+let ACOES: Record<string, unknown>[] = [];
+vi.mock('@/lib/qualidade', async (orig) => ({
+  ...(await orig<typeof import('@/lib/qualidade')>()),
+  listAcoesInstalacoes: vi.fn(async () => ACOES),
+}));
 vi.mock('@/clients', () => ({
   client: { plantas: [
     { id: 'piso-0', label: 'Piso 0', src: '/p0.png' },
@@ -55,6 +62,7 @@ import InstalacoesPage from '@/pages/InstalacoesPage';
 beforeEach(() => {
   create.mockReset(); update.mockReset(); remove.mockReset();
   EDIT = true;
+  ACOES = [];
   DB = [
     mk('1', { prioridade: 'urgente', interlocutor: 'Rui' }),
     mk('2'),
@@ -162,5 +170,21 @@ describe('InstalacoesPage', () => {
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: prev });
     }
+  });
+
+  it('mostra as ações da Qualidade sobre instalações só para leitura, com ligação à ocorrência', async () => {
+    ACOES = [{
+      id: 'q1', titulo: 'Pintar o parque', descricao: '', tema: 'instalacoes', origem: 'pedido_interno', local: 'Loja', marca: null,
+      responsavel: 'Pessoa', gestora: 'Gestora', prazo: '2099-01-01', estado: 'em_curso', prioridade: 'normal',
+      evidencia_exigida: false, evidencia_url: null, custo: null, auditoria_id: null, ocorrencia_id: '2', fechada_em: null,
+      ultimo_ponto_em: '2026-12-01T00:00:00Z', criada_por: null, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z',
+    }];
+    render(<InstalacoesPage />);
+    const sec = await screen.findByTestId('acoes-qualidade');
+    expect(within(sec).getByText('Pintar o parque')).toBeInTheDocument();
+    expect(screen.getByText(/Só leitura/)).toBeInTheDocument();
+    expect(within(sec).queryByRole('button', { name: /editar|apagar|fechada/i })).toBeNull();
+    fireEvent.click(within(sec).getByRole('button', { name: /Ocorrência: Oc 2/ }));
+    await waitFor(() => expect(screen.getAllByText('Arranjar 2').length).toBeGreaterThan(0));
   });
 });
