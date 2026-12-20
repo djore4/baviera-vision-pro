@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ClipboardCheck, Clock, FileWarning, ListChecks, Loader2, Pencil, Plus, RefreshCw, Search, Trash2, UserCheck } from 'lucide-react';
+import { AlertTriangle, ClipboardCheck, Clock, FileWarning, ListChecks, Loader2, Pencil, Plus, RefreshCw, Search, SlidersHorizontal, Trash2, UserCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -113,12 +113,12 @@ export default function QualidadePage() {
         acoes={<>
           <Button size="icon" variant="outline" className="h-8 w-8" aria-label="Atualizar" onClick={() => void carregar()}><RefreshCw className="h-4 w-4" /></Button>
           {editavel && vista !== 'auditorias' && (
-            <Button size="sm" className="h-8 gap-1.5" onClick={() => setForm({ id: null, inicial: acaoFormVazio() })}>
+            <Button size="sm" className="h-8 gap-1.5" aria-label="Nova ação" onClick={() => setForm({ id: null, inicial: acaoFormVazio() })}>
               <Plus className="h-4 w-4" /><span className="hidden sm:inline">Nova ação</span>
             </Button>
           )}
           {editavel && vista === 'auditorias' && (
-            <Button size="sm" className="h-8 gap-1.5" onClick={() => setAudForm({ id: null, inicial: auditoriaFormVazio(hoje) })}>
+            <Button size="sm" className="h-8 gap-1.5" aria-label="Nova auditoria" onClick={() => setAudForm({ id: null, inicial: auditoriaFormVazio(hoje) })}>
               <Plus className="h-4 w-4" /><span className="hidden sm:inline">Nova auditoria</span>
             </Button>
           )}
@@ -197,14 +197,14 @@ function Kpi({ titulo, valor, Icone, tom, onClick, ativo }: {
 }) {
   const conteudo = (
     <>
-      <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground"><Icone className={cn('h-3.5 w-3.5', tom && TONS[tom])} />{titulo}</div>
-      <div className={cn('mt-1 text-2xl font-bold tabular-nums', tom && valor > 0 && TONS[tom])}>{valor}</div>
+      <div className="flex items-center gap-1.5 text-[11px] font-semibold leading-tight text-muted-foreground sm:text-xs"><Icone className={cn('h-3.5 w-3.5 shrink-0', tom && TONS[tom])} /><span className="min-w-0">{titulo}</span></div>
+      <div className={cn('mt-0.5 text-xl font-bold tabular-nums sm:mt-1 sm:text-2xl', tom && valor > 0 && TONS[tom])}>{valor}</div>
     </>
   );
   return onClick ? (
     <button type="button" onClick={onClick} aria-pressed={ativo}
-      className={cn('rounded-lg border bg-card p-3 text-left transition-colors hover:bg-muted/40', ativo && 'border-primary ring-1 ring-primary')}>{conteudo}</button>
-  ) : <div className="rounded-lg border bg-card p-3">{conteudo}</div>;
+      className={cn('rounded-lg border bg-card p-2.5 text-left transition-colors hover:bg-muted/40 sm:p-3', ativo && 'border-primary ring-1 ring-primary')}>{conteudo}</button>
+  ) : <div className="rounded-lg border bg-card p-2.5 sm:p-3">{conteudo}</div>;
 }
 
 /* ── Vista Ações ─────────────────────────────────────────────────────────────── */
@@ -217,10 +217,22 @@ function VistaAcoes({ lista, filtro, setFiltro, hoje, gestoras, responsaveis, lo
 }) {
   const set = <K extends keyof Filtro>(k: K, v: Filtro[K]) => setFiltro({ ...filtro, [k]: v });
   const filtrado = JSON.stringify(filtro) !== JSON.stringify(FILTRO_INICIAL);
+  // No telemóvel os filtros ficam recolhidos atrás de um botão (com o nº de filtros ativos).
+  const [verFiltros, setVerFiltros] = useState(false);
+  const nFiltros = (Object.keys(FILTRO_INICIAL) as (keyof Filtro)[]).filter(k => k !== 'q' && filtro[k] !== FILTRO_INICIAL[k]).length;
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative w-full sm:w-56">
+      <div className="flex items-center gap-2 sm:hidden">
+        <div className="relative min-w-0 flex-1">
+          <Search className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input placeholder="Pesquisar…" value={filtro.q} onChange={e => set('q', e.target.value)} className="h-9 pl-7 text-sm" />
+        </div>
+        <Button size="sm" variant={nFiltros ? 'default' : 'outline'} className="h-9 shrink-0 gap-1.5" aria-expanded={verFiltros} onClick={() => setVerFiltros(v => !v)}>
+          <SlidersHorizontal className="h-4 w-4" />Filtros{nFiltros > 0 && ` (${nFiltros})`}
+        </Button>
+      </div>
+      <div className={cn('grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center', !verFiltros && 'hidden sm:flex')}>
+        <div className="relative hidden w-56 sm:block">
           <Search className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input placeholder="Pesquisar…" value={filtro.q} onChange={e => set('q', e.target.value)} className="h-8 pl-7 text-sm" />
         </div>
@@ -238,7 +250,7 @@ function VistaAcoes({ lista, filtro, setFiltro, hoje, gestoras, responsaveis, lo
         )}
         <Filtro label="Foco" value={filtro.foco} onChange={v => set('foco', v as Foco)}
           opcoes={[{ value: 'todas', label: 'Sem foco' }, { value: 'atrasadas', label: 'Atrasadas' }, { value: 'paradas', label: `Paradas +${DIAS_PARADA}d` }, { value: 'evidencia', label: 'Falta evidência' }]} />
-        {filtrado && <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => setFiltro(FILTRO_INICIAL)}>Limpar</Button>}
+        {filtrado && <Button size="sm" variant="ghost" className="h-8 text-xs sm:w-auto" onClick={() => setFiltro(FILTRO_INICIAL)}>Limpar</Button>}
       </div>
 
       {lista.length === 0 ? (
@@ -262,7 +274,7 @@ function LinhaAcao({ a, hoje, onAbrir }: { a: Acao; hoje: string; onAbrir: (a: A
         <span className={cn('mt-1.5 h-2 w-2 shrink-0 rounded-full', atrasada ? 'bg-red-600' : parada ? 'bg-amber-500' : isAtiva(a) ? 'bg-sky-500' : 'bg-slate-300')} aria-hidden />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="truncate text-sm font-medium">{a.titulo}</span>
+            <span className="line-clamp-2 text-sm font-medium sm:truncate">{a.titulo}</span>
             <span className={cn('rounded px-1.5 py-0.5 text-[10px] font-medium', estadoDef(a.estado).cls)}>{estadoDef(a.estado).label}</span>
             {a.prioridade !== 'normal' && <span className={cn('rounded px-1.5 py-0.5 text-[10px] font-medium', prioridadeDef(a.prioridade).cls)}>{prioridadeDef(a.prioridade).label}</span>}
             {faltaEvidencia(a) && <FileWarning className="h-3.5 w-3.5 text-violet-600" aria-label="Falta evidência" />}
@@ -283,7 +295,7 @@ function LinhaAcao({ a, hoje, onAbrir }: { a: Acao; hoje: string; onAbrir: (a: A
 function Filtro({ label, value, onChange, opcoes }: { label: string; value: string; onChange: (v: string) => void; opcoes: { value: string; label: string }[] }) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger aria-label={label} className="h-8 w-auto min-w-[120px] text-xs"><SelectValue /></SelectTrigger>
+      <SelectTrigger aria-label={label} className="h-9 w-full min-w-0 text-xs sm:h-8 sm:w-auto sm:min-w-[120px]"><SelectValue /></SelectTrigger>
       <SelectContent>{opcoes.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
     </Select>
   );
@@ -338,13 +350,16 @@ function VistaAuditorias({ auditorias, acoes, editavel, isAdmin, onEditar, onApa
             const ligadas = acoes.filter(x => x.auditoria_id === a.id);
             const abertas = ligadas.filter(isAtiva).length;
             return (
-              <li key={a.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium">{tipoAuditoriaLabel(a.tipo)} · {a.equipa}</div>
-                  <div className="text-xs text-muted-foreground">{[fmtDia(a.data), a.local, a.maturidade].filter(Boolean).join(' · ')}</div>
-                  {a.obs && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{a.obs}</div>}
+              <li key={a.id} className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:gap-3">
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-medium">{tipoAuditoriaLabel(a.tipo)} · {a.equipa}</div>
+                    <div className="text-xs text-muted-foreground">{[fmtDia(a.data), a.local, a.maturidade].filter(Boolean).join(' · ')}</div>
+                    {a.obs && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{a.obs}</div>}
+                  </div>
+                  {a.resultado != null && <span className="shrink-0 text-lg font-bold tabular-nums">{a.resultado.toLocaleString('pt-PT')}%</span>}
                 </div>
-                {a.resultado != null && <span className="text-lg font-bold tabular-nums">{a.resultado.toLocaleString('pt-PT')}%</span>}
+                <div className="flex items-center justify-between gap-3 sm:justify-start">
                 <button type="button" className="text-xs text-primary hover:underline" onClick={onVerAcoes}>
                   {ligadas.length} ação(ões){abertas ? `, ${abertas} aberta(s)` : ''}
                 </button>
@@ -355,6 +370,7 @@ function VistaAuditorias({ auditorias, acoes, editavel, isAdmin, onEditar, onApa
                     {isAdmin && <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" aria-label="Apagar auditoria" onClick={() => onApagar(a)}><Trash2 className="h-3.5 w-3.5" /></Button>}
                   </div>
                 )}
+                </div>
               </li>
             );
           })}
@@ -377,7 +393,7 @@ function VistaSupervisao({ acoes, hoje, onAbrir, onResponsavel, onGestora }: {
 
   if (!acoes.some(isAtiva)) return <p className="py-8 text-center text-sm text-muted-foreground">Não há ações ativas.</p>;
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0">
       <TabelaPessoas titulo="Por responsável" linhas={resp} onClick={onResponsavel} />
       <TabelaPessoas titulo="Por gestora" linhas={gest} onClick={onGestora} />
 
@@ -435,18 +451,18 @@ function TabelaPessoas({ titulo, linhas, onClick }: { titulo: string; linhas: Re
     <section className="space-y-1.5">
       <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{titulo}</h3>
       <div className="overflow-hidden rounded-lg border bg-card">
-        <table className="w-full text-sm">
+        <table className="w-full table-fixed text-sm sm:table-auto">
           <thead className="bg-muted/40 text-[11px] text-muted-foreground">
-            <tr><th className="px-3 py-1.5 text-left font-medium">Nome</th><th className="px-2 text-right font-medium">Ativas</th><th className="px-2 text-right font-medium">Atrasadas</th><th className="px-2 text-right font-medium">Paradas</th><th className="px-3 text-right font-medium">Mais antiga</th></tr>
+            <tr><th className="px-3 py-1.5 text-left font-medium">Nome</th><th className="w-14 px-2 text-right font-medium sm:w-auto">Ativas</th><th className="w-14 px-2 text-right font-medium sm:w-auto"><span className="sm:hidden" title="Atrasadas">Atras.</span><span className="hidden sm:inline">Atrasadas</span></th><th className="w-14 px-2 text-right font-medium sm:w-auto">Paradas</th><th className="hidden px-3 text-right font-medium sm:table-cell">Mais antiga</th></tr>
           </thead>
           <tbody className="divide-y">
             {linhas.map(l => (
               <tr key={l.nome} className="cursor-pointer hover:bg-muted/40" onClick={() => onClick(l.nome)}>
-                <td className="max-w-[160px] truncate px-3 py-1.5">{l.nome}</td>
+                <td className="max-w-0 truncate px-3 py-1.5 sm:max-w-[160px]">{l.nome}</td>
                 <td className="px-2 text-right tabular-nums">{l.ativas}</td>
                 <td className={cn('px-2 text-right tabular-nums', l.atrasadas && 'font-semibold text-red-600 dark:text-red-400')}>{l.atrasadas}</td>
                 <td className={cn('px-2 text-right tabular-nums', l.paradas && 'font-semibold text-amber-600 dark:text-amber-400')}>{l.paradas}</td>
-                <td className="px-3 text-right tabular-nums text-muted-foreground">{l.maisAntiga}d</td>
+                <td className="hidden px-3 text-right tabular-nums text-muted-foreground sm:table-cell">{l.maisAntiga}d</td>
               </tr>
             ))}
           </tbody>
