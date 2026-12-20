@@ -2567,6 +2567,182 @@ export type Database = {
           }
         ]
       }
+      qualidade_acoes: {
+        Row: {
+          auditoria_id: string | null
+          created_at: string
+          criada_por: string | null
+          custo: number | null
+          descricao: string | null
+          estado: string
+          evidencia_exigida: boolean
+          evidencia_url: string | null
+          fechada_em: string | null
+          gestora: string | null
+          id: string
+          local: string | null
+          marca: string | null
+          ocorrencia_id: string | null
+          origem: string
+          prazo: string | null
+          prioridade: string
+          responsavel: string | null
+          tema: string
+          titulo: string
+          ultimo_ponto_em: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          auditoria_id?: string | null
+          created_at?: string
+          criada_por?: string | null
+          custo?: number | null
+          descricao?: string | null
+          estado?: string
+          evidencia_exigida?: boolean
+          evidencia_url?: string | null
+          fechada_em?: string | null
+          gestora?: string | null
+          id?: string
+          local?: string | null
+          marca?: string | null
+          ocorrencia_id?: string | null
+          origem?: string
+          prazo?: string | null
+          prioridade?: string
+          responsavel?: string | null
+          tema?: string
+          titulo: string
+          ultimo_ponto_em?: string
+          updated_at?: string
+        }
+        Update: {
+          auditoria_id?: string | null
+          created_at?: string
+          criada_por?: string | null
+          custo?: number | null
+          descricao?: string | null
+          estado?: string
+          evidencia_exigida?: boolean
+          evidencia_url?: string | null
+          fechada_em?: string | null
+          gestora?: string | null
+          id?: string
+          local?: string | null
+          marca?: string | null
+          ocorrencia_id?: string | null
+          origem?: string
+          prazo?: string | null
+          prioridade?: string
+          responsavel?: string | null
+          tema?: string
+          titulo?: string
+          ultimo_ponto_em?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "qualidade_acoes_auditoria_id_fkey"
+            columns: ["auditoria_id"]
+            isOneToOne: false
+            referencedRelation: "qualidade_auditorias"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "qualidade_acoes_ocorrencia_id_fkey"
+            columns: ["ocorrencia_id"]
+            isOneToOne: false
+            referencedRelation: "instalacoes_ocorrencias"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      qualidade_auditorias: {
+        Row: {
+          created_at: string
+          criada_por: string | null
+          data: string
+          equipa: string
+          id: string
+          local: string | null
+          maturidade: string | null
+          obs: string | null
+          resultado: number | null
+          tipo: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          criada_por?: string | null
+          data?: string
+          equipa: string
+          id?: string
+          local?: string | null
+          maturidade?: string | null
+          obs?: string | null
+          resultado?: number | null
+          tipo?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          criada_por?: string | null
+          data?: string
+          equipa?: string
+          id?: string
+          local?: string | null
+          maturidade?: string | null
+          obs?: string | null
+          resultado?: number | null
+          tipo?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      qualidade_historico: {
+        Row: {
+          acao_id: string
+          autor: string | null
+          created_at: string
+          de: string | null
+          id: string
+          para: string | null
+          texto: string | null
+          tipo: string
+        }
+        ComputedFields: never
+        Insert: {
+          acao_id: string
+          autor?: string | null
+          created_at?: string
+          de?: string | null
+          id?: string
+          para?: string | null
+          texto?: string | null
+          tipo: string
+        }
+        Update: {
+          acao_id?: string
+          autor?: string | null
+          created_at?: string
+          de?: string | null
+          id?: string
+          para?: string | null
+          texto?: string | null
+          tipo?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "qualidade_historico_acao_id_fkey"
+            columns: ["acao_id"]
+            isOneToOne: false
+            referencedRelation: "qualidade_acoes"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       quality_scores: {
         Row: {
           assiduidade: number

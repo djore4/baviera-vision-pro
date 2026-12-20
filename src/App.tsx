@@ -41,6 +41,7 @@ import LeadsCmePage from "./pages/LeadsCmePage";
 import BizagiPage from "./pages/BizagiPage";
 import SegurosPage from "./pages/SegurosPage";
 import CcgoPage from "./pages/CcgoPage";
+import QualidadePage from "./pages/QualidadePage";
 import SugestoesPage from "./pages/SugestoesPage";
 import LogsPage from "./pages/LogsPage";
 import { ActivityTracker } from "@/components/ActivityTracker";
@@ -160,6 +161,7 @@ const App = () => (
               <Route path="/marketing" element={tab('marketing', <MarketingPage />)} />
               <Route path="/seguros" element={tab('seguros', <SegurosPage />)} />
               <Route path="/ccgo" element={tab('ccgo', <CcgoPage />)} />
+              <Route path="/qualidade" element={tab('qualidade', <QualidadePage />)} />
               <Route path="/wip" element={tab('wip', <WipPage />)} />
               <Route path="/objetivos-vu" element={<Navigate to="/objetivos" replace />} />
               <Route path="/funil-vu" element={tab('funil-vu', <FunilVuPage />)} />

@@ -41,6 +41,8 @@ export interface ClientConfig {
   /** Locais (stands) do grupo. `nome` é a forma canónica, a que se guarda nos perfis; os
    *  `aliases` são outras grafias que aparecem nos ficheiros (ex.: "V. N. Gaia"). */
   locais?: { nome: string; aliases?: string[] }[];
+  /** Tab Qualidade: quem acompanha as ações (sugestões do campo "Gestora"). */
+  qualidadeGestoras?: string[];
   /** Destinatários do pedido de matrícula (texto copiado para email). */
   matricula: { to: string[]; cc: string[] };
   /** Sincronização VN com o email (botão "Sincronizar"). */
