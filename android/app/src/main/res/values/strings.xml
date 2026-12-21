@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Caetano M Pro</string>
+    <string name="widget_nome">Diário</string>
+    <string name="widget_descricao">Pendentes, urgentes e mensagens do seu Diário</string>
+    <string name="urgentes">Urgentes</string>
+    <string name="pendentes">Pendentes</string>
+    <string name="mensagens">Mensagens</string>
+    <string name="entregas_hoje">Entregas hoje</string>
+    <string name="atualizar">Atualizar</string>
+    <string name="sem_sessao">Toque para iniciar sessão na app</string>
+    <string name="sem_acesso">Sem acesso ao Diário</string>
+    <string name="a_carregar">A carregar o Diário…</string>
+    <string name="sem_pendentes">Sem pendências. Tudo em dia.</string>
+</resources>

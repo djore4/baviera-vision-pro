@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fundo">#0F172A</color>
+    <color name="cartao">#1E293B</color>
+    <color name="texto">#F8FAFC</color>
+    <color name="texto_suave">#94A3B8</color>
+    <color name="urgente">#F87171</color>
+    <color name="media">#FBBF24</color>
+    <color name="m_azul">#1C69D4</color>
+</resources>
