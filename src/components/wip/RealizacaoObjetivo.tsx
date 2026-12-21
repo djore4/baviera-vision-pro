@@ -72,7 +72,8 @@ export function RealizacaoCard({ realization, nota, qorBev = false, largo = fals
           stats={[['Orçamento', r.targetCaetano], ['Atual', r.faturas], ['Previsão', r.faturasPrevisao, r.faturasPrevPct]]} />
         {/* Retails vs objetivo BMW */}
         <GaugeBloco titulo="Retails" cor="#1C69D4" pct={r.retailsPct} prevPct={r.retailsPrevPct} lado="dir" compacto={compacto} extra={xl ? SEP : ''}
-          stats={[['BMW', r.targetBMW], ['Atual', r.retails], ['Previsão', r.retailsPrevisao, r.retailsPrevPct], ['110%', Math.ceil(r.targetBMW * 1.1)]]} />
+          stats={[['BMW', r.targetBMW], ['Atual', r.retails], ['Previsão', r.retailsPrevisao, r.retailsPrevPct], ['110%', Math.ceil(r.targetBMW * 1.1)]]}
+          nota={r.retailsAjuste !== 0 ? `Atual inclui ajuste excecional de ${r.retailsAjuste > 0 ? '+' : '−'}${Math.abs(r.retailsAjuste)}` : undefined} />
         {qorBev && (
           <>
             <GaugeBloco titulo="QoR" cor="#F59E0B" pct={r.qor.pct} prevPct={r.qor.prevPct} lado="esq" compacto={compacto} topo extra={xl ? 'xl:pt-0 xl:border-t-0 xl:pl-3' : ''}
@@ -99,8 +100,10 @@ export function RealizacaoCard({ realization, nota, qorBev = false, largo = fals
 
 /** Um gauge com título e a linha de números por baixo (o 1.º é o objetivo, o 2.º o atual, a cor do título).
  *  Um 3.º elemento num número (a previsão) é a % do objetivo, mostrada entre parênteses. */
-function GaugeBloco({ titulo, cor, pct, prevPct, stats, lado, topo = false, extra = '', compacto = false }: {
+function GaugeBloco({ titulo, cor, pct, prevPct, stats, lado, topo = false, extra = '', compacto = false, nota }: {
   titulo: string; cor: string; pct: number; prevPct: number; stats: [string, number, number?][]; lado: 'esq' | 'dir'; topo?: boolean; extra?: string; compacto?: boolean;
+  /** Linha pequena por baixo dos números (ex.: ajuste excecional incluído no atual). */
+  nota?: string;
 }) {
   const borda = lado === 'esq' ? 'pr-3 border-r-2 border-dashed border-primary/30' : 'pl-3';
   return (
@@ -119,6 +122,7 @@ function GaugeBloco({ titulo, cor, pct, prevPct, stats, lado, topo = false, extr
           </div>
         ))}
       </div>
+      {nota && <p className="mt-0.5 text-[9px] text-center text-muted-foreground">{nota}</p>}
     </div>
   );
 }
