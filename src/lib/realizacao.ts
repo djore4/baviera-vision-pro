@@ -10,6 +10,8 @@ import type { ControlRecord, ObjetivoTotal } from '@/types/data';
 
 export interface Realizacao {
   faturas: number; retails: number; faturasPrevisao: number; retailsPrevisao: number;
+  /** Ajuste excecional já somado a `retails` (0 sem ajuste no período). */
+  retailsAjuste: number;
   targetCaetano: number; targetBMW: number;
   faturasPct: number; retailsPct: number; faturasPrevPct: number; retailsPrevPct: number;
   /** Retails QoR e BEV contra o objetivo próprio de cada um (mesma regra dos retails). */
@@ -67,7 +69,8 @@ export function calcRealizacao(control: ControlRecord[], objetivos: Pick<Objetiv
     && monthInPeriod(getDeliveryMonth(r));
 
   const faturas = control.filter(r => inPeriod(r.dfat)).length;                                  // todos (inclui VP)
-  const retails = control.filter(isRetailNoPeriodo).length + ajusteRetails(selectedMonthKeys);  // inclui ajustes excecionais
+  const retailsAjuste = ajusteRetails(selectedMonthKeys);
+  const retails = control.filter(isRetailNoPeriodo).length + retailsAjuste;  // inclui ajustes excecionais
   const faturasPrevisao = control.filter(inPrevisao).length;                                     // todos (inclui VP)
   const retailsPrevisao = control.filter(isRetailPrevisto).length;                               // só VN/VD/RMK
 
@@ -85,7 +88,7 @@ export function calcRealizacao(control: ControlRecord[], objetivos: Pick<Objetiv
   };
   return {
     qor: flag('qor'), bev: flag('bev'),
-    faturas, retails, faturasPrevisao, retailsPrevisao, targetCaetano, targetBMW,
+    faturas, retails, retailsAjuste, faturasPrevisao, retailsPrevisao, targetCaetano, targetBMW,
     faturasPct: pct(faturas, targetCaetano), retailsPct: pct(retails, targetBMW),
     faturasPrevPct: pct(faturasPrevisao, targetCaetano), retailsPrevPct: pct(retailsPrevisao, targetBMW),
   };
