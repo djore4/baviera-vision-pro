@@ -2,21 +2,23 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, Loader2, Minus, Plus, Search, Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePermissions } from '@/contexts/PermissionsContext';
-import { type AppUser, listUsers } from '@/lib/permissions';
+import { type AppUser, listUsers, updateUser } from '@/lib/permissions';
 import {
-  apagarRegisto, definirObjetivo, doLocalCcgo, EQUIPAS, LOCAL_CARTAO_GO, equipaDe, listarObjetivos, listarRegistosDoMes, objetivoDe, progresso,
+  apagarRegisto, definirObjetivo, doLocalCcgo, EQUIPAS, LOCAL_CARTAO_GO, equipaDe, equipaDeduzida, isEquipa, listarObjetivos, listarRegistosDoMes, objetivoDe, progresso,
   registarCartao, type CartaoGoRegisto, type Equipa, type Objetivos,
 } from '@/lib/cartao-go';
 import { locaisDoPerfil } from '@/lib/locations';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 /* ── Tab Caetano Go (CCGo) ─────────────────────────────────────────────
  * Cartões feitos por responsável e por equipa (BMW VN, BMW VU, Motorrad, APV), mês a mês.
  * Só entram colaboradores de Aveiro (LOCAL_CARTAO_GO, local definido em Utilizadores).
  * 'view': consulta; 'edit': regista/desfaz cartões (só no mês corrente) e define os objetivos
- * por equipa. A tipificação dos colaboradores (Equipa) e as contas gerem-se no tab Utilizadores (só administrador).
+ * por equipa. O administrador escolhe a equipa de cada pessoa aqui mesmo (ou no tab Utilizadores);
+ * a alteração passa pela edge function admin-users, que só aceita administradores.
  * ──────────────────────────────────────────────────────────────────────────── */
 
 const SEM_EQUIPA = 'Por tipificar';
@@ -81,6 +83,15 @@ export default function CcgoPage() {
   const mesLabel = ref.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' });
   const podeRegistar = gere && off === 0;   // os cartões registam-se com a data de hoje
 
+  const mudarEquipa = async (u: AppUser, v: string) => {
+    setBusy(u.email!.toLowerCase());
+    try {
+      const novo = await updateUser(u.id, { equipa: isEquipa(v) ? v : null });
+      setUsers(us => us.map(x => (x.id === u.id ? { ...x, ...novo } : x)));
+      toast.success(`${u.nome || u.email} → ${isEquipa(v) ? v : 'sem equipa definida'}`);
+    } catch (e) { toast.error((e as Error).message); } finally { setBusy(null); }
+  };
+
   const acao = async (email: string, fn: () => Promise<void>) => {
     setBusy(email);
     try { await fn(); await carregarCartoes(); } catch (e) { toast.error((e as Error).message); } finally { setBusy(null); }
@@ -143,7 +154,7 @@ export default function CcgoPage() {
 
       {gere && nSem > 0 && (
         <div className="rounded border border-amber-500/40 bg-amber-100 px-3 py-2 text-xs text-amber-950 dark:bg-amber-500/15 dark:text-amber-100">
-          {nSem} {nSem === 1 ? 'colaborador sem equipa' : 'colaboradores sem equipa'} (não entram nos totais). {isAdmin ? 'Define a equipa no tab Utilizadores.' : 'Pede ao administrador para os tipificar.'}
+          {nSem} {nSem === 1 ? 'colaborador sem equipa' : 'colaboradores sem equipa'} (não entram nos totais). {isAdmin ? 'Escolhe a equipa de cada um na lista abaixo.' : 'Pede ao administrador para os tipificar.'}
         </div>
       )}
       {gere && nSemLocal > 0 && (
@@ -172,7 +183,7 @@ export default function CcgoPage() {
               {ls.map(l => {
                 const ocupado = busy === l.email;
                 return (
-                  <li key={l.email} className="flex items-center gap-3 px-3 py-2.5">
+                  <li key={l.email} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5 sm:flex-nowrap">
                     <span className={cn('flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold',
                       l.cumprido ? 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200')}>
                       {l.cumprido ? <Check className="h-3.5 w-3.5" /> : l.feitos}
@@ -181,6 +192,19 @@ export default function CcgoPage() {
                       <div className="truncate text-sm font-medium">{l.u.nome || l.email}</div>
                       <div className="truncate text-xs text-muted-foreground">{[l.u.perfil, locaisDoPerfil(l.u.local).join(', ')].filter(Boolean).join(' · ') || l.email}</div>
                     </div>
+                    {isAdmin && (
+                      <Select value={isEquipa(l.u.equipa) ? l.u.equipa : '__auto'} disabled={ocupado}
+                        onValueChange={v => mudarEquipa(l.u, v === '__auto' ? '' : v)}>
+                        <SelectTrigger aria-label={`Equipa de ${l.u.nome || l.email}`}
+                          className={cn('order-last ml-9 h-8 w-[130px] shrink-0 text-xs sm:order-none sm:ml-0', !l.equipa && 'border-amber-500/60')}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__auto">{equipaDeduzida(l.u) ? `${equipaDeduzida(l.u)} (deduzida)` : 'Por definir'}</SelectItem>
+                          {EQUIPAS.map(e => <SelectItem key={e} value={e}>{e}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    )}
                     <span className="text-sm tabular-nums">{l.feitos}/{l.objetivo}</span>
                     {podeRegistar && (
                       <div className="flex gap-1">
