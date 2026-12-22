@@ -16,3 +16,7 @@ verify_jwt = false
 [functions.importar-extrair]
 # Validação do JWT feita dentro da função (getUser), como em admin-users.
 verify_jwt = false
+
+[functions.sync-anuncios]
+# Autenticação feita dentro da função: segredo do pg_cron ou getUser, como em admin-users.
+verify_jwt = false

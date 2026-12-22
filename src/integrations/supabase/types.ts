@@ -1106,6 +1106,43 @@ export type Database = {
         }
         Relationships: []
       }
+      demos_anuncios: {
+        Row: {
+          chassis: string
+          encontrado_por: string | null
+          fotos: NonNullable<Json>
+          matricula_site: string | null
+          miniatura: string | null
+          preco: number | null
+          url: string | null
+          verificado_em: string
+          vin: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          chassis: string
+          encontrado_por?: string | null
+          fotos?: NonNullable<Json>
+          matricula_site?: string | null
+          miniatura?: string | null
+          preco?: number | null
+          url?: string | null
+          verificado_em?: string
+          vin?: string | null
+        }
+        Update: {
+          chassis?: string
+          encontrado_por?: string | null
+          fotos?: NonNullable<Json>
+          matricula_site?: string | null
+          miniatura?: string | null
+          preco?: number | null
+          url?: string | null
+          verificado_em?: string
+          vin?: string | null
+        }
+        Relationships: []
+      }
       demos_avisos_preco: {
         Row: {
           avisado_em: string
@@ -3491,6 +3528,8 @@ export type Database = {
         }[]
       }
       sf_perfil_insercao: { Args: Record<PropertyKey, never>; Returns: Json }
+      sync_anuncios_agendar: { Args: { p_url: string }; Returns: undefined }
+      sync_anuncios_cron_ok: { Args: { p_segredo: string }; Returns: boolean }
       tabs_por_local: { Args: Record<PropertyKey, never>; Returns: string[] }
       url_encode: { Args: { p_text: string }; Returns: string }
       viatura_do_meu_local: { Args: { p_chassis: string }; Returns: boolean }

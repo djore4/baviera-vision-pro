@@ -21,6 +21,8 @@ import { comissaoTotalFixa } from '@/lib/demo-comissao';
 import VendidasPanel from '@/components/demos/VendidasPanel';
 import CartaoViatura, { type CartaoVM } from '@/components/demos/CartaoViatura';
 import { PublicacaoAviso } from '@/components/demos/PublicacaoSite';
+import { AnuncioSite } from '@/components/demos/AnuncioSite';
+import { carregarAnuncios, type Anuncio } from '@/lib/anunciosSite';
 import { carregarPendentes, pubAtrasada, type PubPendente } from '@/lib/publicacaoSite';
 import { chip, btnPrimary, btnSecondary, btnGhost } from '@/lib/chip';
 import { TIPOS_NEGOCIO, MARCAS, TODAS, TODOS, tipoNegocio, marcasDe, opcoesFiltro, concessaoInicial } from '@/lib/viaturasFiltros';
@@ -381,6 +383,11 @@ export default function DemosPage() {
   const [premiosPeriodo, setPremiosPeriodo] = useState<Record<string, PremioPeriodo> | null>(null);
   // Preços por publicar no site (demos_publicacao_site): chassis → pendência.
   const [pubs, setPubs] = useState<Record<string, PubPendente>>({});
+  // Anúncios em caetano.pt (demos_anuncios): chassis → anúncio; null = tabela por aplicar.
+  const [anuncios, setAnuncios] = useState<Record<string, Anuncio> | null>(null);
+  const handleAnuncio = useCallback((a: Anuncio) => setAnuncios(prev => ({ ...prev, [a.chassis]: a })), []);
+  // Miniatura da lista: a capa escolhida à mão ou, sem ela, a foto do anúncio.
+  const miniatura = (chassis: string) => capas[chassis] ?? anuncios?.[chassis]?.miniatura ?? undefined;
   const recarregarPubs = useCallback(async () => { setPubs(await carregarPendentes()); }, []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -413,12 +420,13 @@ export default function DemosPage() {
       console.warn('demos_viaturas() em falta na base de dados: a ler a tabela viaturas. Aplicar a migração 20261012120000.');
       viaturasQ = await supabase.from('viaturas').select('*') as unknown as typeof viaturasQ;
     }
-    const [viaturasRes, capasRes, premiosRes, pubsRes] = await Promise.all([
+    const [viaturasRes, capasRes, premiosRes, pubsRes, anunciosRes] = await Promise.all([
       Promise.resolve(viaturasQ),
       supabase.from('demo_capas').select('chassis, url'),
       supabase.from('demos_premios').select('chassis, premio, inicio, fim, descricao')
         .then(r => (r.error ? supabase.from('demos_premios').select('chassis, premio') : r)),
       carregarPendentes(),
+      carregarAnuncios(),
     ]);
     if (viaturasRes.error) { setError(viaturasRes.error.message); setRows([]); setLoading(false); return; }
     setError(null);
@@ -436,6 +444,7 @@ export default function DemosPage() {
     setPremiosPeriodo(premiosRes.error || (linhas.length > 0 && !('inicio' in linhas[0])) ? null
       : Object.fromEntries(linhas.map(l => [l.chassis, { inicio: l.inicio ?? null, fim: l.fim ?? null, descricao: l.descricao ?? null }])));
     setPubs(pubsRes);
+    setAnuncios(anunciosRes);
     setRows(((viaturasRes.data as Viatura[]) ?? []).map(buildRow));
     setCapas(capaMap);
     setLoading(false);
@@ -764,7 +773,7 @@ export default function DemosPage() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" data-testid="demos-cartoes">
           {filtered.map(r => (
             <CartaoViatura
-              key={r.chassis} vm={cartaoVM(r, capas[r.chassis], pubs[r.chassis])}
+              key={r.chassis} vm={cartaoVM(r, miniatura(r.chassis), pubs[r.chassis])}
               podeReservar={podeReservarRow(r)} reservando={reservando === r.chassis}
               onReservar={libertar => void reservar(r.chassis, libertar)}
               onAbrir={() => (podeGerirPrecos(r) ? setPrecosChassis(r.chassis) : setSelectedChassis(r.chassis))}
@@ -848,8 +857,8 @@ export default function DemosPage() {
                           {destaque && <span className="text-orange-500 shrink-0 text-[11px] leading-none" title="Prémio de venda" aria-label="Com prémio de venda">★</span>}
                           {pubs[r.chassis] && <span data-testid="site-pendente" className={`rounded px-1 py-px text-[8px] font-black text-white shrink-0 ${pubAtrasada(pubs[r.chassis]) ? 'bg-red-600' : 'bg-amber-500'}`} title="Preço alterado e ainda não confirmado no site">SITE</span>}
                           {reservado && <span className="inline-flex items-center gap-0.5 rounded bg-yellow-400 px-1 py-px text-[8px] font-black text-black shrink-0" title={`Reservada por ${r.reserva_user || '—'} até ${fmtReserva(r.reserva_expira)}`}><Lock className="h-2 w-2" aria-hidden />RESERVADA</span>}
-                          {capas[r.chassis] && (
-                            <img src={capas[r.chassis]} alt="" className="h-5 w-7 rounded object-cover border border-border shrink-0" loading="lazy" />
+                          {miniatura(r.chassis) && (
+                            <img src={miniatura(r.chassis)} alt="" className="h-5 w-7 rounded object-cover border border-border shrink-0" loading="lazy" />
                           )}
                           <span className="truncate">{r.modelo || '—'}</span>
                         </span>
@@ -893,6 +902,7 @@ export default function DemosPage() {
         <ShareCard
           row={selected}
           capa={capas[selected.chassis]}
+          anuncio={anuncios?.[selected.chassis]}
           canEdit={canEdit('demos')}
           email={session?.user.email ?? null}
           podeReservar={podeReservarRow(selected)}
@@ -900,9 +910,15 @@ export default function DemosPage() {
           onReservar={reservar}
           onCapaChange={handleCapaChange}
           onClose={() => setSelectedChassis(null)}
-          aviso={pubs[selected.chassis] && (
-            <PublicacaoAviso pub={pubs[selected.chassis]} podeConfirmar={podeGerirPrecos(selected)} onConfirmado={handlePubConfirmada} />
-          )}
+          aviso={<>
+            {pubs[selected.chassis] && (
+              <PublicacaoAviso pub={pubs[selected.chassis]} podeConfirmar={podeGerirPrecos(selected)} onConfirmado={handlePubConfirmada} />
+            )}
+            {anuncios && (
+              <AnuncioSite chassis={selected.chassis} anuncio={anuncios[selected.chassis]} preco={selected._p.pvp_desc}
+                matricula={selected.matricula} onAtualizado={handleAnuncio} />
+            )}
+          </>}
         />
       )}
 
@@ -963,9 +979,15 @@ export default function DemosPage() {
             if (periodo) setPremiosPeriodo(prev => (prev ? { ...prev, [precosRow.chassis]: periodo } : prev));
           }}
           onAbrirCartao={() => { setPrecosChassis(null); setSelectedChassis(precosRow.chassis); }}
-          aviso={pubs[precosRow.chassis] && (
-            <PublicacaoAviso pub={pubs[precosRow.chassis]} podeConfirmar={podeGerirPrecos(precosRow)} onConfirmado={handlePubConfirmada} />
-          )}
+          aviso={<>
+            {pubs[precosRow.chassis] && (
+              <PublicacaoAviso pub={pubs[precosRow.chassis]} podeConfirmar={podeGerirPrecos(precosRow)} onConfirmado={handlePubConfirmada} />
+            )}
+            {anuncios && (
+              <AnuncioSite chassis={precosRow.chassis} anuncio={anuncios[precosRow.chassis]} preco={precosRow._p.pvp_desc}
+                matricula={precosRow.matricula} onAtualizado={handleAnuncio} />
+            )}
+          </>}
           onArquivar={capabilities.demosGestao ? () => arquivar(precosRow.chassis) : undefined}
         />
       )}
@@ -1010,7 +1032,7 @@ function ReservaControlo({ row, reservado, pode, busy, onToggle }: {
 /* ── Cartão de partilha / detalhe ─────────────────────────────────────────────*/
 const TRANSPARENT_PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
-function shareText(r: Row): string {
+function shareText(r: Row, anuncioUrl?: string | null): string {
   const L: string[] = [];
   L.push(`🚗 ${[r.modelo, r.versao].filter(Boolean).join(' ')}`.trim());
   const meta = [r._local !== '—' ? `📍 ${r._local}` : '', r._tipologia.join('/')].filter(Boolean).join(' · ');
@@ -1020,17 +1042,19 @@ function shareText(r: Row): string {
   if (r._p.pvp > 0) L.push(`PVP: ${eur(r._p.pvp)}`);
   if (r._p.desc_eur > 0) L.push(`Desconto: ${eur(r._p.desc_eur)} (${perc(r._p.desc_perc)})`);
   if (r._p.pvp_desc > 0) L.push(`💰 PVP Final: ${eur(r._p.pvp_desc)}`);
+  if (anuncioUrl) L.push(`🔗 Anúncio: ${anuncioUrl}`);
   if (r.link_fotos && r.link_fotos.trim() !== '') L.push(`📷 Fotos: ${r.link_fotos}`);
   return L.join('\n');
 }
 
-function ShareCard({ row, capa, canEdit, email, podeReservar, reservando, onReservar, onCapaChange, onClose, aviso }: {
+function ShareCard({ row, capa, anuncio, canEdit, email, podeReservar, reservando, onReservar, onCapaChange, onClose, aviso }: {
   row: Row;
   aviso?: ReactNode;
   podeReservar: boolean;
   reservando: boolean;
   onReservar: (chassis: string, libertar: boolean) => void;
   capa?: string;
+  anuncio?: Anuncio;
   canEdit: boolean;
   email: string | null;
   onCapaChange: (chassis: string, url: string | null) => void;
@@ -1045,11 +1069,12 @@ function ShareCard({ row, capa, canEdit, email, podeReservar, reservando, onRese
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  // A capa manual (upload) tem prioridade; só se procura a automática sem capa.
+  // Prioridade: capa manual (upload), foto principal do anúncio, imagem do link de fotos.
+  const fotoAnuncio = anuncio?.fotos[0];
   useEffect(() => {
     let alive = true;
     setImgError(false);
-    if (capa) { setAutoPhoto(undefined); return; }
+    if (capa || fotoAnuncio) { setAutoPhoto(undefined); return; }
     const link = row.link_fotos?.trim();
     if (!link) { setAutoPhoto(null); return; }
     setAutoPhoto(undefined);
@@ -1061,10 +1086,10 @@ function ShareCard({ row, capa, canEdit, email, podeReservar, reservando, onRese
       } catch { if (alive) setAutoPhoto(null); }
     })();
     return () => { alive = false; };
-  }, [row.link_fotos, capa]);
+  }, [row.link_fotos, capa, fotoAnuncio]);
 
-  const finalUrl = capa ?? (typeof autoPhoto === 'string' ? autoPhoto : null);
-  const photoLoading = !capa && autoPhoto === undefined && !!row.link_fotos?.trim();
+  const finalUrl = capa ?? fotoAnuncio ?? (typeof autoPhoto === 'string' ? autoPhoto : null);
+  const photoLoading = !capa && !fotoAnuncio && autoPhoto === undefined && !!row.link_fotos?.trim();
 
   async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -1167,7 +1192,7 @@ function ShareCard({ row, capa, canEdit, email, podeReservar, reservando, onRese
   }
 
   async function copiar() {
-    try { await navigator.clipboard.writeText(shareText(row)); toast.success('Resumo copiado.'); }
+    try { await navigator.clipboard.writeText(shareText(row, anuncio?.url)); toast.success('Resumo copiado.'); }
     catch { toast.error('Não foi possível copiar.'); }
   }
 
