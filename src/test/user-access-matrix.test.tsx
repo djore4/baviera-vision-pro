@@ -33,16 +33,16 @@ describe('Contas: o que cada conta pode fazer', () => {
     fireEvent.click(screen.getByRole('button', { name: /Ver os acessos de Joana Lopes/ }));
     expect(within(linha('Negócios')).getByText('Consulta')).toBeTruthy();
     expect(within(linha('Negócios')).getByText('Perfil · Porto · sem equipa')).toBeTruthy();
-    expect(screen.queryByText('Funil')).toBeNull();                 // sem acesso fora de Aveiro e escondido por defeito
+    expect(screen.queryByText('Negócios · Funil')).toBeNull();                 // sem acesso fora de Aveiro e escondido por defeito
     fireEvent.click(screen.getByRole('checkbox', { name: /Mostrar também sem acesso/ }));
-    expect(within(linha('Funil')).getByText('Sem acesso')).toBeTruthy();
+    expect(within(linha('Negócios · Funil')).getByText('Sem acesso')).toBeTruthy();
   });
 
   it('em Aveiro segue a matriz completa', () => {
     montar();
     fireEvent.click(screen.getByRole('button', { name: /Ver os acessos de Rui Duarte/ }));
     expect(within(linha('Negócios')).getByText('Edição')).toBeTruthy();
-    expect(within(linha('Funil')).getByText('Consulta')).toBeTruthy();
+    expect(within(linha('Negócios · Funil')).getByText('Consulta')).toBeTruthy();
     expect(within(linha('Negócios')).getByText('Perfil · Aveiro · sem equipa')).toBeTruthy();
   });
 });

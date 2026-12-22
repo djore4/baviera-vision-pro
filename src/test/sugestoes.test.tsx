@@ -24,7 +24,7 @@ import SugestoesPage from '@/pages/SugestoesPage';
 import { estadoDef, tipoDef } from '@/lib/sugestoes';
 
 const mk = (id: string, over: Partial<Sugestao> = {}): Sugestao => ({
-  id, tipo: 'ideia', titulo: `Sugestão ${id}`, descricao: `Detalhes ${id}`, pagina: '/funil', estado: 'nova', resposta: null,
+  id, tipo: 'ideia', titulo: `Sugestão ${id}`, descricao: `Detalhes ${id}`, pagina: '/negocio/funil', estado: 'nova', resposta: null,
   autor_email: 'ana@x.pt', autor_nome: 'Ana', created_at: '2026-10-20T10:00:00Z', updated_at: '2026-10-20T10:00:00Z', ...over,
 });
 
@@ -34,11 +34,11 @@ describe('SugestaoDialog', () => {
   it('envia tipo, título, detalhes e a página em que estava', async () => {
     const onSent = vi.fn();
     render(
-      <MemoryRouter initialEntries={['/funil']}>
+      <MemoryRouter initialEntries={['/negocio/funil']}>
         <SugestaoDialog open onOpenChange={() => {}} onSent={onSent} />
       </MemoryRouter>,
     );
-    expect(screen.getByText('Funil')).toBeTruthy(); // etiqueta da página
+    expect(screen.getByText('Negócios · Funil')).toBeTruthy(); // etiqueta da página
     const enviar = screen.getByRole('button', { name: /Enviar/ }) as HTMLButtonElement;
     expect(enviar.disabled).toBe(true); // sem título
     fireEvent.click(screen.getByRole('radio', { name: /Problema/ }));
@@ -46,7 +46,7 @@ describe('SugestaoDialog', () => {
     fireEvent.change(screen.getByLabelText(/Detalhes/), { target: { value: 'Em todas as tabelas' } });
     fireEvent.click(enviar);
     await waitFor(() => expect(criarSugestao).toHaveBeenCalledWith({
-      tipo: 'problema', titulo: '  Exportar para Excel ', descricao: 'Em todas as tabelas', pagina: '/funil',
+      tipo: 'problema', titulo: '  Exportar para Excel ', descricao: 'Em todas as tabelas', pagina: '/negocio/funil',
     }));
     await waitFor(() => expect(onSent).toHaveBeenCalled());
   });

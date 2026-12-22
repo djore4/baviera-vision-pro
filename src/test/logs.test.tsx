@@ -41,7 +41,7 @@ describe('haQuanto', () => {
 
 describe('Página Logs', () => {
   const dados = [
-    mk('ana@x.pt', { nome: 'Ana', ultimo_login: iso(60 * 24 * 3), ultima_atividade: iso(10), sessoes: 4, paginas: 37, pagina_top: '/funil' }),
+    mk('ana@x.pt', { nome: 'Ana', ultimo_login: iso(60 * 24 * 3), ultima_atividade: iso(10), sessoes: 4, paginas: 37, pagina_top: '/negocio/funil' }),
     mk('rui@x.pt', { nome: 'Rui' }),
   ];
 
@@ -51,7 +51,7 @@ describe('Página Logs', () => {
     expect(await screen.findByText('Ana')).toBeTruthy();
     expect(screen.getByText('há 3 dias')).toBeTruthy();
     expect(screen.getByText('há 10 min')).toBeTruthy();
-    expect(screen.getByText('Funil')).toBeTruthy();       // etiqueta do tab, não a rota
+    expect(screen.getByText('Negócios · Funil')).toBeTruthy();       // etiqueta do tab, não a rota
     expect(screen.getByText('Nunca')).toBeTruthy();       // Rui
     expect(screen.getByText('Sem registo')).toBeTruthy();
     expect(screen.getByText(/1 sem nunca entrar/)).toBeTruthy();
@@ -92,9 +92,9 @@ describe('ActivityTracker', () => {
   function Ir() { const nav = useNavigate(); return <button onClick={() => nav('/stock')}>ir</button>; }
 
   it('regista a sessão uma vez e cada página aberta, sem repetir a mesma', async () => {
-    render(<MemoryRouter initialEntries={['/funil']}><ActivityTracker /><Ir /></MemoryRouter>);
-    await waitFor(() => expect(registarAtividade).toHaveBeenCalledWith('pagina', '/funil'));
-    expect(registarAtividade).toHaveBeenCalledWith('sessao', '/funil');
+    render(<MemoryRouter initialEntries={['/negocio/funil']}><ActivityTracker /><Ir /></MemoryRouter>);
+    await waitFor(() => expect(registarAtividade).toHaveBeenCalledWith('pagina', '/negocio/funil'));
+    expect(registarAtividade).toHaveBeenCalledWith('sessao', '/negocio/funil');
     fireEvent.click(screen.getByText('ir'));
     await waitFor(() => expect(registarAtividade).toHaveBeenCalledWith('pagina', '/stock'));
     expect(registarAtividade.mock.calls.filter(c => c[0] === 'sessao')).toHaveLength(1);
