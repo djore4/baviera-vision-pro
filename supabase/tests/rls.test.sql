@@ -303,6 +303,17 @@ select t.check('vn: marca como lida só em seu nome',
 select t.check('vn: não altera estado de leitura alheio',
   t.dml($q$ update public.notification_reads set read_at = now() where user_email = 'cv@x.pt' $q$) = 0
   and t.dml($q$ delete from public.notification_reads where user_email = 'cv@x.pt' $q$) = 0);
+-- O cliente apaga com ON CONFLICT DO NOTHING; DO UPDATE exigiria o privilégio de UPDATE, que ninguém tem.
+select t.check('vn: apaga notificações só para si, e repetir não dá erro',
+  t.dml($q$ insert into public.notification_apagadas (notification_id, user_email)
+            select id, 'vn@x.pt' from public.notifications limit 1
+            on conflict (notification_id, user_email) do nothing $q$) = 1
+  and t.dml($q$ insert into public.notification_apagadas (notification_id, user_email)
+            select notification_id, user_email from public.notification_apagadas
+            on conflict (notification_id, user_email) do nothing $q$) = 0
+  and t.dml($q$ insert into public.notification_apagadas (notification_id, user_email)
+            select id, 'cv@x.pt' from public.notifications limit 1
+            on conflict (notification_id, user_email) do nothing $q$) = -1);
 -- storage
 select t.check('vn: escreve escala VN (editável por todos com acesso)',
   t.can_insert_obj('excel-files', 'escala-teste.json'));
