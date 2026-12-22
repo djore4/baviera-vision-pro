@@ -163,6 +163,17 @@ describe('Negócios substitui WIP, Produção e Carteira', () => {
     expect(vn.slice(0, 3)).toEqual(['painel', 'negocio', 'funil']);
   });
 
+  it('o Funil é um sub-tab do Negócios: sem item próprio no menu, com permissão própria na matriz', async () => {
+    const { veNoMenu, navTabOf } = await import('@/lib/permissions');
+    const funil = TABS.find(t => t.key === 'funil')!;
+    const negocio = TABS.find(t => t.key === 'negocio')!;
+    expect(funil.path).toBe('/negocio/funil');
+    expect(navTabOf(funil).key).toBe('negocio');
+    expect(veNoMenu(funil, () => true)).toBe(false);
+    expect(veNoMenu(negocio, k => k === 'funil')).toBe(true); // só o Funil: o item Negócios aparece
+    expect(PERMISSION_TABS.some(t => t.key === 'funil')).toBe(true);
+  });
+
   it('WIP, Produção e Carteira ficam no Arquivo e fora da matriz', () => {
     for (const k of ['retails', 'producao', 'carteira']) {
       expect(ARCHIVED_TAB_KEYS).toContain(k);

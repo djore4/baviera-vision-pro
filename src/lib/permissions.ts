@@ -59,7 +59,9 @@ const ALL_TABS: TabDef[] = [
   // Negócios: substitui o WIP, a Produção e a Carteira (arquivados, ver ARCHIVED_TAB_KEYS).
   // O acesso inicial copia o desses três (migração negocios_acesso).
   { key: 'negocio', label: 'Negócios', path: '/negocio', area: 'vn' },
-  { key: 'funil', label: 'Funil', path: '/funil', area: 'vn' },
+  // Sub-tab do Negócios, com permissão própria (a chave 'funil' é a que a RLS usa): um perfil pode ter
+  // só o Funil, ou o Negócios sem ele.
+  { key: 'funil', label: 'Negócios · Funil', path: '/negocio/funil', area: 'vn', navParent: 'negocio' },
   { key: 'retails', label: 'WIP', path: '/retails', area: 'vn' },
   { key: 'producao', label: 'Produção', path: '/producao', area: 'vn' },
   { key: 'carteira', label: 'Carteira', path: '/carteira', area: 'vn' },

@@ -132,7 +132,7 @@ export const DESTINO: Record<RegraId, { tab: string; path: string; label: string
   'reducao-preco': { tab: 'demos', path: '/demos', label: 'Demos' },
   'premio-venda': { tab: 'demos', path: '/demos', label: 'Demos' },
   'seguro-pendente': { tab: 'seguros', path: '/seguros', label: 'Seguros' },
-  'negocio-quente': { tab: 'funil', path: '/funil', label: 'Funil' },
+  'negocio-quente': { tab: 'funil', path: '/negocio/funil', label: 'Funil' },
 };
 
 /** Nomes curtos das regras (gráfico resumo, filtros). */

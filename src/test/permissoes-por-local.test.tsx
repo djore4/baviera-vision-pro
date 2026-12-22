@@ -36,7 +36,7 @@ describe('Matriz de um perfil: Local → Equipa → Tabs', () => {
     expect(cel('Negócios', 'Aveiro', 'BMW VN')).toHaveAccessibleName(/Consulta/);
     expect(cel('Negócios', 'Aveiro', 'Sem equipa')).toHaveAccessibleName(/Consulta/);
     expect(cel('Negócios', 'Porto', 'BMW VN')).toHaveAccessibleName(/Sem acesso/);
-    expect(cel('Funil', 'Porto', 'BMW VN')).toHaveAccessibleName(/Consulta/);
+    expect(cel('Negócios · Funil', 'Porto', 'BMW VN')).toHaveAccessibleName(/Consulta/);
   });
 
   it('o clique percorre sem acesso → consulta → edição → sem acesso numa só célula', () => {
@@ -67,7 +67,7 @@ describe('Matriz de um perfil: Local → Equipa → Tabs', () => {
     fireEvent.click(screen.getByRole('combobox', { name: 'Copiar do local' })); fireEvent.click(screen.getByRole('option', { name: 'Aveiro' }));
     fireEvent.click(screen.getByRole('combobox', { name: 'Copiar para o local' })); fireEvent.click(screen.getByRole('option', { name: 'Maia' }));
     fireEvent.click(screen.getByRole('button', { name: 'Copiar' }));
-    expect(cel('Funil', 'Maia', 'BMW VN')).toHaveAccessibleName(/Edição/);
+    expect(cel('Negócios · Funil', 'Maia', 'BMW VN')).toHaveAccessibleName(/Edição/);
     expect(cel('Negócios', 'Maia', 'Sem equipa')).toHaveAccessibleName(/Consulta/);
   });
 
