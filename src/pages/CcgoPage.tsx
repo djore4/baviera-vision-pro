@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { type AppUser, listUsers } from '@/lib/permissions';
 import {
-  apagarRegisto, definirObjetivo, EQUIPAS, equipaDe, listarObjetivos, listarRegistosDoMes, objetivoDe, progresso,
+  apagarRegisto, definirObjetivo, doLocalCcgo, EQUIPAS, LOCAL_CARTAO_GO, equipaDe, listarObjetivos, listarRegistosDoMes, objetivoDe, progresso,
   registarCartao, type CartaoGoRegisto, type Equipa, type Objetivos,
 } from '@/lib/cartao-go';
 import { locaisDoPerfil } from '@/lib/locations';
@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 
 /* ── Tab Caetano Go (CCGo) ─────────────────────────────────────────────
  * Cartões feitos por responsável e por equipa (BMW VN, BMW VU, Motorrad, APV), mês a mês.
+ * Só entram colaboradores de Aveiro (LOCAL_CARTAO_GO, local definido em Utilizadores).
  * 'view': consulta; 'edit': regista/desfaz cartões (só no mês corrente) e define os objetivos
  * por equipa. A tipificação dos colaboradores (Equipa) e as contas gerem-se no tab Utilizadores (só administrador).
  * ──────────────────────────────────────────────────────────────────────────── */
@@ -53,12 +54,16 @@ export default function CcgoPage() {
 
   useEffect(() => { setLoading(true); void Promise.all([carregarUsers(), carregarCartoes()]).finally(() => setLoading(false)); }, [carregarUsers, carregarCartoes]);
 
-  const linhas = useMemo(() => users.filter(u => !!u.email).map(u => {
+  // Só colaboradores de Aveiro; quem não tem local definido fica de fora (avisa-se quem gere).
+  const comEmail = useMemo(() => users.filter(u => !!u.email), [users]);
+  const nSemLocal = useMemo(() => comEmail.filter(u => locaisDoPerfil(u.local).length === 0).length, [comEmail]);
+
+  const linhas = useMemo(() => comEmail.filter(doLocalCcgo).map(u => {
     const equipa = equipaDe(u);
     const email = u.email!.toLowerCase();
     const regs = registos.filter(r => r.vendedor_email === email);
     return { u, email, equipa, regs, ...progresso(regs.length, objetivoDe(equipa, objetivos)) };
-  }), [users, registos, objetivos]);
+  }), [comEmail, registos, objetivos]);
 
   // Só entra no controlo quem tem equipa; os por tipificar só os vê quem gere.
   const visiveis = useMemo(() => linhas
@@ -141,6 +146,11 @@ export default function CcgoPage() {
           {nSem} {nSem === 1 ? 'colaborador sem equipa' : 'colaboradores sem equipa'} (não entram nos totais). {isAdmin ? 'Define a equipa no tab Utilizadores.' : 'Pede ao administrador para os tipificar.'}
         </div>
       )}
+      {gere && nSemLocal > 0 && (
+        <div className="rounded border border-amber-500/40 bg-amber-100 px-3 py-2 text-xs text-amber-950 dark:bg-amber-500/15 dark:text-amber-100">
+          {nSemLocal} {nSemLocal === 1 ? 'colaborador sem local definido não aparece' : 'colaboradores sem local definido não aparecem'} (só se mostra {LOCAL_CARTAO_GO}). {isAdmin ? 'Define o local no tab Utilizadores.' : 'Pede ao administrador para o definir.'}
+        </div>
+      )}
       {erro && <div className="rounded border border-destructive/20 bg-destructive/10 px-3 py-2 text-xs text-destructive">{erro}</div>}
 
       <div className="relative max-w-xs">
@@ -199,6 +209,6 @@ export default function CcgoPage() {
 const Titulo = () => (
   <div>
     <h1 className="text-base font-semibold">Caetano Go</h1>
-    <p className="text-xs text-muted-foreground">Cartões feitos por responsável e por equipa.</p>
+    <p className="text-xs text-muted-foreground">Cartões feitos por responsável e por equipa · {LOCAL_CARTAO_GO}.</p>
   </div>
 );

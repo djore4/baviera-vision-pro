@@ -50,6 +50,11 @@ export const PERFIL_CARTAO_GO = 'Vendedor VN';
 /** Local (stand) a quem o aviso se dirige, em nome canónico (app_users.local). */
 export const LOCAL_CARTAO_GO = 'Aveiro';
 
+/** O tab Caetano Go só mostra colaboradores do local LOCAL_CARTAO_GO (qualquer função/equipa).
+ *  Quem não tem local definido fica de fora — o local define-se em Utilizadores. */
+export const doLocalCcgo = (u: { local?: unknown } | null | undefined) =>
+  !!u && locaisDoPerfil(u.local).includes(LOCAL_CARTAO_GO);
+
 export const isVendedorVN = (perfil: string | null | undefined) =>
   (perfil ?? '').trim().toLowerCase() === PERFIL_CARTAO_GO.toLowerCase();
 
@@ -60,7 +65,7 @@ export const isVendedorBmwVN = (u: { perfil?: string | null; equipa?: string | n
 /** O aviso e o acompanhamento são só dos vendedores de BMW VN do local LOCAL_CARTAO_GO.
  *  Quem não tem local definido (ou tem outro) fica de fora — o local define-se em Utilizadores. */
 export const aplicaCartaoGo = (u: { perfil?: string | null; equipa?: string | null; local?: unknown } | null | undefined) =>
-  !!u && isVendedorBmwVN(u) && locaisDoPerfil(u.local).includes(LOCAL_CARTAO_GO);
+  !!u && isVendedorBmwVN(u) && doLocalCcgo(u);
 
 export interface CartaoGoRegisto {
   id: string;
