@@ -10,7 +10,7 @@ import { formatDate, isRetailType } from '@/lib/viaturas';
 import { ArrowUpDown, ArrowUp, ArrowDown, Search, Download, Plus } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell, Legend, LabelList, LineChart, Line,
+  PieChart, Pie, Cell, Legend, LabelList, AreaChart, Area,
 } from 'recharts';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -29,7 +29,7 @@ const FIN_COLORS: Record<string, string> = { PP: '#1C69D4', FS: '#16A34A', Fext:
 type SortKey = 'resp' | 'neg' | 'mes1' | 'type' | 'model' | 'version' | 'cliente' | 'fin' | 'biz' | 'enc' | 'chas' | 'mat' | 'week198';
 type SortDir = 'asc' | 'desc';
 
-/** `emNegocio`: sub-tab Carteira do Negócio VN. Sai o método de pagamento e entra a % de BEV com
+/** `emNegocio`: sub-tab Carteira do Negócio VN. Sai o método de pagamento e o "Novo negócio" e entra a % de BEV com
  *  lead CME aberta; a Tipologia junta GKL e M a QoR e BEV. */
 export default function CarteiraPage({ emNegocio = false }: { emNegocio?: boolean }) {
   const { data } = useData();
@@ -483,8 +483,8 @@ export default function CarteiraPage({ emNegocio = false }: { emNegocio?: boolea
       <div className="bg-card border border-border rounded-lg">
         <div className="px-2 py-1.5 border-b border-border flex items-center justify-between gap-2 flex-wrap">
           <h3 className="text-[11px] font-semibold text-muted-foreground uppercase">Carteira ({tableData.length})</h3>
-          <div className="flex items-center gap-2">
-            <div className="relative w-full sm:w-48">
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
               <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground" />
               <Input placeholder="Pesquisar..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="h-7 pl-7 text-[11px]" />
             </div>
@@ -492,7 +492,7 @@ export default function CarteiraPage({ emNegocio = false }: { emNegocio?: boolea
             <Button variant="outline" size="sm" className="h-7 gap-1 text-[11px]" onClick={exportCSV}>
               <Download className="h-3 w-3" />CSV
             </Button>
-            {canEditRecords && (
+            {canEditRecords && !emNegocio && (
               <Button size="sm" className="h-7 gap-1 text-[11px]" onClick={novoNegocio}>
                 <Plus className="h-3 w-3" />Novo negócio
               </Button>
@@ -632,15 +632,22 @@ function EvolucaoCarteira({ pontos }: { pontos: PontoCarteira[] }) {
         </div>
       </div>
       <ResponsiveContainer width="100%" height={170}>
-        <LineChart data={pontos.map(p => ({ ...p, rotulo: rotuloDia1(p.mes) }))} margin={{ top: 16, right: 16, bottom: 0, left: -16 }}>
+        <AreaChart data={pontos.map(p => ({ ...p, rotulo: rotuloDia1(p.mes) }))} margin={{ top: 16, right: 24, bottom: 0, left: -16 }}>
+          <defs>
+            <linearGradient id="evolucao-carteira" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#1C69D4" stopOpacity={0.5} />
+              <stop offset="100%" stopColor="#1C69D4" stopOpacity={0} />
+            </linearGradient>
+          </defs>
           <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
           <XAxis dataKey="rotulo" tick={{ fontSize: 9 }} interval={0} />
           <YAxis tick={{ fontSize: 10 }} allowDecimals={false} domain={['auto', 'auto']} />
           <Tooltip formatter={(v: number) => [v, 'Em carteira']} />
-          <Line type="monotone" dataKey="valor" name="Em carteira" stroke="#1C69D4" strokeWidth={3.5} dot={{ r: 4 }} activeDot={{ r: 6 }} isAnimationActive={false}>
+          <Area type="monotone" dataKey="valor" name="Em carteira" stroke="#1C69D4" strokeWidth={3.5}
+            fill="url(#evolucao-carteira)" fillOpacity={1} dot={{ r: 4, fill: '#fff', fillOpacity: 1 }} activeDot={{ r: 6 }} isAnimationActive={false}>
             <LabelList dataKey="valor" position="top" fontSize={9} fontWeight="bold" fill="hsl(var(--foreground))" />
-          </Line>
-        </LineChart>
+          </Area>
+        </AreaChart>
       </ResponsiveContainer>
     </div>
   );
