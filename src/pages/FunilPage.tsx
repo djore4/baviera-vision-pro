@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useData } from '@/contexts/DataContext';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { useRecordEditor } from '@/components/RecordEditor';
 import { FunilBoard, FUNIL_STATUSES, type FunilRow } from '@/components/funil/FunilBoard';
-import { getMinhasIniciais, negocioMeu } from '@/lib/funil-escopo';
+import { negocioMeu, useMinhasIniciais } from '@/lib/funil-escopo';
 
 export default function FunilPage() {
   const { data } = useData();
@@ -14,13 +14,7 @@ export default function FunilPage() {
   const editaTudo = canEdit('dados') || canEdit('database');
   const editaOsSeus = !editaTudo && canEdit('funil');
 
-  const [minhas, setMinhas] = useState<string[]>([]);
-  useEffect(() => {
-    if (!editaOsSeus) return;
-    let alive = true;
-    getMinhasIniciais().then(i => { if (alive) setMinhas(i); }).catch(() => { /* sem iniciais: só consulta */ });
-    return () => { alive = false; };
-  }, [editaOsSeus]);
+  const minhas = useMinhasIniciais(editaOsSeus);
 
   const records = useMemo<FunilRow[]>(() =>
     (data?.control ?? [])

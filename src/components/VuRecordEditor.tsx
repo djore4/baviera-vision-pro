@@ -2,17 +2,20 @@ import { createContext, useCallback, useContext, useRef, useState } from 'react'
 import { X, Check, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ChoiceOrTypeField, MonthPicker, ResponsavelField, hojeIso } from '@/components/RecordEditor';
+import { usePermissions } from '@/contexts/PermissionsContext';
+import { useMinhasIniciais } from '@/lib/funil-escopo';
 import { vendedorInitials } from '@/lib/team';
 import { modelOptions, versionOptions } from '@/lib/vehicle-options';
 import {
-  EMPTY_VU_FORM, VU_FIN_OPTS, VU_GAR_OPTS, VU_PROV_OPTS, VU_RECORDS_CHANGED_EVENT, VU_STATUS_OPTS, VU_TYPE_OPTS,
-  applyVuDfatChange, applyVuStatusChange, deleteControlVu, getControlVuForm, isVuFaturado, loadControlVuFromDb, saveControlVu, validateVuForm,
+  EMPTY_VU_FORM, VU_FIN_OPTS, VU_FUNIL_STATUSES, VU_GAR_OPTS, VU_PROV_OPTS, VU_RECORDS_CHANGED_EVENT, VU_STATUS_OPTS, VU_TYPE_OPTS,
+  applyVuDfatChange, applyVuStatusChange, deleteControlVu, getControlVuForm, isVuFaturado, isVuFunilStatus, loadControlVuFromDb, saveControlVu, validateVuForm,
   type VuForm, type VuRecord,
 } from '@/lib/control-records-vu';
 
 /* Editor dos negócios das Viaturas Usadas (tabela control_records_vu): criar, editar
  * e eliminar diretamente na plataforma, à imagem do editor de registos VN. Quem pode
- * abrir o editor decide-se nas páginas (canEdit('dados'), igual à RLS da tabela). */
+ * abrir o editor decide-se nas páginas, igual à RLS da tabela: 'dados' em edição escreve tudo;
+ * só 'funil-vu' em edição (vendedor) escreve apenas os seus negócios do funil. */
 
 const FIELD_CLS = 'w-full px-2.5 py-1.5 text-xs bg-background border border-border rounded focus:outline-none focus:ring-1 focus:ring-primary';
 const LABEL_CLS = 'block text-[10px] font-medium text-muted-foreground mb-1';
@@ -43,6 +46,10 @@ const notifyChanged = () => window.dispatchEvent(new CustomEvent(VU_RECORDS_CHAN
 const isIso = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 export function VuRecordEditorProvider({ children }: { children: React.ReactNode }) {
+  const { canEdit } = usePermissions();
+  // Vendedor que só edita o Funil VU: espelha a RLS (migração funil_vu_vendedor_escrita).
+  const soOsSeus = !canEdit('dados') && canEdit('funil-vu');
+  const minhas = useMinhasIniciais(soOsSeus);
   const [open, setOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState<VuForm>(EMPTY_VU_FORM);
@@ -78,9 +85,13 @@ export function VuRecordEditorProvider({ children }: { children: React.ReactNode
   async function save() {
     const problema = validateVuForm(form);
     if (problema) { toast.error(problema); return; }
+    if (soOsSeus && minhas.length === 0) { toast.error('Não foi possível identificar o teu responsável (iniciais). Contacta a administração.'); return; }
+    if (soOsSeus && !isVuFunilStatus(form.status)) { toast.error('Só podes gravar negócios do funil (Frio, Morno ou Quente).'); return; }
+    const resp = form.resp.trim().toUpperCase();
+    const aGravar = soOsSeus ? { ...form, resp: minhas.includes(resp) ? resp : minhas[0] } : form;
     setSaving(true);
     try {
-      await saveControlVu(form, editId);
+      await saveControlVu(aGravar, editId);
     } catch (e) {
       setSaving(false);
       toast.error(`Não foi possível gravar o negócio: ${e instanceof Error ? e.message : 'erro desconhecido'}`);
@@ -163,11 +174,11 @@ export function VuRecordEditorProvider({ children }: { children: React.ReactNode
                     <label className={LABEL_CLS} htmlFor="vu-status">STATUS</label>
                     <select id="vu-status" value={form.status} onChange={e => setForm(f => applyVuStatusChange(f, e.target.value, new Date()))} className={FIELD_CLS}>
                       <option value="">— seleccionar —</option>
-                      {(form.status === 'FATURA' ? [...VU_STATUS_OPTS, 'FATURA'] : [...VU_STATUS_OPTS]).map(o => <option key={o} value={o}>{STATUS_LABEL[o]}</option>)}
+                      {(soOsSeus ? [...VU_FUNIL_STATUSES] : form.status === 'FATURA' ? [...VU_STATUS_OPTS, 'FATURA'] : [...VU_STATUS_OPTS]).map(o => <option key={o} value={o}>{STATUS_LABEL[o]}</option>)}
                     </select>
                   </div>
                   {text('dt_fecho', 'DT FECHO — Data de fecho', 'date')}
-                  <ResponsavelField key={editId ?? 'novo'} value={form.resp} options={vendedorInitials(existing, form.resp)} onChange={v => setField('resp', v)} />
+                  <ResponsavelField key={editId ?? 'novo'} value={form.resp} options={soOsSeus ? minhas : vendedorInitials(existing, form.resp)} onChange={v => setField('resp', v)} />
                   {text('cliente', 'CLIENTE')}
                   {text('biz', 'BIZ — Bizagi')}
                   <div className="col-span-2">
@@ -212,17 +223,18 @@ export function VuRecordEditorProvider({ children }: { children: React.ReactNode
               <div>
                 <h3 className={H3_CLS}>Datas</h3>
                 <div className="grid grid-cols-2 gap-3">
-                  <div>
+                  {/* A DFAT fecha o negócio (passa a Retail): não é do vendedor. */}
+                  {!soOsSeus && <div>
                     <label className={LABEL_CLS} htmlFor="vu-dfat">DFAT — Data da fatura</label>
                     <input id="vu-dfat" type="date" value={form.dfat} onChange={e => setForm(f => applyVuDfatChange(f, e.target.value))} className={FIELD_CLS} />
-                  </div>
+                  </div>}
                   {garantia('dgarant', 'DGARANT — Data de garantia')}
                   {garantia('garant3s', 'GARANT 3S — Garantia 3 anos')}
                 </div>
-                <p className="text-[10px] text-muted-foreground mt-1.5">
+                {!soOsSeus && <p className="text-[10px] text-muted-foreground mt-1.5">
                   No VU o retail coincide com a fatura: ao preencher a DFAT o estado passa automaticamente a Retail (e a data de fecho fica a de hoje, se vazia);
                   ao escolher Retail sem DFAT, esta fica a de hoje. Se apagares a DFAT de um retail, volta à Carteira.
-                </p>
+                </p>}
                 {form.status === 'RETAIL' && !form.dfat && (
                   <button type="button" onClick={() => setForm(f => applyVuDfatChange(f, hojeIso()))} className="mt-1.5 text-[11px] text-primary hover:underline">Usar a data de hoje</button>
                 )}

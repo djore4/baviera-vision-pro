@@ -3396,6 +3396,7 @@ export type Database = {
       eot_contract_link: { Args: { p_contrato: string }; Returns: string }
       eot_my_team: { Args: Record<PropertyKey, never>; Returns: string[] }
       funil_negocio_meu: { Args: { p_resp: string; p_status: string }; Returns: boolean }
+      funil_vu_negocio_meu: { Args: { p_resp: string; p_status: string }; Returns: boolean }
       guardar_perfil: { Args: { p_matriz: Json; p_nome: string }; Returns: undefined }
       has_access: { Args: { p_level?: string; p_tab: string }; Returns: boolean }
       has_any_access: { Args: { p_level?: string; p_tabs: string[] }; Returns: boolean }

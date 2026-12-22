@@ -8,9 +8,12 @@ const update = vi.fn();
 const del = vi.fn();
 let rows: Record<string, unknown>[] = [];
 let canEditDados = true;
+let canEditFunilVu = false;
+const rpc = vi.fn();
 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
+    rpc: (...a: unknown[]) => rpc(...a),
     from: () => ({
       select: () => Object.assign(Promise.resolve({ data: rows, error: null }), {
         eq: (_c: string, id: string) => ({ single: () => Promise.resolve({ data: rows.find(r => r.id === id) ?? null, error: null }) }),
@@ -23,7 +26,7 @@ vi.mock('@/integrations/supabase/client', () => ({
 }));
 vi.mock('sonner', () => ({ toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() } }));
 vi.mock('@/contexts/PermissionsContext', () => ({
-  usePermissions: () => ({ canEdit: (t: string) => canEditDados && t === 'dados' }),
+  usePermissions: () => ({ canEdit: (t: string) => (canEditDados && t === 'dados') || (canEditFunilVu && t === 'funil-vu') }),
 }));
 // O RecordEditor VN (importado pelo editor VU para os campos partilhados) usa o DataContext.
 vi.mock('@/contexts/DataContext', () => ({ useData: () => ({ refresh: vi.fn(async () => {}), data: null }) }));
@@ -42,7 +45,8 @@ beforeEach(() => {
   insert.mockReset().mockResolvedValue({ error: null });
   update.mockReset().mockResolvedValue({ error: null });
   del.mockReset().mockResolvedValue({ error: null });
-  rows = []; canEditDados = true;
+  rpc.mockReset().mockResolvedValue({ data: ['AL'], error: null });
+  rows = []; canEditDados = true; canEditFunilVu = false;
 });
 
 function Opener() {
@@ -166,5 +170,41 @@ describe('WIP VU', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Eliminar' })[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Sim' }));
     await waitFor(() => expect(del).toHaveBeenCalledWith('id', 'b'));
+  });
+});
+
+describe('Funil VU — vendedor com funil-vu em edição (sem Dados)', () => {
+  beforeEach(() => {
+    canEditDados = false; canEditFunilVu = true;
+    rows = [funilRow, { ...funilRow, id: 'c', resp: 'AL', cliente: 'Meu cliente' }];
+  });
+  const abrir = () => render(<VuRecordEditorProvider><FunilVuPage /></VuRecordEditorProvider>);
+
+  it('cria só em seu nome, com os estados do funil e sem DFAT', async () => {
+    abrir();
+    fireEvent.click(await screen.findByRole('button', { name: /Novo negócio/ }));
+    const estados = Array.from((screen.getByLabelText('STATUS') as HTMLSelectElement).options).map(o => o.value);
+    expect(estados).toEqual(['', 'FRIO', 'MORNO', 'QUENTE']);
+    expect(screen.queryByLabelText('DFAT — Data da fatura')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(insert).toHaveBeenCalledTimes(1));
+    expect(insert.mock.calls[0][0]).toMatchObject({ status: 'FRIO', resp: 'AL' });
+  });
+
+  it('edita e elimina só os seus', async () => {
+    abrir();
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Eliminar' })).toHaveLength(1));
+    fireEvent.click(screen.getByText('Maria'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByText('Meu cliente'));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('sem iniciais identificadas fica só em consulta', async () => {
+    rpc.mockResolvedValue({ data: [], error: null });
+    abrir();
+    await screen.findByText('Meu cliente');
+    expect(screen.queryByRole('button', { name: /Novo negócio/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Eliminar' })).toBeNull();
   });
 });

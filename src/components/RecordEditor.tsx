@@ -8,7 +8,7 @@ import { X, Check, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { vendedorInitials } from '@/lib/team';
 import { modelOptions, versionOptions } from '@/lib/vehicle-options';
-import { FUNIL_ESTADOS, getMinhasIniciais } from '@/lib/funil-escopo';
+import { FUNIL_ESTADOS, useMinhasIniciais } from '@/lib/funil-escopo';
 import { fetchDemoVehicles, demoLabel, demoToRecordPatch, type DemoVehicle } from '@/lib/demo-vehicles';
 
 /* ── Form shape (colunas de control_records) ── */
@@ -192,13 +192,7 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
   // Vendedor que só edita o Funil: escreve apenas negócios seus (RESP = as suas iniciais) e do funil
   // (Frio/Morno/Quente). Espelha a RLS de control_records (migração funil_vendedor_escrita).
   const soOsSeus = !(canEdit('dados') || canEdit('database')) && canEdit('funil');
-  const [minhas, setMinhas] = useState<string[]>([]);
-  useEffect(() => {
-    if (!soOsSeus) return;
-    let alive = true;
-    getMinhasIniciais().then(i => { if (alive) setMinhas(i); }).catch(() => { /* sem iniciais: não grava */ });
-    return () => { alive = false; };
-  }, [soOsSeus]);
+  const minhas = useMinhasIniciais(soOsSeus);
   const [entradaParque, setEntradaParque] = useState('');
   const [entradaOriginal, setEntradaOriginal] = useState('');
   // Lead CME (wallbox BMW) do BEV: data de abertura, guardada na tabela leads_cme (por ENC).
