@@ -119,6 +119,11 @@ segue a mesma lógica (`can_write_excel_file(nome)` decide por ficheiro).
   mostra o que muda e só grava depois de confirmar: estado → Retail, `date298` (Data de 298),
   `dmat`, matrícula (só se vazia) e completa o VIN. Faturas usam as mesmas regras do controlo
   de faturas (DFAT/DMAT).
+- A edge function `sync-anuncios` procura os demos em caetano.pt (matrícula, depois chassis) e guarda link,
+  fotos e preço anunciado em `demos_anuncios` (migração `20261228100000`). Corre duas vezes por dia e sempre
+  que se abre a ficha de uma viatura. Precisa de deploy (`supabase functions deploy sync-anuncios`) e, uma vez
+  por projeto, de `select public.sync_anuncios_agendar('https://<ref>.supabase.co');`. Lê a API pública que o
+  próprio site usa (`api.gsci.pt`), sem contrato: se mudar, a função falha sem apagar o que está gravado.
 - A edge function `sync-matriculas` (botão **Sincronizar email**, dentro de Importar) lê do Outlook as respostas ao pedido de matrícula: "matrícula
   pedida" grava `control_records.mat_pedida_em` (migração `20261104120000`) e a matrícula
   atribuída preenche `mat` (só se vazia e com o pedido confirmado). Precisa de deploy
