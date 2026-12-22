@@ -5,9 +5,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { decidirPedido, REGRAS, textoPedido, type PedidoPainel, type RegraId } from '@/lib/painel';
 
-/* Pedidos de aprovação do Diário. As alterações de quem não é administrador (dar baixa, repor,
+/* Pedidos de aprovação do Diário e do Funil (passar a Carteira). As alterações de quem não é administrador (dar baixa, repor,
  * Bizagi, entrega, reagendar) ficam aqui à espera: o administrador aprova (entra em vigor) ou
  * rejeita, e quem pediu recebe uma notificação. Os outros veem só os seus pedidos pendentes. */
+
+const origem = (regra: string) => regra === 'funil' ? 'Funil' : REGRAS[regra as RegraId]?.titulo ?? regra;
 
 interface Props {
   pedidos: PedidoPainel[];
@@ -50,7 +52,7 @@ export function PedidosAprovacao({ pedidos, isAdmin, onMudou }: Props) {
           <h2 className="text-sm font-semibold leading-snug">{isAdmin ? 'Pedidos por aprovar' : 'Os meus pedidos por aprovar'}</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {isAdmin
-              ? 'Alterações feitas pelos vendedores no Diário. Só entram em vigor quando as aprovas.'
+              ? 'Alterações pedidas pelos vendedores. Só entram em vigor quando as aprovas.'
               : 'Enviados ao administrador. Entram em vigor quando forem aprovados.'}
           </p>
         </div>
@@ -61,11 +63,11 @@ export function PedidosAprovacao({ pedidos, isAdmin, onMudou }: Props) {
           <li key={p.id} className="py-2.5" data-testid={`pedido-${p.id}`}>
             <div className="text-sm font-medium">{textoPedido(p)}</div>
             <div className="text-xs text-muted-foreground">
-              {p.descricao || REGRAS[p.regra as RegraId]?.titulo || p.regra}
+              {p.descricao || origem(p.regra)}
             </div>
             <div className="mt-0.5 text-[11px] text-muted-foreground">
               {isAdmin && <>{p.created_by_nome || p.created_by.split('@')[0]} · </>}
-              {REGRAS[p.regra as RegraId]?.titulo ?? p.regra} · {quando(p.created_at)}
+              {origem(p.regra)} · {quando(p.created_at)}
               {p.dados?.nota ? ` · “${p.dados.nota}”` : ''}
             </div>
             {isAdmin && (
