@@ -35,7 +35,7 @@ vi.mock('recharts', async () => {
   const Stub = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
   return {
     ResponsiveContainer: Stub, BarChart: Stub, Bar: Stub, XAxis: Stub, YAxis: Stub, CartesianGrid: Stub,
-    Tooltip: Stub, Legend: Stub, LabelList: Stub, PieChart: Stub, Pie: Stub, Cell: Stub, LineChart: Stub, Line: Stub,
+    Tooltip: Stub, Legend: Stub, LabelList: Stub, PieChart: Stub, Pie: Stub, Cell: Stub, AreaChart: Stub, Area: Stub,
   };
 });
 
@@ -112,6 +112,15 @@ describe('Negócio VN · Carteira', () => {
     expect(screen.getByText('Evolução da Carteira (últimos 12 meses)')).toBeTruthy();
     // 1 dez: p2 (neg 3 dez) e p3 (10 dez) ainda não entraram; p4 (jun 2025) está → 1.
     expect(screen.getByText('a 1 Dez 26')).toBeTruthy();
+  });
+
+  it('sem "Novo negócio" no sub tab; o tab Carteira antigo mantém-no', () => {
+    const { unmount } = render(<MemoryRouter><CarteiraPage emNegocio /></MemoryRouter>);
+    expect(screen.queryByRole('button', { name: /Novo negócio/ })).toBeNull();
+    expect(screen.getByPlaceholderText('Pesquisar...')).toBeTruthy();
+    unmount();
+    render(<MemoryRouter><CarteiraPage /></MemoryRouter>);
+    expect(screen.getByRole('button', { name: /Novo negócio/ })).toBeTruthy();
   });
 
   it('o tab Carteira antigo continua com o botão "Filtros" e sem a evolução', () => {

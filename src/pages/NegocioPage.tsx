@@ -353,11 +353,11 @@ function StatusResponsavel({ ctx }: { ctx: Ctx }) {
   const dim = (resp: string) => sel.size > 0 && !sel.has(resp);
   const opCat = (c: Cat) => (selCat.size > 0 && !selCat.has(c) ? 0.2 : 1);
   return (
-    <Card className="min-h-[320px] xl:min-h-0" title="Status por Responsável">
+    <Card className="min-h-[256px] xl:min-h-0" title="Status por Responsável">
       {dados.length === 0 ? (
         <p className="py-6 text-center text-xs text-muted-foreground">Sem negócios para os filtros escolhidos.</p>
       ) : (
-        <div className="h-[260px] xl:h-[420px]">
+        <div className="h-[208px] xl:h-[420px]">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={dados} maxBarSize={72} margin={{ top: 16, right: 8, left: -8, bottom: 0 }}
               onClick={(d: { activePayload?: { payload?: { resp?: string } }[] }, e: { ctrlKey?: boolean; metaKey?: boolean }) => {

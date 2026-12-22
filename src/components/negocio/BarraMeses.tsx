@@ -111,22 +111,25 @@ export function BarraMeses({ valor, onChange, anoMin, hoje, acoes }: {
             <ChevronRight className="h-4 w-4" />
           </button>
         </div>
-        <div className="flex items-center gap-1">
-          {atalhos.map(({ label, f }) => {
-            const ativo = iguais(f, valor);
-            return (
-              <button key={label} type="button" aria-pressed={ativo} onClick={() => mudar(f)}
-                className={cn('h-8 rounded-md px-2.5 text-xs font-semibold transition-colors',
-                  ativo ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
-                {label}
-              </button>
-            );
-          })}
+        {/* Em ecrãs estreitos os atalhos descem para a segunda linha e as ações ficam ao lado do ano. */}
+        <div className="order-last flex w-full flex-wrap items-center gap-x-3 gap-y-2 lg:order-none lg:w-auto lg:flex-1">
+          <div className="flex items-center gap-1 whitespace-nowrap">
+            {atalhos.map(({ label, f }) => {
+              const ativo = iguais(f, valor);
+              return (
+                <button key={label} type="button" aria-pressed={ativo} onClick={() => mudar(f)}
+                  className={cn('h-8 rounded-md px-2.5 text-xs font-semibold transition-colors',
+                    ativo ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-xs text-muted-foreground" aria-live="polite">
+            <span className="font-semibold text-foreground">{rotuloFaixa(valor)}</span>
+            {nMeses > 1 && <> · {nMeses} meses</>}
+          </p>
         </div>
-        <p className="text-xs text-muted-foreground" aria-live="polite">
-          <span className="font-semibold text-foreground">{rotuloFaixa(valor)}</span>
-          {nMeses > 1 && <> · {nMeses} meses</>}
-        </p>
         {acoes && <div className="ml-auto flex items-center gap-2">{acoes}</div>}
       </div>
 
