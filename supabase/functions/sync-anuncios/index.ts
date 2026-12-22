@@ -23,7 +23,8 @@ const json = (obj: unknown, status = 200) =>
   new Response(JSON.stringify(obj), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
 const API = "https://api.gsci.pt/ds";
-const HEADERS = { "Content-Type": "application/json", companyId: "24" };
+// O site recusa (403) clientes sem identificação própria, como o "node" por omissão.
+const HEADERS = { "Content-Type": "application/json", companyId: "24", "User-Agent": "demos-sync/1.0" };
 const MARCAS = [9749, 1514341]; // BMW, BMW Motorrad (ids do site)
 const POR_PAGINA = 100;
 /** Pedidos seguidos da mesma viatura dentro deste prazo devolvem o que já está gravado. */
