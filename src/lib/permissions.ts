@@ -56,6 +56,9 @@ const ALL_TABS: TabDef[] = [
   // resumo do dia, pendências/alertas do vendedor e mensagens da administração. 'view': consulta
   // e age sobre os avisos; a administração publica mensagens.
   { key: 'painel', label: 'Diário', path: '/painel', area: 'vn' },
+  // Cockpit: espaço pessoal do vendedor. Protótipo com dados fictícios, só para administradores
+  // (fora da matriz); ver lib/cockpit.
+  { key: 'cockpit', label: 'Cockpit', path: '/cockpit', area: 'vn', adminOnly: true },
   // Negócios: substitui o WIP, a Produção e a Carteira (arquivados, ver ARCHIVED_TAB_KEYS).
   // O acesso inicial copia o desses três (migração negocios_acesso).
   { key: 'negocio', label: 'Negócios', path: '/negocio', area: 'vn' },
