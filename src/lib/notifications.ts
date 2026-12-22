@@ -102,11 +102,16 @@ export async function listApagadas(email: string): Promise<Set<string>> {
   return new Set(((data ?? []) as { notification_id: string }[]).map(r => r.notification_id));
 }
 
-/** Apaga a notificação só para este utilizador (os outros continuam a vê-la). */
+/**
+ * Apaga a notificação só para este utilizador (os outros continuam a vê-la). Idempotente.
+ * ignoreDuplicates (ON CONFLICT DO NOTHING) é obrigatório: a tabela não dá UPDATE a ninguém e o
+ * upsert normal (DO UPDATE) exige esse privilégio, mesmo sem conflito.
+ */
 export async function apagarParaMim(id: string, email: string): Promise<void> {
   const { error } = await supabase
     .from('notification_apagadas' as never)
-    .upsert({ notification_id: id, user_email: email.toLowerCase() } as never, { onConflict: 'notification_id,user_email' });
+    .upsert({ notification_id: id, user_email: email.toLowerCase() } as never,
+      { onConflict: 'notification_id,user_email', ignoreDuplicates: true });
   if (error) throw new Error(error.code === '42P01' || error.code === 'PGRST205'
     ? 'Falta aplicar a migração das notificações na base de dados.' : error.message);
 }
