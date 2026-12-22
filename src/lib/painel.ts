@@ -639,10 +639,11 @@ export type AcaoPedido =
 
 export interface PedidoPainel {
   id: number;
-  tipo: AcaoPedido['tipo'];
+  /** 'carteira': passar um negócio do Funil a Carteira (pedirPassagemCarteira); os outros vêm do Diário. */
+  tipo: AcaoPedido['tipo'] | 'carteira';
   regra: string;
   chave: string;
-  dados: { motivo?: string; nota?: string | null; biz?: string; data?: string; mes?: string; baixa_id?: number };
+  dados: { motivo?: string; nota?: string | null; biz?: string; data?: string; mes?: string; neg?: string; baixa_id?: number };
   descricao: string | null;
   estado: 'pendente' | 'aprovado' | 'rejeitado';
   created_by: string;
@@ -651,7 +652,10 @@ export interface PedidoPainel {
 }
 
 const MSG_PEDIDO: Record<string, string> = {
-  pedido_pendente: 'Já há um pedido à espera de aprovação para este aviso.',
+  pedido_pendente: 'Já há um pedido à espera de aprovação.',
+  negocio_invalido: 'Só podes pedir por negócios teus que estejam no funil. Atualiza a página.',
+  negocio_incompleto: 'O negócio não está pronto: precisa de cliente, tipo e modelo e tem de estar no funil.',
+  data_neg_invalida: 'Data de negócio inválida (não no futuro, até um ano atrás).',
   pedido_invalido: 'Pedido inválido.',
   pedido_decidido: 'Este pedido já foi decidido. Atualiza a página.',
   so_admin: 'Só o administrador pode fazer esta alteração.',
@@ -677,6 +681,10 @@ export function pedirAprovacao(acao: AcaoPedido, descricao?: string): Promise<vo
     : { mes: acao.mes };
   return rpcPedido('painel_pedir', { p_tipo: tipo, p_regra: regra, p_chave: chave, p_dados: dados, p_descricao: descricao ?? null });
 }
+
+/** Vendedor: pede para passar um negócio seu do Funil a Carteira. */
+export const pedirPassagemCarteira = (id: string, d: { neg: string; mes: string; nota?: string }): Promise<void> =>
+  rpcPedido('funil_pedir_carteira', { p_id: id, p_neg: d.neg, p_mes: d.mes, p_nota: d.nota?.trim() || null });
 
 /** Pedidos pendentes (o administrador vê todos; cada um, os seus). Vazio se a tabela não existir. */
 export async function carregarPedidos(): Promise<PedidoPainel[]> {
@@ -708,6 +716,7 @@ export function textoPedido(p: Pick<PedidoPainel, 'tipo' | 'dados'>): string {
     case 'biz': return `Registar Bizagi ${d.biz ?? ''}`;
     case 'entrega': return `Registar entrega a ${d.data ? new Date(`${d.data}T12:00:00`).toLocaleDateString('pt-PT') : ''}`;
     case 'reagendar': return `Reagendar entrega para ${d.mes ?? ''}`;
+    case 'carteira': return `Passar a negócio (Carteira) · negócio a ${d.neg ? new Date(`${d.neg}T12:00:00`).toLocaleDateString('pt-PT') : '—'}, entrega ${d.mes ?? ''}`;
     default: return p.tipo;
   }
 }

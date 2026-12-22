@@ -160,7 +160,9 @@ describe('Negócios substitui WIP, Produção e Carteira', () => {
     expect(negocio?.adminOnly).toBeFalsy();
     expect(PERMISSION_TABS.some(t => t.key === 'negocio')).toBe(true);
     const vn = TABS.filter(t => t.area === 'vn' && !ARCHIVED_TAB_KEYS.includes(t.key)).map(t => t.key);
-    expect(vn.slice(0, 3)).toEqual(['painel', 'negocio', 'funil']);
+    // Sem os tabs só de administrador (o protótipo do Cockpit fica entre os dois).
+    const atribuiveis = vn.filter(k => PERMISSION_TABS.some(t => t.key === k));
+    expect(atribuiveis.slice(0, 3)).toEqual(['painel', 'negocio', 'funil']);
   });
 
   it('o Funil é um sub-tab do Negócios: sem item próprio no menu, com permissão própria na matriz', async () => {

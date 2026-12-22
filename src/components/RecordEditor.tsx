@@ -8,7 +8,7 @@ import { X, Check, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { vendedorInitials } from '@/lib/team';
 import { modelOptions, versionOptions } from '@/lib/vehicle-options';
-import { FUNIL_ESTADOS, useMinhasIniciais } from '@/lib/funil-escopo';
+import { FUNIL_ESTADOS, negocioMeu, useMinhasIniciais } from '@/lib/funil-escopo';
 import { fetchDemoVehicles, demoLabel, demoToRecordPatch, type DemoVehicle } from '@/lib/demo-vehicles';
 
 /* ── Form shape (colunas de control_records) ── */
@@ -41,6 +41,8 @@ export function hojeIso(d: Date = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
+
+const MUDOU = 'o negócio já não está no funil ou não é teu. Atualiza a página.';
 
 /** Evento global emitido após criar/editar/eliminar um registo. */
 export const RECORDS_CHANGED_EVENT = 'control-records-changed';
@@ -193,6 +195,11 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
   // (Frio/Morno/Quente). Espelha a RLS de control_records (migração funil_vendedor_escrita).
   const soOsSeus = !(canEdit('dados') || canEdit('database')) && canEdit('funil');
   const minhas = useMinhasIniciais(soOsSeus);
+  // Estado e responsável como estão gravados: o vendedor só escreve num negócio seu que ainda esteja no
+  // funil. Em Carteira (ou de um colega) a ficha abre só para consulta.
+  const [gravado, setGravado] = useState<{ status: string; resp: string } | null>(null);
+  const soConsulta = soOsSeus && !!editId
+    && !(gravado && (FUNIL_ESTADOS as readonly string[]).includes(gravado.status) && negocioMeu(gravado.resp, minhas));
   const [entradaParque, setEntradaParque] = useState('');
   const [entradaOriginal, setEntradaOriginal] = useState('');
   // Lead CME (wallbox BMW) do BEV: data de abertura, guardada na tabela leads_cme (por ENC).
@@ -232,7 +239,7 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
 
   const openEditor = useCallback(async (id: string) => {
     onCreatedRef.current = undefined;
-    setEditId(id); setForm(EMPTY); setConfirmDelete(false); setDemoChassis(''); setOpen(true); setLoadingRow(true);
+    setGravado(null); setEditId(id); setForm(EMPTY); setConfirmDelete(false); setDemoChassis(''); setOpen(true); setLoadingRow(true);
     setEntradaParque(''); setEntradaOriginal(''); setLeadCme(''); setLeadCmeOriginal(''); setLeadCmeEnc('');
     const { data } = await supabase.from('control_records').select('*').eq('id', id).single();
     if (data) {
@@ -242,6 +249,7 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
         if (row[k] !== undefined && row[k] !== null) next[k] = row[k];
       }
       setForm(next as unknown as RecordForm);
+      setGravado({ status: String(row.status ?? ''), resp: String(row.resp ?? '') });
       const ek = encKey(row.enc as string | null);
       if (ek) {
         const { data: lc } = await supabase.from('leads_cme').select('aberta_em').eq('enc', ek).maybeSingle();
@@ -275,6 +283,7 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
   };
 
   async function save() {
+    if (soConsulta) return;
     if (soOsSeus && minhas.length === 0) { toast.error('Não foi possível identificar o teu responsável (iniciais). Contacta a administração.'); return; }
     if (soOsSeus && !(FUNIL_ESTADOS as readonly string[]).includes(form.status)) { toast.error('Só podes gravar negócios do funil (Frio, Morno ou Quente).'); return; }
     setSaving(true);
@@ -285,9 +294,13 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
       m: form.m ? 1 : 0, mpa: form.mpa ? 1 : 0, gkl: form.gkl ? 1 : 0, csc: form.csc ? 1 : 0, ret: form.ret ? 1 : 0,
       neg: form.neg || null, dmat: form.dmat || null, date298: form.date298 || null, dfat: form.dfat || null,
     };
-    const { error } = editId
-      ? await supabase.from('control_records').update(payload).eq('id', editId)
-      : await supabase.from('control_records').insert(payload);
+    let { error }: { error: { message: string } | null } = { error: null };
+    if (editId && soOsSeus) {
+      // Se o negócio saiu entretanto do funil (pedido aprovado), a RLS não dá erro: altera 0 linhas.
+      const res = await supabase.from('control_records').update(payload).eq('id', editId).select('id');
+      error = res.error ?? (res.data?.length ? null : { message: MUDOU });
+    } else if (editId) ({ error } = await supabase.from('control_records').update(payload).eq('id', editId));
+    else ({ error } = await supabase.from('control_records').insert(payload));
     if (!error && isAdmin && entradaParque && entradaParque !== entradaOriginal && chassisKey(form.chas)) {
       // Corrige a data de entrada em parque (o trigger só regista a 1.ª, com a data da alteração).
       const { error: e2 } = await supabase.from('parque_entradas')
@@ -311,7 +324,11 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
   }
 
   async function deleteRecord(id: string): Promise<boolean> {
-    const { error } = await supabase.from('control_records').delete().eq('id', id);
+    let { error }: { error: { message: string } | null } = { error: null };
+    if (soOsSeus) {
+      const res = await supabase.from('control_records').delete().eq('id', id).select('id');
+      error = res.error ?? (res.data?.length ? null : { message: MUDOU });
+    } else ({ error } = await supabase.from('control_records').delete().eq('id', id));
     if (error) { toast.error(`Não foi possível eliminar o registo: ${error.message}`); return false; }
     await notifyChanged();
     return true;
@@ -332,23 +349,26 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div className="bg-card border border-border rounded-xl shadow-xl w-full max-w-2xl max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between px-5 py-3 border-b border-border sticky top-0 bg-card z-10">
-              <h2 className="text-sm font-semibold">{editId ? 'Editar Registo' : 'Novo Registo'}</h2>
+              <h2 className="text-sm font-semibold">{soConsulta && !loadingRow ? 'Registo (só consulta)' : editId ? 'Editar Registo' : 'Novo Registo'}</h2>
               <button onClick={() => setOpen(false)}><X className="h-4 w-4 text-muted-foreground" /></button>
             </div>
 
             <FormCtx.Provider value={{ form, setField }}>
-            <div className="p-5 space-y-6">
+            <fieldset disabled={soConsulta} className="min-w-0 p-5 space-y-6">
+              {soConsulta && !loadingRow && (
+                <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">Só podes editar negócios teus em Frio, Morno ou Quente. Os que já estão em Carteira são geridos pela administração.</p>
+              )}
               {loadingRow && <p className="text-xs text-muted-foreground">A carregar registo...</p>}
 
               <div>
                 <h3 className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-3">Geral</h3>
                 <div className="grid grid-cols-2 gap-3">
-                  <SelectField k="status" label="STATUS" opts={soOsSeus ? [...FUNIL_ESTADOS] : STATUS_OPTS} />
+                  <SelectField k="status" label="STATUS" opts={soOsSeus && !soConsulta ? [...FUNIL_ESTADOS] : STATUS_OPTS} />
                   <TextField k="neg" label="NEG — Data de negócio" type="date" />
                   {soOsSeus ? (
                     <div>
                       <label className={LABEL_CLS}>RESP — Vendedor</label>
-                      <input value={form.resp || minhas[0] || ''} readOnly aria-label="Vendedor responsável" className={`${FIELD_CLS} opacity-70`} />
+                      <input value={form.resp || (soConsulta ? '' : minhas[0]) || ''} readOnly aria-label="Vendedor responsável" className={`${FIELD_CLS} opacity-70`} />
                     </div>
                   ) : (
                     <ResponsavelField key={editId ?? 'novo'} value={form.resp} options={vendedorInitials(data?.control ?? [], form.resp)} onChange={v => setField('resp', v)} />
@@ -458,12 +478,12 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
                   className="w-full px-2.5 py-1.5 text-xs bg-background border border-border rounded focus:outline-none focus:ring-1 focus:ring-primary resize-none"
                   placeholder="Notas adicionais..." />
               </div>
-            </div>
+            </fieldset>
             </FormCtx.Provider>
 
             <div className="flex items-center justify-between gap-2 px-5 py-3 border-t border-border sticky bottom-0 bg-card">
               <div>
-                {editId && (
+                {editId && !soConsulta && (
                   confirmDelete ? (
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] text-muted-foreground">Eliminar?</span>
@@ -478,10 +498,10 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
                 )}
               </div>
               <div className="flex gap-2">
-                <button onClick={() => setOpen(false)} className="px-3 py-1.5 text-xs border border-border rounded hover:bg-muted transition-colors">Cancelar</button>
-                <button onClick={save} disabled={saving} className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-amber-500 text-black font-semibold rounded hover:bg-amber-400 disabled:opacity-50 transition-colors">
+                <button onClick={() => setOpen(false)} className="px-3 py-1.5 text-xs border border-border rounded hover:bg-muted transition-colors">{soConsulta ? 'Fechar' : 'Cancelar'}</button>
+                {!soConsulta && <button onClick={save} disabled={saving} className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-amber-500 text-black font-semibold rounded hover:bg-amber-400 disabled:opacity-50 transition-colors">
                   <Check className="h-3.5 w-3.5" />{saving ? 'A guardar...' : 'Guardar'}
-                </button>
+                </button>}
               </div>
             </div>
           </div>

@@ -1,5 +1,5 @@
 import { useMemo, useState, useCallback } from 'react';
-import { Plus } from 'lucide-react';
+import { ArrowRight, Clock, Plus } from 'lucide-react';
 import { RowDeleteButton } from '@/components/RowDeleteButton';
 
 /* Funil de vendas (Frio → Morno → Quente) partilhado entre VN e VU. Cada página
@@ -25,7 +25,7 @@ export interface FunilRow {
   obs: string;
 }
 
-export function FunilBoard({ records, onEdit, onNew, onDelete, canWriteRow }: {
+export function FunilBoard({ records, onEdit, onNew, onDelete, canWriteRow, onPassar, pendentes }: {
   records: FunilRow[];
   /** Quando existe, só as linhas para as quais devolve true se editam/eliminam (vendedor: as suas). */
   canWriteRow?: (r: FunilRow) => boolean;
@@ -33,7 +33,12 @@ export function FunilBoard({ records, onEdit, onNew, onDelete, canWriteRow }: {
   /** Recebe o responsável filtrado (se houver) para pré-preencher o negócio novo. */
   onNew?: (resp: string | null) => void;
   onDelete?: (id: string) => Promise<unknown> | void;
+  /** Pedir para passar a negócio (Carteira), nas linhas que se podem escrever. */
+  onPassar?: (id: string) => void;
+  /** Ids com um pedido à espera do administrador. */
+  pendentes?: ReadonlySet<string>;
 }) {
+  const comAcoes = !!onDelete || !!onPassar;
   const [selectedResp, setSelectedResp] = useState<string | null>(null);
 
   const responsaveis = useMemo(() => {
@@ -130,13 +135,13 @@ export function FunilBoard({ records, onEdit, onNew, onDelete, canWriteRow }: {
                       <th className="px-2 py-1.5 text-left font-semibold text-muted-foreground">VERSÃO</th>
                       <th className="px-2 py-1.5 text-left font-semibold text-muted-foreground">CLIENTE</th>
                       <th className="px-2 py-1.5 text-left font-semibold text-muted-foreground">OBS</th>
-                      {onDelete && <th className="w-8" aria-label="Ações" />}
+                      {comAcoes && <th className="sticky right-0 w-8 bg-card" aria-label="Ações" />}
                     </tr>
                   </thead>
                   <tbody>
                     {rows.length === 0 ? (
                       <tr>
-                        <td colSpan={onDelete ? 5 : 4} className="px-2 py-6 text-center text-muted-foreground">
+                        <td colSpan={comAcoes ? 5 : 4} className="px-2 py-6 text-center text-muted-foreground">
                           Sem registos
                         </td>
                       </tr>
@@ -152,11 +157,29 @@ export function FunilBoard({ records, onEdit, onNew, onDelete, canWriteRow }: {
                         >
                           <td className="px-2 py-1.5 font-semibold">{r.resp}</td>
                           <td className="px-2 py-1.5 whitespace-nowrap">{r.version}</td>
-                          <td className="px-2 py-1.5 max-w-[120px] truncate">{r.cliente}</td>
+                          <td className="px-2 py-1.5 max-w-[120px]">
+                            <span className="block truncate">{r.cliente}</span>
+                            {!!r.id && pendentes?.has(r.id) && (
+                              <span className="mt-0.5 inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-500/15 px-1.5 text-[10px] font-medium text-amber-700 dark:text-amber-400">
+                                <Clock className="h-2.5 w-2.5" />Por aprovar
+                              </span>
+                            )}
+                          </td>
                           <td className="px-2 py-1.5 max-w-[140px] truncate text-muted-foreground">{r.obs}</td>
-                          {onDelete && (
-                            <td className="px-1 py-1.5 text-right">
-                              {escreve && <RowDeleteButton onDelete={() => onDelete(r.id!)} />}
+                          {comAcoes && (
+                            <td className="sticky right-0 bg-card px-1 py-1.5">
+                              {escreve && (
+                                <span className="flex items-center justify-end gap-1">
+                                  {onPassar && !pendentes?.has(r.id!) && (
+                                    <button type="button" title="Passar a negócio (Carteira)" aria-label="Passar a negócio"
+                                      onClick={e => { e.stopPropagation(); onPassar(r.id!); }}
+                                      className="inline-flex items-center gap-0.5 whitespace-nowrap rounded border border-border px-1.5 py-1 text-[10px] font-medium hover:bg-muted">
+                                      Negócio<ArrowRight className="h-3 w-3" />
+                                    </button>
+                                  )}
+                                  {onDelete && <RowDeleteButton onDelete={() => onDelete(r.id!)} />}
+                                </span>
+                              )}
                             </td>
                           )}
                         </tr>

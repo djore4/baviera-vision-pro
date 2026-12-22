@@ -11,6 +11,7 @@ import { VuRecordEditorProvider } from "@/components/VuRecordEditor";
 import { AppLayout } from "@/components/AppLayout";
 import Index from "./pages/Index";
 import PainelPage from "./pages/PainelPage";
+import CockpitPage from "./pages/CockpitPage";
 import DiarioWidgetPage from "./pages/DiarioWidgetPage";
 import WidgetDadosPage from "./pages/WidgetDadosPage";
 import RetailsPage from "./pages/RetailsPage";
@@ -124,6 +125,8 @@ const App = () => (
             <Routes>
               <Route path="/" element={<Index />} />
               <Route path="/painel" element={tab('painel', <PainelPage />)} />
+              {/* Protótipo com dados fictícios, só administradores (TabDef.adminOnly). */}
+              <Route path="/cockpit" element={tab('cockpit', <CockpitPage />)} />
               {/* Widget do Diário para smartphone: ecrã inteiro, sem o menu da app. */}
               <Route path="/widget/diario" element={<RequireTab tab="painel"><DiarioWidgetPage /></RequireTab>} />
               {/* Dados do widget nativo (app Android): sem interface, aberta em segundo plano. */}
