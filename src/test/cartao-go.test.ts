@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isVendedorVN, aplicaCartaoGo, intervaloDoMes } from '@/lib/cartao-go';
+import { isVendedorVN, aplicaCartaoGo, doLocalCcgo, intervaloDoMes } from '@/lib/cartao-go';
 
 /* Cartão Caetano Go: a quem se aplica e o mês de contagem (o pop-up de lembrete foi retirado). */
 
@@ -20,6 +20,15 @@ describe('Cartão Caetano Go — regras', () => {
     expect(aplicaCartaoGo({ perfil: 'Vendedor VN', local: null })).toBe(false);
     expect(aplicaCartaoGo({ perfil: 'Vendedor VU', local: ['Aveiro'] })).toBe(false);
     expect(aplicaCartaoGo(null)).toBe(false);
+  });
+
+  it('o tab só mostra quem é de Aveiro (qualquer função)', () => {
+    expect(doLocalCcgo({ local: ['Aveiro'] })).toBe(true);
+    expect(doLocalCcgo({ local: ['Porto', 'Aveiro'] })).toBe(true);
+    expect(doLocalCcgo({ local: 'Caetano Aveiro 2' })).toBe(true);
+    expect(doLocalCcgo({ local: ['Porto'] })).toBe(false);
+    expect(doLocalCcgo({ local: null })).toBe(false);
+    expect(doLocalCcgo(null)).toBe(false);
   });
 
   it('função única "Vendedor": só a equipa BMW VN (e no local certo)', () => {
