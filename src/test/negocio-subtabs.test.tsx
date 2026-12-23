@@ -112,6 +112,8 @@ describe('Negócio VN · Carteira', () => {
     expect(screen.getByText('Evolução da Carteira (últimos 12 meses)')).toBeTruthy();
     // 1 dez: p2 (neg 3 dez) e p3 (10 dez) ainda não entraram; p4 (jun 2025) está → 1.
     expect(screen.getByText('a 1 Dez 26')).toBeTruthy();
+    // Previsão: p2, p3 e p4 só saem em 2027 → 3.
+    expect(screen.getByText('Previsão a 1 Jan 27: 3')).toBeTruthy();
   });
 
   it('sem "Novo negócio" no sub tab; o tab Carteira antigo mantém-no', () => {
