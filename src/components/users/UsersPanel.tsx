@@ -6,7 +6,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { usePermissions } from '@/contexts/PermissionsContext';
-import { createUser, updateUser, deleteUser, AdminError, nivelDaFuncao, PERMISSION_TABS, type AppRole, type AppUser } from '@/lib/permissions';
+import { createUser, updateUser, deleteUser, AdminError, nivelDaFuncao, PERMISSION_TABS, avisoMudancaEquipa, tabsPerdidosAoMudarEquipa, type AppRole, type AppUser } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { generatePassword } from '@/lib/password';
 import { locaisDoGrupo, locaisDoPerfil } from '@/lib/locations';
@@ -114,6 +114,10 @@ export function UsersPanel({
   };
 
   const handleEquipaChange = async (u: AppUser, v: string) => {
+    const para = isEquipa(v) ? v : null;
+    const perdidos = tabsPerdidosAoMudarEquipa(roles.find(x => x.name === u.perfil), locaisDoPerfil(u.local), u.equipa, para);
+    const aviso = avisoMudancaEquipa(u.nome || u.email || 'esta conta', perdidos, para);
+    if (aviso && !window.confirm(aviso)) return;
     setBusyId(u.id);
     try {
       await updateUser(u.id, { equipa: isEquipa(v) ? v : null });

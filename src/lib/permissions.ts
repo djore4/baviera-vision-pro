@@ -296,6 +296,23 @@ export function nivelDaFuncao(
   return role ? nivelMatriz(role, locais, opts.equipa, tab) : 'none';
 }
 
+/** Tabs que a conta deixa de abrir se a equipa mudar de `de` para `para` (a equipa é coluna da matriz:
+ *  mudá-la no Caetano Go ou nos Utilizadores muda também os acessos). Os administradores não perdem nada. */
+export function tabsPerdidosAoMudarEquipa(
+  role: AppRole | null | undefined, locais: readonly string[], de: string | null | undefined, para: string | null | undefined,
+): TabDef[] {
+  if (!role || role.is_admin) return [];
+  return PERMISSION_TABS.filter(t =>
+    nivelMatriz(role, locais, de, t.key) !== 'none' && nivelMatriz(role, locais, para, t.key) === 'none');
+}
+
+/** Texto de confirmação (ou null se a mudança não tira acesso a nada). */
+export function avisoMudancaEquipa(nome: string, perdidos: TabDef[], para: string | null): string | null {
+  if (perdidos.length === 0) return null;
+  const lista = perdidos.map(t => `• ${t.label}${t.area === 'vu' ? ' (VU)' : ''}`).join('\n');
+  return `A equipa também define os acessos. Ao passar ${nome} para ${para ?? 'sem equipa'}, deixa de ter acesso a:\n\n${lista}\n\nContinuar?`;
+}
+
 export interface AppUser {
   id: number | string;
   nome: string | null;

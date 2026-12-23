@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, Loader2, Minus, Plus, Search, Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePermissions } from '@/contexts/PermissionsContext';
-import { type AppUser, listUsers, updateUser } from '@/lib/permissions';
+import { type AppRole, type AppUser, avisoMudancaEquipa, listRoles, listUsers, tabsPerdidosAoMudarEquipa, updateUser } from '@/lib/permissions';
 import {
   apagarRegisto, definirObjetivo, doLocalCcgo, EQUIPAS, LOCAL_CARTAO_GO, equipaDe, equipaDeduzida, isEquipa, listarObjetivos, listarRegistosDoMes, objetivoDe, progresso,
   registarCartao, type CartaoGoRegisto, type Equipa, type Objetivos,
@@ -41,9 +41,12 @@ export default function CcgoPage() {
   const [q, setQ] = useState('');
   const [aEditarObj, setAEditarObj] = useState(false);
 
+  const [roles, setRoles] = useState<AppRole[]>([]);
+
   const carregarUsers = useCallback(async () => {
     try {
-      setUsers(await listUsers());
+      const [us, rs] = await Promise.all([listUsers(), listRoles().catch(() => [] as AppRole[])]);
+      setUsers(us); setRoles(rs);
     } catch (e) { console.error(e); toast.error('Não foi possível carregar os colaboradores.'); }
   }, []);
 
@@ -84,6 +87,11 @@ export default function CcgoPage() {
   const podeRegistar = gere && off === 0;   // os cartões registam-se com a data de hoje
 
   const mudarEquipa = async (u: AppUser, v: string) => {
+    // A equipa é também coluna da matriz de permissões: avisa antes de tirar acessos a alguém.
+    const para = isEquipa(v) ? v : null;
+    const perdidos = tabsPerdidosAoMudarEquipa(roles.find(r => r.name === u.perfil), locaisDoPerfil(u.local), u.equipa, para);
+    const aviso = avisoMudancaEquipa(u.nome || u.email || 'esta conta', perdidos, para);
+    if (aviso && !window.confirm(aviso)) return;
     setBusy(u.email!.toLowerCase());
     try {
       const novo = await updateUser(u.id, { equipa: isEquipa(v) ? v : null });
