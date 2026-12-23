@@ -637,6 +637,7 @@ function TooltipEvolucao({ active, label, payload, previsao }: {
     ['Negócios fechados até hoje', `+${previsao.entradas}`],
     ['Já entregues este mês', `−${previsao.entregas}`],
     [`Por entregar este mês${previsao.atrasados > 0 ? ` (${previsao.atrasados} em atraso)` : ''}`, `−${previsao.porEntregar}`],
+    ['Novos até ao fim do mês (estimativa)', `+${previsao.novos}`],
   ];
   return (
     <div className="rounded border border-border bg-card p-2 text-[11px] shadow-sm">
@@ -647,7 +648,7 @@ function TooltipEvolucao({ active, label, payload, previsao }: {
             <p key={t} className="flex justify-between gap-4"><span className="text-muted-foreground">{t}</span><span className="tabular-nums">{v}</span></p>
           ))}
           <p className="mt-1 flex justify-between gap-4 border-t border-border pt-1 font-bold"><span>Previsão</span><span className="tabular-nums">{previsao.valor}</span></p>
-          <p className="mt-1 text-[10px] text-muted-foreground">Não inclui negócios ainda por fechar este mês.</p>
+          <p className="mt-1 text-[10px] text-muted-foreground">Novos: ritmo dos últimos 3 meses, só os que ficam em carteira.</p>
         </>
       ) : <p>Em carteira: <b className="tabular-nums">{payload[0].payload?.valor}</b></p>}
     </div>
