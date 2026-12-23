@@ -134,11 +134,31 @@ export interface PrevisaoCarteira extends PontoCarteira {
   porEntregar: number;
   /** Dos `porEntregar`, os que tinham entrega prevista para um mês anterior. */
   atrasados: number;
+  /** Estimativa dos negócios ainda por fechar este mês que ficam em carteira. */
+  novos: number;
 }
 
-/** Estimativa da carteira no dia 1 do mês seguinte, só com o que já se sabe hoje:
- *  início do mês + entradas até hoje − entregas até hoje − previstos por entregar.
- *  Não adivinha negócios ainda por fechar, por isso no início do mês tende a ficar abaixo do real. */
+/** Meses completos que dão o ritmo de novos negócios. */
+const MESES_RITMO = 3;
+
+/** Negócios por fechar até ao fim do mês: média dos últimos meses completos, proporcional aos dias que faltam
+ *  (hoje não conta). Só entram os que ficaram em carteira no fim do próprio mês: um negócio fechado e entregue
+ *  no mesmo mês não faz subir a carteira. */
+function novosPorFechar(records: ControlRecord[], hoje: Date): number {
+  const primeiro = primeiroMesNegocio(records);
+  const meses = Array.from({ length: MESES_RITMO }, (_, i) => mesKey(new Date(hoje.getFullYear(), hoje.getMonth() - 1 - i, 1)))
+    .filter(m => primeiro !== null && m >= primeiro);
+  if (meses.length === 0) return 0;
+  const ficaram = records.filter(r => {
+    const neg = noUniverso(r) ? mesNegocio(r) : null;
+    return neg !== null && meses.includes(neg) && !(isEntregue(r) && mesEntrega(r) <= neg);
+  }).length;
+  const dias = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0).getDate();
+  return Math.round((ficaram / meses.length) * ((dias - hoje.getDate()) / dias));
+}
+
+/** Estimativa da carteira no dia 1 do mês seguinte: início do mês + entradas até hoje − entregas até hoje
+ *  − previstos por entregar + negócios ainda por fechar (ver `novosPorFechar`). */
 export function previsaoCarteira(records: ControlRecord[], hoje: Date): PrevisaoCarteira {
   const atual = mesKey(hoje);
   const mes = nextMonth(atual);
@@ -148,8 +168,9 @@ export function previsaoCarteira(records: ControlRecord[], hoje: Date): Previsao
     const neg = mesNegocio(r);
     return isEmCarteira(r) && (neg === null || neg < mes) && /^\d{4}\/\d{2}$/.test(mesEntrega(r)) && mesEntrega(r) <= atual;
   });
+  const novos = novosPorFechar(records, hoje);
   return {
-    mes, valor: p.fim - pendentes.length, inicio: p.inicio, entradas: p.entradas, entregas: p.entregas,
-    porEntregar: pendentes.length, atrasados: pendentes.filter(r => mesEntrega(r) < atual).length,
+    mes, valor: p.fim - pendentes.length + novos, inicio: p.inicio, entradas: p.entradas, entregas: p.entregas,
+    porEntregar: pendentes.length, atrasados: pendentes.filter(r => mesEntrega(r) < atual).length, novos,
   };
 }

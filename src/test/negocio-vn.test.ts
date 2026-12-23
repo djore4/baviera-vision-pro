@@ -96,9 +96,25 @@ describe('previsão da carteira a dia 1 do mês seguinte', () => {
     rec({ status: 'Carteira', neg: d('2026-11-07') }),                         // sem mês de entrega: fica
   ];
 
-  it('início + entradas − entregues − por entregar', () => {
+  it('início + entradas − entregues − por entregar + novos', () => {
     expect(previsaoCarteira(recs, hoje)).toEqual({
-      mes: '2027/01', valor: 3, inicio: 5, entradas: 2, entregas: 1, porEntregar: 3, atrasados: 1,
+      mes: '2027/01', valor: 4, inicio: 5, entradas: 2, entregas: 1, porEntregar: 3, atrasados: 1,
+      novos: 1, // (3 em nov + 1 em out) / 2 meses com registo × 16/31 dias = 1,03
     });
+  });
+
+  it('novos: média de 3 meses, proporcional aos dias que faltam, sem os entregues no próprio mês', () => {
+    const fecho = (mes: string, n: number, over: Partial<ControlRecord>) =>
+      Array.from({ length: n }, () => rec({ status: 'Carteira', neg: d(`${mes}-10`), mes1: '2027/03', ...over }));
+    const hist = [
+      ...fecho('2026-08', 50, {}), // fora dos 3 meses
+      ...fecho('2026-09', 10, {}), ...fecho('2026-10', 20, {}), ...fecho('2026-11', 30, {}),
+      ...fecho('2026-11', 40, { status: 'Retail', mes1: '2026/11' }), // fechado e entregue em nov
+      ...fecho('2026-11', 1, { status: 'Retail', mes1: '2026/12' }),  // ficou em carteira a 1 dez
+    ];
+    expect(previsaoCarteira(hist, d('2026-12-01')).novos).toBe(20); // 61/3 × 30/31
+    expect(previsaoCarteira(hist, d('2026-12-16')).novos).toBe(10); // 61/3 × 15/31
+    expect(previsaoCarteira(hist, d('2026-12-31')).novos).toBe(0);
+    expect(previsaoCarteira([], d('2026-12-01')).novos).toBe(0);
   });
 });
