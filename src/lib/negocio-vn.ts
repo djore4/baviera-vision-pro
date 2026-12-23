@@ -122,3 +122,34 @@ export function carteiraDia1(records: ControlRecord[], hoje: Date, n: number): P
   // Antes do 1.º mês com data de negócio a carteira só teria os negócios herdados: não se mostra.
   return monthRange(inicio > primeiro ? inicio : primeiro, fim).map(mes => ({ mes, valor: carteiraNoInicio(records, mes) }));
 }
+
+export interface PrevisaoCarteira extends PontoCarteira {
+  /** Carteira a dia 1 do mês atual. */
+  inicio: number;
+  /** Negócios fechados este mês até hoje. */
+  entradas: number;
+  /** Já entregues este mês. */
+  entregas: number;
+  /** Ainda em carteira com entrega prevista até ao fim deste mês (inclui os atrasados). */
+  porEntregar: number;
+  /** Dos `porEntregar`, os que tinham entrega prevista para um mês anterior. */
+  atrasados: number;
+}
+
+/** Estimativa da carteira no dia 1 do mês seguinte, só com o que já se sabe hoje:
+ *  início do mês + entradas até hoje − entregas até hoje − previstos por entregar.
+ *  Não adivinha negócios ainda por fechar, por isso no início do mês tende a ficar abaixo do real. */
+export function previsaoCarteira(records: ControlRecord[], hoje: Date): PrevisaoCarteira {
+  const atual = mesKey(hoje);
+  const mes = nextMonth(atual);
+  const p = ponte(records, [atual]);
+  // Sem mês de entrega definido (ou por extenso) não se assume entrega.
+  const pendentes = records.filter(r => {
+    const neg = mesNegocio(r);
+    return isEmCarteira(r) && (neg === null || neg < mes) && /^\d{4}\/\d{2}$/.test(mesEntrega(r)) && mesEntrega(r) <= atual;
+  });
+  return {
+    mes, valor: p.fim - pendentes.length, inicio: p.inicio, entradas: p.entradas, entregas: p.entregas,
+    porEntregar: pendentes.length, atrasados: pendentes.filter(r => mesEntrega(r) < atual).length,
+  };
+}

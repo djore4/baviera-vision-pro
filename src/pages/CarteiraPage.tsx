@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import ImportarButton from '@/components/ImportarButton';
 import { FiltrosToggle } from '@/components/FiltrosToggle';
 import { encKey, estadoLead, type EstadoLead, type LeadsPorEnc } from '@/lib/leads-cme';
-import { carteiraDia1, type PontoCarteira } from '@/lib/negocio-vn';
+import { carteiraDia1, previsaoCarteira, type PontoCarteira, type PrevisaoCarteira } from '@/lib/negocio-vn';
 import { TooltipPizza } from '@/components/charts/TooltipPizza';
 
 const COR_GKL = '#1C69D4';
@@ -114,9 +114,10 @@ export default function CarteiraPage({ emNegocio = false }: { emNegocio?: boolea
   const totalCarteira = filtered.length;
 
   // Carteira no dia 1 de cada mês (últimos 12 meses), reconstruída a partir dos registos atuais com os
-  // mesmos filtros dos gráficos (menos o pagamento, que não muda a evolução). Só no Negócio VN.
+  // mesmos filtros dos gráficos (menos o pagamento, que não muda a evolução), e a previsão para o dia 1
+  // do mês seguinte. Só no Negócio VN.
   const evolucao = useMemo(() => {
-    if (!emNegocio || !data) return [];
+    if (!emNegocio || !data) return null;
     const univ = data.control.filter(r => (isRetailType(r.type) || r.type === 'VP')
       && (selectedResps.size === 0 || selectedResps.has(r.resp))
       && (!selectedModel || r.model === selectedModel)
@@ -124,7 +125,8 @@ export default function CarteiraPage({ emNegocio = false }: { emNegocio?: boolea
       && (selectedBev === null || (r.bev === 1) === selectedBev)
       && (selectedGkl === null || (r.gkl === 1) === selectedGkl)
       && (selectedM === null || (r.mPerf === 1) === selectedM));
-    return carteiraDia1(univ, new Date(), 12);
+    const hoje = new Date();
+    return { pontos: carteiraDia1(univ, hoje, 12), previsao: previsaoCarteira(univ, hoje) };
   }, [emNegocio, data, selectedResps, selectedModel, selectedQor, selectedBev, selectedGkl, selectedM]);
   const qorCount = useMemo(() => filtered.filter(r => r.qor === 1).length, [filtered]);
   const bevCount = useMemo(() => filtered.filter(r => r.bev === 1).length, [filtered]);
@@ -309,7 +311,7 @@ export default function CarteiraPage({ emNegocio = false }: { emNegocio?: boolea
         </div>
       )}
 
-      {emNegocio && <EvolucaoCarteira pontos={evolucao} />}
+      {evolucao && <EvolucaoCarteira {...evolucao} />}
 
       {/* Row 1 — Carteira/Tipologia | Método/Distribuição */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
@@ -609,10 +611,51 @@ function LeadCmeCard({ estados, leads, selected, onClick }: {
 }
 
 const MESES_CURTOS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+const mesAnterior = (k: string) => { const [y, m] = k.split('/').map(Number); return m === 1 ? `${y - 1}/12` : `${y}/${String(m - 1).padStart(2, '0')}`; };
 const rotuloDia1 = (k: string) => { const [y, m] = k.split('/'); return `1 ${MESES_CURTOS[Number(m) - 1]} ${y.slice(2)}`; };
 
-/** Carteira no dia 1 de cada mês: uma só linha, para ver se a carteira cresce ou encolhe. */
-function EvolucaoCarteira({ pontos }: { pontos: PontoCarteira[] }) {
+/** Ponto da previsão: um halo a pulsar por trás do ponto (parado com prefers-reduced-motion). */
+function PontoPrevisao({ cx, cy }: { cx?: number; cy?: number }) {
+  if (cx == null || cy == null) return null;
+  return (
+    <g data-testid="ponto-previsao">
+      <circle cx={cx} cy={cy} r={11} fill="#F59E0B" fillOpacity={0.5} className="animate-ping motion-reduce:animate-none"
+        style={{ transformBox: 'fill-box', transformOrigin: 'center' }} />
+      <circle cx={cx} cy={cy} r={5} fill="#F59E0B" stroke="#fff" strokeWidth={1.5} className="animate-pulse motion-reduce:animate-none" />
+    </g>
+  );
+}
+
+/** Tooltip da evolução; no ponto da previsão mostra as contas. */
+function TooltipEvolucao({ active, label, payload, previsao }: {
+  active?: boolean; label?: string; payload?: { payload?: { valor?: number } }[]; previsao: PrevisaoCarteira;
+}) {
+  if (!active || !payload?.length) return null;
+  const ePrevisao = label === rotuloDia1(previsao.mes);
+  const linhas: [string, string][] = [
+    [`Carteira a ${rotuloDia1(mesAnterior(previsao.mes))}`, `${previsao.inicio}`],
+    ['Negócios fechados até hoje', `+${previsao.entradas}`],
+    ['Já entregues este mês', `−${previsao.entregas}`],
+    [`Por entregar este mês${previsao.atrasados > 0 ? ` (${previsao.atrasados} em atraso)` : ''}`, `−${previsao.porEntregar}`],
+  ];
+  return (
+    <div className="rounded border border-border bg-card p-2 text-[11px] shadow-sm">
+      <p className="font-semibold">{label}{ePrevisao && ' (previsão)'}</p>
+      {ePrevisao ? (
+        <>
+          {linhas.map(([t, v]) => (
+            <p key={t} className="flex justify-between gap-4"><span className="text-muted-foreground">{t}</span><span className="tabular-nums">{v}</span></p>
+          ))}
+          <p className="mt-1 flex justify-between gap-4 border-t border-border pt-1 font-bold"><span>Previsão</span><span className="tabular-nums">{previsao.valor}</span></p>
+          <p className="mt-1 text-[10px] text-muted-foreground">Não inclui negócios ainda por fechar este mês.</p>
+        </>
+      ) : <p>Em carteira: <b className="tabular-nums">{payload[0].payload?.valor}</b></p>}
+    </div>
+  );
+}
+
+/** Carteira no dia 1 de cada mês, com a previsão para o dia 1 do mês seguinte a tracejado. */
+function EvolucaoCarteira({ pontos, previsao }: { pontos: PontoCarteira[]; previsao: PrevisaoCarteira }) {
   if (pontos.length === 0) return null;
   const ultimo = pontos[pontos.length - 1];
   const anterior = pontos.length > 1 ? pontos[pontos.length - 2] : null;
@@ -621,6 +664,12 @@ function EvolucaoCarteira({ pontos }: { pontos: PontoCarteira[] }) {
   const deltaAno = ultimo.valor - primeiro.valor;
   const sinal = (n: number) => (n > 0 ? `+${n}` : `${n}`);
   const cor = (n: number) => (n > 0 ? '#16A34A' : n < 0 ? '#DC2626' : undefined);
+  // O tracejado parte do último valor real até ao ponto da previsão.
+  const dados: { rotulo: string; valor?: number; previsto?: number }[] = [
+    ...pontos.map(p => ({ rotulo: rotuloDia1(p.mes), valor: p.valor, previsto: p === ultimo ? p.valor : undefined })),
+    { rotulo: rotuloDia1(previsao.mes), previsto: previsao.valor },
+  ];
+  const iPrevisao = dados.length - 1;
   return (
     <div className="bg-card border border-border rounded-lg p-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 mb-1">
@@ -629,10 +678,11 @@ function EvolucaoCarteira({ pontos }: { pontos: PontoCarteira[] }) {
           <span><b className="tabular-nums">{ultimo.valor}</b> a {rotuloDia1(ultimo.mes)}</span>
           {anterior && <span className="font-semibold tabular-nums" style={{ color: cor(delta) }}>{sinal(delta)} vs mês anterior</span>}
           <span className="font-semibold tabular-nums" style={{ color: cor(deltaAno) }}>{sinal(deltaAno)} desde {rotuloDia1(primeiro.mes)}</span>
+          <span className="font-semibold tabular-nums text-amber-700 dark:text-amber-400">Previsão a {rotuloDia1(previsao.mes)}: {previsao.valor}</span>
         </div>
       </div>
       <ResponsiveContainer width="100%" height={170}>
-        <AreaChart data={pontos.map(p => ({ ...p, rotulo: rotuloDia1(p.mes) }))} margin={{ top: 16, right: 24, bottom: 0, left: -16 }}>
+        <AreaChart data={dados} margin={{ top: 22, right: 24, bottom: 0, left: -16 }}>
           <defs>
             <linearGradient id="evolucao-carteira" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#1C69D4" stopOpacity={0.5} />
@@ -642,10 +692,18 @@ function EvolucaoCarteira({ pontos }: { pontos: PontoCarteira[] }) {
           <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
           <XAxis dataKey="rotulo" tick={{ fontSize: 9 }} interval={0} />
           <YAxis tick={{ fontSize: 10 }} allowDecimals={false} domain={['auto', 'auto']} />
-          <Tooltip formatter={(v: number) => [v, 'Em carteira']} />
+          <Tooltip content={<TooltipEvolucao previsao={previsao} />} />
           <Area type="monotone" dataKey="valor" name="Em carteira" stroke="#1C69D4" strokeWidth={3.5}
             fill="url(#evolucao-carteira)" fillOpacity={1} dot={{ r: 4, fill: '#fff', fillOpacity: 1 }} activeDot={{ r: 6 }} isAnimationActive={false}>
             <LabelList dataKey="valor" position="top" fontSize={9} fontWeight="bold" fill="hsl(var(--foreground))" />
+          </Area>
+          <Area type="linear" dataKey="previsto" name="Previsão" stroke="#F59E0B" strokeWidth={2.5} strokeDasharray="5 4" fill="none"
+            activeDot={false} isAnimationActive={false}
+            dot={({ key, index, cx, cy }) => (index === iPrevisao ? <PontoPrevisao key={key} cx={cx} cy={cy} /> : <g key={key} />)}>
+            <LabelList dataKey="previsto"
+              content={({ x, y, value, index }) => (index === iPrevisao
+                ? <text x={Number(x)} y={Number(y) - 14} textAnchor="middle" fontSize={9} fontWeight="bold" fill="hsl(var(--foreground))">{value}</text>
+                : null)} />
           </Area>
         </AreaChart>
       </ResponsiveContainer>

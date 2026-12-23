@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { ControlRecord } from '@/types/data';
 import {
-  carteiraNoInicio, carteiraPorMes, isEmCarteira, isEntregue, isHerdado, monthRange, nextMonth, ponte, primeiroMesNegocio,
+  carteiraNoInicio, carteiraPorMes, isEmCarteira, isEntregue, isHerdado, monthRange, nextMonth, ponte, previsaoCarteira, primeiroMesNegocio,
 } from '@/lib/negocio-vn';
 
 const rec = (over: Partial<ControlRecord>): ControlRecord => ({
@@ -81,5 +81,24 @@ describe('carteira no dia 1 de cada mês', () => {
       { mes: '2026/10', valor: 1 }, { mes: '2026/11', valor: 2 }, { mes: '2026/12', valor: 2 },
     ]);
     expect(carteiraDia1(recs, d('2026-12-15'), 2).map(p => p.mes)).toEqual(['2026/11', '2026/12']);
+  });
+});
+
+describe('previsão da carteira a dia 1 do mês seguinte', () => {
+  const hoje = d('2026-12-15');
+  const recs = [
+    rec({ status: 'Carteira', mes1: '2027/02' }),                              // herdado, fica
+    rec({ status: 'Retail', neg: d('2026-11-05'), mes1: '2026/12' }),          // já entregue em dez
+    rec({ status: 'Matricula', neg: d('2026-11-06'), mes1: '2026/12' }),       // por entregar em dez
+    rec({ status: 'Carteira', neg: d('2026-10-06'), mes1: '2026/11' }),        // atrasado, por entregar
+    rec({ status: 'Carteira', neg: d('2026-12-03'), mes1: '2027/01' }),        // entrou em dez, fica
+    rec({ status: 'Carteira', neg: d('2026-12-04'), mes1: '2026/12' }),        // entrou em dez, sai em dez
+    rec({ status: 'Carteira', neg: d('2026-11-07') }),                         // sem mês de entrega: fica
+  ];
+
+  it('início + entradas − entregues − por entregar', () => {
+    expect(previsaoCarteira(recs, hoje)).toEqual({
+      mes: '2027/01', valor: 3, inicio: 5, entradas: 2, entregas: 1, porEntregar: 3, atrasados: 1,
+    });
   });
 });
