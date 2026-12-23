@@ -26,6 +26,7 @@ function Opener() {
     <>
       <button onClick={() => openNew({ status: 'Quente', type: 'VN', id_cliente: 'Maria Silva', obs: 'Origem: Campanha i3' }, onCreated)}>com callback</button>
       <button onClick={() => openNew({ status: 'Frio' })}>sem callback</button>
+      <button onClick={() => openNew({ status: 'Matricula', type: 'VN', gar: 'nGAR' })}>matricula ngar</button>
     </>
   );
 }
@@ -74,5 +75,18 @@ describe('Editor de registos — negócio novo a partir de outro sítio', () => 
     await waitFor(() => expect(insert).toHaveBeenCalledTimes(1));
     await new Promise(r => setTimeout(r, 20));
     expect(onCreated).not.toHaveBeenCalled();
+  });
+
+  it('passar o estado a Retail muda nGAR para GAR', async () => {
+    insert.mockResolvedValue({ error: null });
+    render(<RecordEditorProvider><Opener /></RecordEditorProvider>);
+    fireEvent.click(screen.getByText('matricula ngar'));
+    const select = (label: string) => screen.getByText(label).parentElement!.querySelector('select')!;
+    expect(select('GAR — Garantia de entrega')).toHaveValue('nGAR');
+    fireEvent.change(select('STATUS'), { target: { value: 'Retail' } });
+    expect(select('GAR — Garantia de entrega')).toHaveValue('GAR');
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(insert).toHaveBeenCalledTimes(1));
+    expect(insert.mock.calls[0][0]).toMatchObject({ status: 'Retail', gar: 'GAR' });
   });
 });

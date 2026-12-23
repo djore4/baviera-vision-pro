@@ -269,10 +269,14 @@ export function RecordEditorProvider({ children }: { children: React.ReactNode }
   // Ao passar o estado para Retail, a data 298 (retail / entrega ao cliente) fica por defeito
   // a data dessa alteração (hoje); continua editável no campo.
   // Igualmente, a passagem de Carteira para Matricula regista a DMAT (data da matrícula) de hoje.
+  // Um negócio nGAR que passa a Retail fica GAR (a base de dados faz o mesmo em qualquer origem).
   const setField = <K extends keyof RecordForm>(key: K, val: RecordForm[K]) =>
     setForm(f => {
       const next = { ...f, [key]: val };
-      if (key === 'status' && val === 'Retail' && f.status !== 'Retail') next.date298 = hojeIso();
+      if (key === 'status' && val === 'Retail' && f.status !== 'Retail') {
+        next.date298 = hojeIso();
+        if (f.gar === 'nGAR') next.gar = 'GAR';
+      }
       if (key === 'status' && val === 'Matricula' && f.status === 'Carteira') next.dmat = hojeIso();
       return next;
     });

@@ -129,6 +129,12 @@ export const EMPTY_VU_FORM: VuForm = {
 
 const dia = (d: Date) => toLocalIsoDay(d);
 
+/** Um negócio nGAR que passa a RETAIL fica GAR (a base de dados faz o mesmo em qualquer origem). */
+function retailPassaGar(prev: string, next: VuForm): VuForm {
+  if (next.status === 'RETAIL' && prev !== 'RETAIL' && next.gar === 'nGAR') return { ...next, gar: 'GAR' };
+  return next;
+}
+
 /** Reage a uma mudança de estado no formulário, como no VN: ao fechar um negócio do
  *  funil, a data de fecho fica a de hoje; ao passar a RETAIL, a data de fatura fica a
  *  de hoje (sem ela não aparece em nenhum mês da WIP). Só preenche o que está vazio —
@@ -139,7 +145,7 @@ export function applyVuStatusChange(form: VuForm, status: string, hoje: Date = n
   const fechou = isVuWipStatus(status) && !isVuWipStatus(prev);
   if (fechou && !next.dt_fecho) next.dt_fecho = dia(hoje);
   if (isVuFaturado(status) && !isVuFaturado(prev) && !next.dfat) next.dfat = dia(hoje);
-  return next;
+  return retailPassaGar(prev, next);
 }
 
 /** Reage a uma mudança da data de fatura. No VU o retail coincide com a fatura:
@@ -152,6 +158,7 @@ export function applyVuDfatChange(form: VuForm, dfat: string, hoje: Date = new D
     if (!isVuFaturado(next.status)) {
       next.status = 'RETAIL';
       if (!next.dt_fecho) next.dt_fecho = dia(hoje);
+      return retailPassaGar(form.status, next);
     }
   } else if (isVuFaturado(next.status)) {
     next.status = 'CARTEIRA';

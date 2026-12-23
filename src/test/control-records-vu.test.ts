@@ -63,6 +63,17 @@ describe('applyVuDfatChange — o retail coincide com a fatura', () => {
   });
 });
 
+describe('retail passa a GAR', () => {
+  const hoje = new Date(2026, 11, 23);
+  it('nGAR que passa a RETAIL (estado ou fatura) fica GAR; o resto não muda', () => {
+    expect(applyVuStatusChange(form({ status: 'CARTEIRA', gar: 'nGAR' }), 'RETAIL', hoje).gar).toBe('GAR');
+    expect(applyVuDfatChange(form({ status: 'CARTEIRA', gar: 'nGAR' }), '2026-12-20', hoje).gar).toBe('GAR');
+    expect(applyVuStatusChange(form({ status: 'CARTEIRA', gar: '' }), 'RETAIL', hoje).gar).toBe('');
+    expect(applyVuStatusChange(form({ status: 'QUENTE', gar: 'nGAR' }), 'CARTEIRA', hoje).gar).toBe('nGAR');
+    expect(applyVuDfatChange(form({ status: 'RETAIL', gar: 'nGAR', dfat: '2026-12-01' }), '2026-12-02', hoje).gar).toBe('nGAR');
+  });
+});
+
 describe('validateVuForm', () => {
   it('exige estado', () => {
     expect(validateVuForm(form())).toMatch(/estado/i);
