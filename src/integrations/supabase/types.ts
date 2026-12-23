@@ -2606,6 +2606,7 @@ export type Database = {
       }
       qualidade_acoes: {
         Row: {
+          atraso_notificado_em: string | null
           auditoria_id: string | null
           created_at: string
           criada_por: string | null
@@ -2631,6 +2632,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          atraso_notificado_em?: string | null
           auditoria_id?: string | null
           created_at?: string
           criada_por?: string | null
@@ -2655,6 +2657,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          atraso_notificado_em?: string | null
           auditoria_id?: string | null
           created_at?: string
           criada_por?: string | null
@@ -3487,6 +3490,7 @@ export type Database = {
       painel_reagendar: { Args: { p_id: string; p_mes: string }; Returns: undefined }
       painel_registar_biz: { Args: { p_biz: string; p_id: string }; Returns: undefined }
       painel_registar_entrega: { Args: { p_data: string; p_id: string }; Returns: undefined }
+      qualidade_notificar_atrasos: { Args: Record<PropertyKey, never>; Returns: number }
       renomear_perfil: { Args: { p_nome: string; p_novo: string }; Returns: undefined }
       replace_rows: {
         Args: { p_allow_empty?: boolean; p_rows: Json; p_table: string }
