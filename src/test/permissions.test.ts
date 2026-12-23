@@ -5,6 +5,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: (...a: unkno
 
 import {
   getMyAccessExceptions, getAppCapabilities, SUB_PERMISSIONS, TABS, PERMISSION_TABS, ARCHIVED_TAB_KEYS,
+  tabsPerdidosAoMudarEquipa, avisoMudancaEquipa, type AppRole,
 } from '@/lib/permissions';
 
 beforeEach(() => { rpc.mockReset(); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
@@ -181,5 +182,27 @@ describe('Negócios substitui WIP, Produção e Carteira', () => {
       expect(ARCHIVED_TAB_KEYS).toContain(k);
       expect(PERMISSION_TABS.some(t => t.key === k)).toBe(false);
     }
+  });
+});
+
+describe('tabsPerdidosAoMudarEquipa', () => {
+  const role = {
+    name: 'Chefe de Vendas', is_admin: false,
+    permissions_matriz: {
+      Aveiro: { 'BMW VU': { wip: 'edit', stock: 'edit', produto: 'view' }, _: { produto: 'view' } },
+    },
+  } as AppRole;
+
+  it('lista os tabs que a conta deixa de abrir ao sair da equipa', () => {
+    const perdidos = tabsPerdidosAoMudarEquipa(role, ['Aveiro'], 'BMW VU', null).map(t => t.key);
+    expect(perdidos).toEqual(expect.arrayContaining(['wip', 'stock']));
+    expect(perdidos).not.toContain('produto');
+    expect(avisoMudancaEquipa('Tiago', tabsPerdidosAoMudarEquipa(role, ['Aveiro'], 'BMW VU', null), null)).toContain('WIP (VU)');
+  });
+
+  it('não avisa quando não perde nada nem para administradores', () => {
+    expect(tabsPerdidosAoMudarEquipa(role, ['Aveiro'], null, 'BMW VU')).toEqual([]);
+    expect(tabsPerdidosAoMudarEquipa({ ...role, is_admin: true }, ['Aveiro'], 'BMW VU', null)).toEqual([]);
+    expect(avisoMudancaEquipa('X', [], null)).toBeNull();
   });
 });
