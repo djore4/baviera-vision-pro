@@ -10,12 +10,15 @@ import { formatMatricula } from '@/lib/viaturaFormat';
  * negativo = tem sido prejudicada. A proposta dá as viaturas de maior valor a quem tem o saldo
  * mais baixo, evitando que alguém repita uma viatura que teve nessa janela. Ficar sem viatura
  * conta como valor 0, por isso quem ficou sem passa à frente na quinzena seguinte.
- * Empates (p. ex. na primeira quinzena): sorteio fixo pela data de início, sempre com o mesmo
- * resultado, para não se poder repetir até sair o que se quer.
+ * Empates (p. ex. na primeira quinzena): sorteio pela data de início e pelo número da tentativa.
+ * "Voltar a propor" passa à tentativa seguinte, que também baralha saldos próximos (a menos de
+ * TOLERANCIA €); quem está mais prejudicado do que isso nunca perde o lugar na fila.
  * ──────────────────────────────────────────────────────────────────────────── */
 
 export const JANELA = 6;
 export const DIAS_QUINZENA = 14;
+/** Diferença de saldo (€) abaixo da qual duas pessoas podem trocar de lugar numa nova tentativa. */
+export const TOLERANCIA = 5000;
 /** Um empréstimo a cliente que ocupe pelo menos isto da quinzena tira a viatura do lote. */
 const CLIENTE_MIN_MS = 48 * 3_600_000;
 
@@ -219,11 +222,12 @@ export function afetar(custo: number[][]): number[] {
 
 /**
  * Proposta para a quinzena: pessoa → chassis (null = não chegou para todos). `fixas` são as
- * escolhas trancadas pelo administrador, que a proposta respeita. Puro.
+ * escolhas trancadas pelo administrador, que a proposta respeita. `tentativa` 0 segue o saldo à
+ * risca; as seguintes dão alternativas dentro da TOLERANCIA. Puro.
  */
 export function propor(
   pessoas: Pick<Pessoa, 'id'>[], lote: Pick<ViaturaLote, 'chassis' | 'valor' | 'estado'>[], anteriores: Ronda[],
-  inicio: string, fixas: Record<string, string | null> = {},
+  inicio: string, fixas: Record<string, string | null> = {}, tentativa = 0,
 ): Record<string, string | null> {
   const out: Record<string, string | null> = {};
   const presas = new Set<string>();
@@ -231,7 +235,11 @@ export function propor(
 
   // Do mais prejudicado para o mais favorecido.
   const fila = pessoas.filter(p => !(p.id in fixas))
-    .map(p => ({ id: p.id, saldo: equilibrio(anteriores, p.id).saldo, sorte: sorteio(`${inicio}:${p.id}`) }))
+    .map(p => {
+      const sorte = sorteio(`${inicio}:${p.id}${tentativa ? `:${tentativa}` : ''}`);
+      const folga = tentativa ? (sorte / 2 ** 32) * TOLERANCIA : 0;
+      return { id: p.id, saldo: equilibrio(anteriores, p.id).saldo + folga, sorte };
+    })
     .sort((a, b) => a.saldo - b.saldo || a.sorte - b.sorte);
   const n = fila.length;
   if (!n) return out;
@@ -249,6 +257,20 @@ export function propor(
   }));
   afetar(custo).forEach((j, i) => { out[fila[i].id] = colunas[j].chassis; });
   return out;
+}
+
+/** Próxima proposta diferente da `atual`, a partir de `tentativa`; null se não houver alternativa. */
+export function proporDiferente(
+  atual: Record<string, string | null>, tentativa: number, ...args: [
+    pessoas: Parameters<typeof propor>[0], lote: Parameters<typeof propor>[1], anteriores: Ronda[],
+    inicio: string, fixas: Record<string, string | null>,
+  ]
+): { proposta: Record<string, string | null>; tentativa: number } | null {
+  for (let t = tentativa; t < tentativa + 50; t++) {
+    const proposta = propor(...args, t);
+    if (args[0].some(p => !(p.id in atual) || proposta[p.id] !== atual[p.id])) return { proposta, tentativa: t };
+  }
+  return null;
 }
 
 /** Texto para enviar à equipa: só pessoa e viatura, sem valores nem saldos. */

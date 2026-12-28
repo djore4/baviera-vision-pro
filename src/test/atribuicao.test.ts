@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 import {
-  afetar, equilibrio, montarLote, propor, proximoPeriodo, rondasAnteriores, somaDiasIso, textoEquipa,
+  afetar, equilibrio, montarLote, propor, proporDiferente, proximoPeriodo, rondasAnteriores, somaDiasIso, textoEquipa,
   type Regra, type Ronda, type ViaturaParque,
 } from '@/lib/atribuicao';
 import type { Reserva } from '@/lib/agenda';
@@ -105,6 +105,26 @@ describe('atribuição: proposta', () => {
     expect(Object.values(p).filter(x => x === 'C0')).toHaveLength(1);
     expect(Object.values(p)).not.toContain('C1');
     expect(propor(pessoas, cs, [], '2027-01-04', { P3: 'C0', P4: null })).toEqual(p);
+  });
+  it('voltar a propor dá alternativas, sem passar à frente de quem está mais prejudicado', () => {
+    const vistas = new Set<string>();
+    let atual: Record<string, string | null> = {};
+    let t = 0;
+    for (let i = 0; i < 6; i++) {
+      const r = proporDiferente(atual, t, pessoas, carros, [], '2027-01-04', {})!;
+      expect(r.proposta).not.toEqual(atual);
+      atual = r.proposta; t = r.tentativa;
+      vistas.add(JSON.stringify(atual));
+    }
+    expect(vistas.size).toBeGreaterThan(3);
+    // P-pior tem o saldo mais baixo por mais de 5000 €: recebe sempre a melhor viatura.
+    const [r1] = simular(1);
+    r1.linhas = r1.linhas.map((l, i) => ({ ...l, valor: i === 2 ? 40000 : 80000 }));
+    for (let k = 0; k < 20; k++) expect(propor(pessoas, [{ chassis: 'N', valor: 200000, estado: 'livre' }, ...carros], [r1], '2027-01-18', {}, k).P2).toBe('N');
+  });
+  it('sem alternativa (tudo trancado) devolve null', () => {
+    const p = propor(pessoas, carros, [], '2027-01-04');
+    expect(proporDiferente(p, 0, pessoas, carros, [], '2027-01-04', p)).toBeNull();
   });
   it('período seguinte e texto para a equipa (sem valores)', () => {
     expect(proximoPeriodo([{ fim: '2027-01-17' }], new Date())).toEqual({ inicio: '2027-01-18', fim: '2027-01-31' });

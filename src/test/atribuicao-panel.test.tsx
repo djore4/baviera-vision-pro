@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-const { db, rpc, toast } = vi.hoisted(() => ({ db: {} as Record<string, unknown[]>, rpc: vi.fn(), toast: { success: vi.fn(), error: vi.fn() } }));
+const { db, rpc, toast } = vi.hoisted(() => ({ db: {} as Record<string, unknown[]>, rpc: vi.fn(), toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock('sonner', () => ({ toast }));
 vi.mock('@/integrations/supabase/client', () => {
   // Construtor de queries: qualquer encadeamento devolve as linhas da tabela.
@@ -47,6 +47,19 @@ describe('painel de atribuição', () => {
     expect(args.p_id).toBeNull();
     expect(args.p_linhas).toHaveLength(2);
     expect(args.p_linhas.every((l: { manual: boolean; valor: number }) => l.manual && l.valor > 0)).toBe(true);
+  });
+
+  it('voltar a propor muda a distribuição a cada clique; com tudo trancado, explica porquê', async () => {
+    render(<AtribuicaoPanel />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Propor distribuição' }));
+    for (let i = 0; i < 4; i++) {
+      const antes = sel('Ana').value;
+      fireEvent.click(screen.getByRole('button', { name: 'Voltar a propor' }));
+      expect(sel('Ana').value).not.toBe(antes);
+    }
+    for (const n of ['Ana', 'Rui']) fireEvent.click(screen.getByRole('button', { name: `Trancar ${n}` }));
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar a propor' }));
+    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining('trancadas'));
   });
 
   it('avisa quando as viaturas não chegam para todos', async () => {

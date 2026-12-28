@@ -5,8 +5,8 @@ import { btnGhost, btnPrimary, btnSecondary, chip } from '@/lib/chip';
 import { cn } from '@/lib/utils';
 import type { Reserva } from '@/lib/agenda';
 import {
-  JANELA, adicionarPessoa, adicionarRegra, apagarRegra, apagarRonda, ativarPessoa, carregarAtribuicao, equilibrio, fmtDia,
-  gravarExcecao, guardarRonda, isoDia, montarLote, propor, proximoPeriodo, repetida, reservasDaQuinzena, rondasAnteriores,
+  JANELA, TOLERANCIA, adicionarPessoa, adicionarRegra, apagarRegra, apagarRonda, ativarPessoa, carregarAtribuicao, equilibrio, fmtDia,
+  gravarExcecao, guardarRonda, isoDia, montarLote, proporDiferente, proximoPeriodo, repetida, reservasDaQuinzena, rondasAnteriores,
   textoEquipa, textoRegra, type DadosAtribuicao, type Excecao, type Linha, type Ronda, type TipoRegra, type ViaturaLote,
 } from '@/lib/atribuicao';
 
@@ -38,6 +38,7 @@ export default function AtribuicaoPanel() {
   const [escolhas, setEscolhas] = useState<Record<string, Escolha>>({});
   const [trancadas, setTrancadas] = useState<Set<string>>(new Set());
   const [alterada, setAlterada] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
   const [reservas, setReservas] = useState<Reserva[]>([]);
   const [agendaFalhou, setAgendaFalhou] = useState(false);
   const [ocupado, setOcupado] = useState(false);
@@ -49,6 +50,7 @@ export default function AtribuicaoPanel() {
     setEscolhas(Object.fromEntries((r?.linhas ?? []).map(l => [l.pessoa_id, { chassis: l.chassis, manual: l.manual }])));
     setTrancadas(new Set());
     setAlterada(false);
+    setTentativa(0);
   }, []);
 
   const carregar = useCallback(async () => {
@@ -108,7 +110,16 @@ export default function AtribuicaoPanel() {
 
   function aplicarProposta() {
     const fixas = Object.fromEntries([...trancadas].filter(id => id in escolhas).map(id => [id, escolhas[id].chassis]));
-    const p = propor(pessoas, lote, anteriores, inicio, fixas);
+    const atual = Object.fromEntries(Object.entries(escolhas).map(([id, e]) => [id, e.chassis]));
+    const r = proporDiferente(atual, tentativa, pessoas, lote, anteriores, inicio, fixas);
+    if (!r) {
+      toast.info(pessoas.every(x => x.id in fixas)
+        ? 'Todas as escolhas estão trancadas. Destranca alguma para voltar a propor.'
+        : 'Não há outra distribuição igualmente equilibrada. Para mudar, troca à mão.');
+      return;
+    }
+    const p = r.proposta;
+    setTentativa(r.tentativa);
     setEscolhas(Object.fromEntries(pessoas.map(x => [x.id, { chassis: p[x.id] ?? null, manual: x.id in fixas ? escolhas[x.id].manual : false }])));
     setAlterada(true);
   }
@@ -303,7 +314,7 @@ export default function AtribuicaoPanel() {
             {!pessoas.length && <div className="py-10 text-center text-xs text-muted-foreground">Sem pessoas ativas. Acrescenta-as em "Pessoas".</div>}
           </div>
           <p className="text-[11px] text-muted-foreground">
-            A proposta dá as viaturas de maior PVP a quem tem o saldo mais baixo e evita repetir viaturas das últimas {JANELA} quinzenas. Os empates decidem-se por sorteio fixo.
+            A proposta dá as viaturas de maior PVP a quem tem o saldo mais baixo e evita repetir viaturas das últimas {JANELA} quinzenas. "Voltar a propor" dá uma alternativa: só troca a ordem de pessoas com saldos a menos de {eur0(TOLERANCIA)} de diferença.
             {lote.some(v => v.estimado) && ' * Sem preço no parque: usa a mediana.'}
             {temProposta && livres.some(v => !usadas.has(v.chassis)) && <> Por atribuir: {livres.filter(v => !usadas.has(v.chassis)).map(v => v.descricao).join(', ')}.</>}
           </p>
