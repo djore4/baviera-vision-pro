@@ -632,3 +632,20 @@ describe('tab Demos: adicionar, arquivar e consultar vendidas', () => {
     });
   });
 });
+
+describe('tab Demos: Atribuição só para administradores', () => {
+  const abrir = () => render(<MemoryRouter initialEntries={['/demos?vista=atribuicao']}><DemosPage /></MemoryRouter>);
+  it('quem não é administrador não vê o sub-tab nem o abre pelo endereço, mesmo com edição em tudo', async () => {
+    perfil({ canEdit: () => true });
+    abrir();
+    await linha();
+    expect(screen.queryByRole('link', { name: 'Atribuição' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Atribuição de viaturas' })).toBeNull();
+  });
+  it('o administrador vê o sub-tab e abre-o', () => {
+    perfil({ isAdmin: true, canEdit: () => true });
+    abrir();
+    expect(screen.getByRole('link', { name: 'Atribuição' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('heading', { name: 'Atribuição de viaturas' })).toBeTruthy();
+  });
+});
