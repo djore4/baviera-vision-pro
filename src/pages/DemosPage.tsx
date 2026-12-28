@@ -18,6 +18,7 @@ import { chassisCurto, formatMatricula, matriculaCompacta, pesquisaCorresponde }
 import { calcPricing, tipoFlags, type Pricing, type PricingInputs, type Tipo } from '@/lib/demoPricing';
 import PrecosDialog, { type PremioPeriodo } from '@/components/demos/PrecosDialog';
 import { comissaoTotalFixa } from '@/lib/demo-comissao';
+import AtribuicaoPanel from '@/components/demos/AtribuicaoPanel';
 import VendidasPanel from '@/components/demos/VendidasPanel';
 import CartaoViatura, { type CartaoVM } from '@/components/demos/CartaoViatura';
 import { PublicacaoAviso } from '@/components/demos/PublicacaoSite';
@@ -350,9 +351,11 @@ export default function DemosPage() {
   // ('demos:precos', nas do seu local): a base de dados valida; aqui só se decide o que mostrar.
   const podeAdicionar = capabilities.demosGestao && (isAdmin || canEdit('demos:inserir-viaturas'));
   const podeArquivo = capabilities.demosGestao && (isAdmin || canEdit('demos:precos'));
-  // Vista Parque ou Vendidas, pelo endereço (/demos?vista=vendidas): a barra DemosNav liga as vistas do tab.
+  // Vista pelo endereço (/demos?vista=vendidas, ou atribuicao só para administradores): a barra DemosNav liga as vistas do tab.
   const [searchParams] = useSearchParams();
-  const vista: 'parque' | 'vendidas' = podeArquivo && searchParams.get('vista') === 'vendidas' ? 'vendidas' : 'parque';
+  const vistaUrl = searchParams.get('vista');
+  const vista: 'parque' | 'vendidas' | 'atribuicao' = podeArquivo && vistaUrl === 'vendidas' ? 'vendidas'
+    : isAdmin && vistaUrl === 'atribuicao' ? 'atribuicao' : 'parque';
   // Reservar por 24 h ('demos:reservar', nas viaturas do seu local; a base de dados valida).
   const podeReservar = capabilities.demosReservas && (isAdmin || canEdit('demos:reservar'));
   const podeReservarRow = (r: Pick<Row, 'local'>) => {
@@ -694,7 +697,7 @@ export default function DemosPage() {
         </button>
       )} />
 
-      {vista === 'vendidas' ? (
+      {vista === 'atribuicao' ? <AtribuicaoPanel /> : vista === 'vendidas' ? (
         <VendidasPanel onRepor={() => { void carregar(); }} />
       ) : (<>
       {/* Filtros: Concessão · Tipo · Marca · Destaque · Pesquisa (escolha única, "Todas/Todos" = sem filtro).

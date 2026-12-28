@@ -287,6 +287,152 @@ export type Database = {
         }
         Relationships: []
       }
+      atribuicao_linhas: {
+        Row: {
+          chassis: string | null
+          descricao: string | null
+          id: string
+          manual: boolean
+          matricula: string | null
+          pessoa_id: string
+          ronda_id: string
+          valor: number
+        }
+        ComputedFields: never
+        Insert: {
+          chassis?: string | null
+          descricao?: string | null
+          id?: string
+          manual?: boolean
+          matricula?: string | null
+          pessoa_id: string
+          ronda_id: string
+          valor?: number
+        }
+        Update: {
+          chassis?: string | null
+          descricao?: string | null
+          id?: string
+          manual?: boolean
+          matricula?: string | null
+          pessoa_id?: string
+          ronda_id?: string
+          valor?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "atribuicao_linhas_pessoa_id_fkey"
+            columns: ["pessoa_id"]
+            isOneToOne: false
+            referencedRelation: "atribuicao_pessoas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "atribuicao_linhas_ronda_id_fkey"
+            columns: ["ronda_id"]
+            isOneToOne: false
+            referencedRelation: "atribuicao_rondas"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      atribuicao_pessoas: {
+        Row: {
+          ativo: boolean
+          created_at: string
+          email: string | null
+          id: string
+          nome: string
+        }
+        ComputedFields: never
+        Insert: {
+          ativo?: boolean
+          created_at?: string
+          email?: string | null
+          id?: string
+          nome: string
+        }
+        Update: {
+          ativo?: boolean
+          created_at?: string
+          email?: string | null
+          id?: string
+          nome?: string
+        }
+        Relationships: []
+      }
+      atribuicao_regras: {
+        Row: {
+          created_at: string
+          id: string
+          tipo: string
+          valor: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          tipo: string
+          valor: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          tipo?: string
+          valor?: string
+        }
+        Relationships: []
+      }
+      atribuicao_rondas: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          fim: string
+          id: string
+          inicio: string
+          notas: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          fim: string
+          id?: string
+          inicio: string
+          notas?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          fim?: string
+          id?: string
+          inicio?: string
+          notas?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      atribuicao_viaturas: {
+        Row: {
+          chassis: string
+          estado: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          chassis: string
+          estado: string
+          updated_at?: string
+        }
+        Update: {
+          chassis?: string
+          estado?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       campanha_i3_historico: {
         Row: {
           autor: string | null
@@ -3351,6 +3497,10 @@ export type Database = {
       app_capabilities: { Args: Record<PropertyKey, never>; Returns: Json }
       app_equipas: { Args: Record<PropertyKey, never>; Returns: string[] }
       app_locais: { Args: Record<PropertyKey, never>; Returns: string[] }
+      atribuicao_guardar: {
+        Args: { p_fim: string; p_id: string; p_inicio: string; p_linhas: Json; p_notas: string }
+        Returns: string
+      }
       can_write_excel_file: { Args: { p_name: string }; Returns: boolean }
       demos_arquivar_viatura: { Args: { p_chassis: string }; Returns: number }
       demos_avisos_publicacao: { Args: { p_agora?: string }; Returns: number }

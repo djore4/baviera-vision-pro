@@ -739,6 +739,41 @@ select t.check('multas/admin: gere infrações, ciclo e multas',
 select t.back();
 commit;
 
+-- ── Atribuição de viaturas: só o administrador ──────────────────────────────
+insert into public.app_roles (name, is_admin, permissions) values
+  ('Agenda edit', false, '{"agenda": "edit", "demos": "edit", "demos:precos": "edit"}') on conflict do nothing;
+insert into public.app_users (nome, email, perfil) values ('Genius A', 'geniusa@x.pt', 'Agenda edit');
+insert into public.atribuicao_pessoas (id, nome) values ('00000000-0000-0000-0000-0000000000a1', 'Pessoa Teste');
+begin;
+select t.as_user('admin_role@x.pt');
+select t.check('atribuicao/admin: guarda e volta a guardar a quinzena',
+  (select public.atribuicao_guardar(
+     public.atribuicao_guardar(null, '2030-01-07', '2030-01-20', null,
+       '[{"pessoa_id": "00000000-0000-0000-0000-0000000000a1", "chassis": "X", "valor": 10}]'),
+     '2030-01-07', '2030-01-20', 'n',
+     '[{"pessoa_id": "00000000-0000-0000-0000-0000000000a1", "chassis": null, "valor": 10}]')) is not null);
+select t.check('atribuicao/admin: linha substituída; sem viatura vale 0',
+  (select count(*) = 1 and bool_and(l.chassis is null and l.valor = 0)
+     from public.atribuicao_linhas l join public.atribuicao_rondas r on r.id = l.ronda_id
+    where r.inicio = '2030-01-07'));
+select t.check('atribuicao/admin: exclusões iniciais', t.n('atribuicao_regras') >= 2);
+select t.back();
+commit;
+do $$ begin
+  insert into public.atribuicao_rondas (inicio, fim) values ('2030-01-20', '2030-02-02');
+  perform t.check('atribuicao: quinzenas não se sobrepõem', false);
+exception when exclusion_violation then perform t.check('atribuicao: quinzenas não se sobrepõem', true);
+end $$;
+begin;
+select t.as_user('geniusa@x.pt');   -- edita Demos e Agenda, mas não é administrador
+select t.check('atribuicao/não admin: não lê nem escreve ' || x,
+  t.n(x) = 0 and not t.can_insert(x) and t.dml(format('delete from public.%I', x)) = 0)
+  from unnest(array['atribuicao_pessoas', 'atribuicao_regras', 'atribuicao_viaturas', 'atribuicao_rondas', 'atribuicao_linhas']) x;
+select t.check('atribuicao/não admin: não guarda',
+  t.dml($q$ select public.atribuicao_guardar(null, '2031-01-07', '2031-01-20', null, '[{}]') $q$) = -1);
+select t.back();
+commit;
+
 -- ── Resultado ───────────────────────────────────────────────────────────────
 do $$
 declare total int := (select count(*) from t.results);
