@@ -75,16 +75,29 @@ describe('Negócio VN', () => {
     ['Por modelo', 'Método de pagamento', 'Garantia'].forEach(t => expect(screen.getByText(t)).toBeTruthy());
   });
 
-  it('barra de meses: mês atual por omissão, sem meses futuros; Shift+seta estica o período', () => {
+  it('barra de meses: mês atual por omissão; Shift+seta estica o período', () => {
     render(<NegocioPage />);
     expect(screen.getByRole('button', { name: 'Dez' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'Mês atual' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Ano seguinte' })).toHaveProperty('disabled', true);
     // Dezembro: n1 entregue + n2 por entregar. Nov–Dez junta h1 (retail em novembro).
     expect(screen.getByText(/Negócios do período \(2\)/)).toBeTruthy();
     fireEvent.keyDown(screen.getByRole('button', { name: 'Dez' }), { key: 'ArrowLeft', shiftKey: true });
     expect(screen.getByText('Nov – Dez 2026')).toBeTruthy();
     expect(screen.getByText(/Negócios do período \(3\)/)).toBeTruthy();
+  });
+
+  it('meses seguintes: chega até ao último mês com entregas previstas na Carteira', () => {
+    render(<NegocioPage />);
+    const seguinte = screen.getByRole('button', { name: 'Ano seguinte' });
+    expect(seguinte).toHaveProperty('disabled', false);
+    fireEvent.click(seguinte);
+    // n3 previsto para março de 2027 é o último: Dez 2027 não existe, fica em Mar 2027.
+    expect(screen.getByText('Mar 2027')).toBeTruthy();
+    expect(screen.getByText(/Negócios do período \(1\)/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Abr (futuro)' })).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByRole('button', { name: 'Fev (previsão)' }), { detail: 0 });
+    expect(screen.getByText('Fev 2027')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ano seguinte' })).toHaveProperty('disabled', true);
   });
 
   it('o ano anterior não tem meses futuros e o trimestre escolhe-se por baixo', () => {

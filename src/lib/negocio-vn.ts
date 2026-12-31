@@ -174,3 +174,17 @@ export function previsaoCarteira(records: ControlRecord[], hoje: Date): Previsao
     porEntregar: pendentes.length, atrasados: pendentes.filter(r => mesEntrega(r) < atual).length, novos,
   };
 }
+
+/** Último mês com entregas previstas na Carteira ('AAAA/MM'): nunca antes do mês atual nem mais de 24 meses à frente. */
+export function ultimoMesPrevisto(records: ControlRecord[], hoje: string): string {
+  const [y, m] = hoje.split('/').map(Number);
+  const t = y * 12 + m - 1 + 24;
+  const teto = `${Math.floor(t / 12)}/${String((t % 12) + 1).padStart(2, '0')}`;
+  let max = hoje;
+  for (const r of records) {
+    if (!isEmCarteira(r)) continue;
+    const k = mesEntrega(r);
+    if (/^\d{4}\/\d{2}$/.test(k) && k > max && k <= teto) max = k;
+  }
+  return max;
+}
