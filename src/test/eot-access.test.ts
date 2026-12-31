@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { eotIsDirector, eotCanSeeUsersTab } from '@/lib/eot-access';
+import { eotIsDirector, eotCanSeeUsersTab, eotHasAdminRights } from '@/lib/eot-access';
 
 const view = (perms: Record<string, 'view' | 'edit'>, isAdmin = false) =>
   (tab: string) => isAdmin || perms[tab] !== undefined;
@@ -67,5 +67,17 @@ describe('eotCanSeeUsersTab', () => {
     expect(eotCanSeeUsersTab({ isAdmin: true, roleName: 'Supervisor EoT', canManage: true })).toBe(true);
     expect(eotCanSeeUsersTab({ isAdmin: false, roleName: 'Finance', canManage: true })).toBe(true);
     expect(eotCanSeeUsersTab({ isAdmin: false, roleName: 'Vendedor', canManage: false })).toBe(false);
+  });
+});
+
+describe('eotHasAdminRights', () => {
+  it('administrador e Supervisor EoT têm direitos de administrador no tab', () => {
+    expect(eotHasAdminRights({ isAdmin: true, roleName: 'Administrador' })).toBe(true);
+    expect(eotHasAdminRights({ isAdmin: false, roleName: 'Supervisor EoT' })).toBe(true);
+  });
+  it('os restantes perfis não', () => {
+    for (const roleName of ['Finance', 'Vendedor VN', null]) {
+      expect(eotHasAdminRights({ isAdmin: false, roleName })).toBe(false);
+    }
   });
 });
