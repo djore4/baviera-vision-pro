@@ -10,18 +10,19 @@ import { ClickableDonutCard } from '@/components/wip/ClickableDonutCard';
 import { calcRealizacao, quadroMensal } from '@/lib/realizacao';
 import { QuadroObjetivos } from '@/components/negocio/QuadroObjetivos';
 import { BarraMeses } from '@/components/negocio/BarraMeses';
-import { mesesDaFaixa, usePeriodoNegocio } from '@/lib/periodo-meses';
+import { limiteDe, mesesDaFaixa, usePeriodoNegocio } from '@/lib/periodo-meses';
 import { isParked } from '@/components/ExtraFilters';
 import { STATUS_COLORS, finCor } from '@/lib/estados-vn';
 import {
-  isEmCarteira, isEntregue, mesEntrega, mesKey, noUniverso, primeiroMesNegocio,
+  isEmCarteira, isEntregue, mesEntrega, mesKey, noUniverso, primeiroMesNegocio, ultimoMesPrevisto,
 } from '@/lib/negocio-vn';
 import type { ControlRecord, ObjetivoTotal } from '@/types/data';
 
 /* ── Negócio VN · Entregas (só administradores) ───────────────────────────────
  * Primeiro sub-tab do Negócio VN (os outros são Produção e Carteira). Eixo do mês
  * de entrega: retails do período e o que ainda está previsto entregar nesse mês. O período escolhe-se na barra de meses
- * (partilhada com a Produção). Regras em lib/negocio-vn.
+ * (partilhada com a Produção). Ao contrário da Produção, chega aos meses seguintes: até ao último mês com
+ * entregas previstas na Carteira (no máximo 24 meses à frente). Regras em lib/negocio-vn.
  *
  * Filtro cruzado: clicar num gráfico (vendedor, estado na legenda, modelo,
  * pagamento) filtra a página toda — KPIs, os outros gráficos e a tabela.
@@ -388,6 +389,7 @@ function StatusResponsavel({ ctx }: { ctx: Ctx }) {
 
 /* ── Página ───────────────────────────────────────────────────────────────── */
 
+
 export default function NegocioPage() {
   const { data } = useData();
   const { openEditor } = useRecordEditor();
@@ -395,7 +397,8 @@ export default function NegocioPage() {
   const agora = new Date();
   const hoje = mesKey(agora);
   const inicio = useMemo(() => primeiroMesNegocio(records) ?? hoje, [records, hoje]);
-  const [faixa, setFaixa] = usePeriodoNegocio(agora);
+  const limite = useMemo(() => limiteDe(ultimoMesPrevisto(records, hoje)), [records, hoje]);
+  const [faixa, setFaixa] = usePeriodoNegocio(agora, limite);
   const periodo = useMemo(() => mesesDaFaixa(faixa), [faixa]);
 
   const [f, setF] = useState<Filtros>(VAZIO);
@@ -423,7 +426,7 @@ export default function NegocioPage() {
 
   return (
     <div className="space-y-4 animate-fade-in">
-      <BarraMeses valor={faixa} onChange={setFaixa} hoje={agora} anoMin={Number(inicio.slice(0, 4))} acoes={
+      <BarraMeses valor={faixa} onChange={setFaixa} hoje={agora} limite={limite} anoMin={Number(inicio.slice(0, 4))} acoes={
         <>
           {([['park', 'P', 'Viaturas em parque'], ['ret', 'R', 'Negócios com retoma']] as const).map(([d, letra, titulo]) => {
             const ativo = f[d].has('1');
